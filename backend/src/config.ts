@@ -249,6 +249,12 @@ export const config = {
     if (process.env.ALLOW_OPEN_REGISTRATION === 'true') return true;
     return process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
   },
+  // Projeto privado por padrão (pedido da Gabriela em 02/10/2026): só entra quem criou, quem foi
+  // convidado ou quem teve o pedido de acesso aceito. `INTERNAL_TEAM_AUTO_MEMBERSHIP=true` volta à
+  // regra antiga de ferramenta interna, em que toda conta vira membro de todo projeto.
+  get internalTeamAutoMembership() {
+    return process.env.INTERNAL_TEAM_AUTO_MEMBERSHIP === 'true';
+  },
   get rasterConcurrency() {
     return parseInt(process.env.RASTER_CONCURRENCY || '0', 10);
   },

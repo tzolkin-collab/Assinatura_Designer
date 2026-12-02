@@ -241,10 +241,16 @@ brandsRouter.get('/', async (req: Request, res: Response, next: NextFunction) =>
   }
 });
 
-// GET /api/brands/discover - List all brands the user is NOT a member of
+// GET /api/brands/discover - projetos de que o usuário NÃO é membro.
+// Projeto é privado por padrão: quem não é membro não fica sabendo que ele existe. Só o
+// administrador do sistema enxerga a lista inteira (e ainda precisa pedir acesso para entrar).
 brandsRouter.get('/discover', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { userId } = (req as AuthRequest).user!;
+    const { userId, role } = (req as AuthRequest).user!;
+    if (role !== 'ADMIN') {
+      res.json({ data: [] });
+      return;
+    }
     const brands = await prisma.brand.findMany({
       where: { NOT: { members: { some: { userId } } } },
       orderBy: { updatedAt: 'desc' },
@@ -421,7 +427,7 @@ brandsRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
       },
     });
 
-    // Ferramenta interna: a marca nova já nasce visível para a equipe inteira.
+    // Privado por padrão: só quem criou entra. (Com INTERNAL_TEAM_AUTO_MEMBERSHIP=true, a equipe inteira.)
     ensureInternalTeamMemberships().catch(() => {});
 
     res.status(201).json({ data: brand });

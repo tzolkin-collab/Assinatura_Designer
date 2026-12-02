@@ -47,8 +47,8 @@ const DUMMY_PASSWORD_HASH = bcrypt.hashSync('timing-equalizer-not-a-real-passwor
 
 authRouter.post('/register', rateLimit({ windowSec: 3600, max: 5, keyPrefix: 'register' }), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    // Fechado em produção: a conta nova vira membro de TODAS as marcas (ensureInternalTeamMemberships),
-    // então cadastro aberto = qualquer pessoa na internet editando e gastando cota. Entrada só por
+    // Fechado em produção: cadastro aberto = qualquer pessoa na internet criando projeto e gastando
+    // cota (e, com a equipe interna ligada, entrando em TODOS os projetos). Entrada só por
     // convite ou Google com e-mail em GOOGLE_ALLOWED_EMAILS.
     if (!config.openRegistrationAllowed) {
       throw createError(403, 'Cadastro fechado. Entre com o Google (e-mail autorizado) ou pelo link de convite.');
@@ -70,7 +70,7 @@ authRouter.post('/register', rateLimit({ windowSec: 3600, max: 5, keyPrefix: 're
       select: { id: true, email: true, name: true, role: true } // don't return password
     });
 
-    // Ferramenta interna: a conta nova já entra vendo todas as marcas da equipe.
+    // Conta nova entra sem projeto até ser convidada. (Com INTERNAL_TEAM_AUTO_MEMBERSHIP=true, em todos.)
     ensureInternalTeamMemberships().catch(() => {});
 
     const token = signAuthToken({ userId: user.id, role: user.role });
