@@ -18,7 +18,7 @@
 
 > **Por que parar tudo para fazer isto primeiro?** Hoje há risco real de subir sua senha/chaves (`.env`) para o GitHub sem querer e o endereço do servidor do banco de produção já está escrito dentro da documentação.
 
-- [ ] **0.1 — Consertar o `.gitignore` para nunca enviar o `.env` para o GitHub**
+- [x] **0.1 — Consertar o `.gitignore` para nunca enviar o `.env` para o GitHub**
   - **Qual é o perigo na vida real:** O arquivo `.env` está solto na raiz do projeto, e o `.gitignore` da raiz está corrompido (com codificação errada) e não bloqueia `.env`. Se alguém rodar `git add .` e `git push`, todas as chaves do Gemini, banco e Canva vão parar no GitHub.
   - **O que fazer:** Recriar o arquivo `.gitignore` da raiz em UTF-8 normal adicionando as linhas `.env`, `.env.*` e `!.env.example`.
   - **Onde mexer:** `.gitignore` (na raiz do projeto).
@@ -36,13 +36,13 @@
 
 > Se pular este bloco, qualquer desconhecido na internet pode criar conta, mexer nas marcas da empresa ou roubar o acesso de alguém logado.
 
-- [ ] **1.1 — Fechar o cadastro livre de novas contas (`POST /api/auth/register`)**
+- [x] **1.1 — Fechar o cadastro livre de novas contas (`POST /api/auth/register`)**
   - **Qual é o perigo na vida real:** Hoje a porta de "criar conta" é aberta para qualquer pessoa na internet. Assim que alguém se cadastra lá, o sistema coloca essa pessoa automaticamente como **EDITORA de todas as marcas da empresa**, podendo editar, apagar, exportar artes e gastar seus créditos do Gemini. Isso também viola a regra do projeto de ser uma ferramenta interna, sem cadastro livre.
   - **O que fazer:** Bloquear o `/api/auth/register` aberto em produção. Quem entrar no sistema só deve entrar por **convite** (`/convite/[token]`) ou pelo Google Login com e-mail autorizado na lista `GOOGLE_ALLOWED_EMAILS`.
   - **Onde mexer:** `backend/src/routes/auth.ts` (linhas 47–74) e `backend/src/auth/internalTeam.ts`.
   - **Como conferir:** Tentar chamar `POST /api/auth/register` com um e-mail qualquer e confirmar que ele responde bloqueado (`403`), enquanto convite (`/auth/invite/:token/accept`) continua funcionando.
 
-- [ ] **1.2 — Trancar a visualização de HTML para a IA não conseguir "roubar a sessão"**
+- [x] **1.2 — Trancar a visualização de HTML para a IA não conseguir "roubar a sessão"**
   - **Qual é o perigo na vida real:** O navegador mostra os slides gerados pela IA dentro de uma janela (`iframe`). Na prévia ao vivo da Fábrica (`RealtimePreview`), essa janela não tem nenhuma tranca (`sandbox`), e no Editor (`HtmlSlideRenderer`) as duas trancas juntas (`allow-scripts allow-same-origin`) se anulam. Se algum HTML/SVG tiver código malicioso, ele lê a chave de login guardada no navegador (`localStorage`).
   - **O que fazer:**
     1. No `RealtimePreview`, trocar a escrita direta no HTML por `srcDoc` com `sandbox=""` (trancado total).
