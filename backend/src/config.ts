@@ -243,6 +243,12 @@ export const config = {
   get googleAllowedEmails() {
     return process.env.GOOGLE_ALLOWED_EMAILS || '';
   },
+  // Cadastro livre (/api/auth/register): ferramenta interna, então só abre em dev/teste ou com
+  // ALLOW_OPEN_REGISTRATION=true. NODE_ENV ausente conta como fechado — nunca abre por omissão.
+  get openRegistrationAllowed() {
+    if (process.env.ALLOW_OPEN_REGISTRATION === 'true') return true;
+    return process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+  },
   get rasterConcurrency() {
     return parseInt(process.env.RASTER_CONCURRENCY || '0', 10);
   },

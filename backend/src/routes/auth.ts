@@ -47,6 +47,13 @@ const DUMMY_PASSWORD_HASH = bcrypt.hashSync('timing-equalizer-not-a-real-passwor
 
 authRouter.post('/register', rateLimit({ windowSec: 3600, max: 5, keyPrefix: 'register' }), async (req: Request, res: Response, next: NextFunction) => {
   try {
+    // Fechado em produção: a conta nova vira membro de TODAS as marcas (ensureInternalTeamMemberships),
+    // então cadastro aberto = qualquer pessoa na internet editando e gastando cota. Entrada só por
+    // convite ou Google com e-mail em GOOGLE_ALLOWED_EMAILS.
+    if (!config.openRegistrationAllowed) {
+      throw createError(403, 'Cadastro fechado. Entre com o Google (e-mail autorizado) ou pelo link de convite.');
+    }
+
     const { email, password, name } = parseBody(registerSchema, req.body);
 
     const exist = await prisma.user.findUnique({ where: { email } });

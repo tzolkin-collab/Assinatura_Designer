@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import { prismaMock } from '../helpers/client';
 import { app } from '../../app';
@@ -35,6 +35,43 @@ describe('auth — validação de corpo (zod)', () => {
       prismaMock.user.findUnique.mockResolvedValue({ id: 'u1', email: 'a@b.com' });
       const res = await request(app).post('/api/auth/register').send({ email: 'a@b.com', password: 'senha-forte-1', name: 'Ana' });
       expect(res.status).toBe(409);
+    });
+  });
+
+  describe('POST /api/auth/register — fechado fora de dev/teste', () => {
+    const original = { NODE_ENV: process.env.NODE_ENV, ALLOW: process.env.ALLOW_OPEN_REGISTRATION };
+    afterEach(() => {
+      process.env.NODE_ENV = original.NODE_ENV;
+      if (original.ALLOW === undefined) delete process.env.ALLOW_OPEN_REGISTRATION;
+      else process.env.ALLOW_OPEN_REGISTRATION = original.ALLOW;
+    });
+
+    const body = { email: 'novo@exemplo.com', password: 'senha-forte-1', name: 'Ana' };
+    // Cada caso usa um IP próprio: o /register tem rate limit de 5/h por IP e os testes acima já gastam 4.
+
+    it('403 em produção, sem tocar no banco', async () => {
+      process.env.NODE_ENV = 'production';
+      delete process.env.ALLOW_OPEN_REGISTRATION;
+      prismaMock.user.create = vi.fn();
+      const res = await request(app).post('/api/auth/register').set('X-Forwarded-For', '198.51.100.1').send(body);
+      expect(res.status).toBe(403);
+      expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+      expect(prismaMock.user.create).not.toHaveBeenCalled();
+    });
+
+    it('403 com NODE_ENV ausente (fechado por omissão)', async () => {
+      delete process.env.NODE_ENV;
+      delete process.env.ALLOW_OPEN_REGISTRATION;
+      const res = await request(app).post('/api/auth/register').set('X-Forwarded-For', '198.51.100.2').send(body);
+      expect(res.status).toBe(403);
+    });
+
+    it('ALLOW_OPEN_REGISTRATION=true reabre em produção', async () => {
+      process.env.NODE_ENV = 'production';
+      process.env.ALLOW_OPEN_REGISTRATION = 'true';
+      prismaMock.user.findUnique.mockResolvedValue({ id: 'u1', email: body.email });
+      const res = await request(app).post('/api/auth/register').set('X-Forwarded-For', '198.51.100.3').send(body);
+      expect(res.status).toBe(409); // passou da trava e caiu no "e-mail em uso"
     });
   });
 

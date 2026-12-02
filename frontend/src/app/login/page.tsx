@@ -10,6 +10,9 @@ import { isSafeRedirectPath, setAuthSession } from '@/lib/api/authSession';
 import styles from './login.module.css';
 
 const IS_DEV = process.env.NODE_ENV === 'development';
+// O backend fecha /api/auth/register em produção (ferramenta interna: entrada por convite ou
+// Google autorizado). O link só aparece em dev ou com NEXT_PUBLIC_ALLOW_OPEN_REGISTRATION=true.
+const OPEN_REGISTRATION = IS_DEV || process.env.NEXT_PUBLIC_ALLOW_OPEN_REGISTRATION === 'true';
 
 function LoginContent() {
   const router = useRouter();
@@ -176,15 +179,19 @@ function LoginContent() {
           Entrar com o Google
         </button>
 
-        <p className={styles.hint}>
-          Ainda não tem conta?{' '}
-          <Link
-            href={redirectTo ? `/register?redirect=${encodeURIComponent(redirectTo)}` : '/register'}
-            style={{ color: 'var(--color-brand, #FF6B35)', textDecoration: 'underline' }}
-          >
-            Cadastre-se aqui
-          </Link>
-        </p>
+        {OPEN_REGISTRATION ? (
+          <p className={styles.hint}>
+            Ainda não tem conta?{' '}
+            <Link
+              href={redirectTo ? `/register?redirect=${encodeURIComponent(redirectTo)}` : '/register'}
+              style={{ color: 'var(--color-brand, #FF6B35)', textDecoration: 'underline' }}
+            >
+              Cadastre-se aqui
+            </Link>
+          </p>
+        ) : (
+          <p className={styles.hint}>Sem conta? Peça um convite a quem administra a marca.</p>
+        )}
       </div>
     </div>
   );
