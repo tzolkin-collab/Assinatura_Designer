@@ -250,7 +250,7 @@ export default function BrandbookUploaderModal({
         <div className={styles.header}>
           <div className={styles.titleRow}>
             <Sparkles size={20} className={styles.iconSparkle} />
-            <h2 id="brandbook-uploader-title">Adicionar Brandbook Completo</h2>
+            <h2 id="brandbook-uploader-title">Adicionar brandbook Completo</h2>
           </div>
           <button type="button" className={styles.closeButton} onClick={onClose} disabled={loading} aria-label="Fechar">
             <X size={18} />
@@ -288,7 +288,7 @@ export default function BrandbookUploaderModal({
               <div className={styles.promptGuideContent}>
                 <p><strong>Prompt Base para Midjourney / DALL-E 3 / Recraft v3:</strong></p>
                 <code>
-                  Vector brand identity kit for &ldquo;[Nome da Marca]&rdquo;, minimalist visual identity, flat vector shapes, brand mark logo, graphic patterns, decorative borders and icons, isolated on clean white background, brand color palette [Sua Paleta Hex] --no realistic, 3d, photo
+                  Vector brand identity kit for &ldquo;[Nome da marca]&rdquo;, minimalist visual identity, flat vector shapes, brand mark logo, graphic patterns, decorative borders and icons, isolated on clean white background, brand color palette [Sua Paleta Hex] --no realistic, 3d, photo
                 </code>
                 <p><small>Dica: No Recraft.ai ou Illustrator, converta a imagem gerada para SVG vetorial antes do upload, ou deixe a I.A. do Designer pescar e vetorizar automaticamente ao subir a imagem/PDF.</small></p>
               </div>
@@ -418,7 +418,7 @@ export default function BrandbookUploaderModal({
             <div className={styles.summaryGrid}>
               <Card padding="sm" className={styles.summaryCard}>
                 <div className={styles.summaryCardTitle}>
-                  <Palette size={16} /> Paleta de Cores ({result.colors.length})
+                  <Palette size={16} /> Paleta de cores ({result.colors.length})
                 </div>
                 <div className={styles.paletteRow}>
                   {result.colors.map((color, i) => (

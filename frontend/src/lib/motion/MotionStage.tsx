@@ -220,7 +220,7 @@ export function MotionStage({
               transition={{ duration: reducedMotion ? 0 : 0.28, ease: [0.23, 1, 0.32, 1] }}
               style={{
                 height: '100%',
-                background: 'var(--color-brand-fill, #ea580c)',
+                background: 'var(--color-brand-fill, #0d0d0d)',
               }}
             />
           </div>

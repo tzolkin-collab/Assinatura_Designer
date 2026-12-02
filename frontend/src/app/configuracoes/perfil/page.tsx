@@ -109,7 +109,7 @@ export default function PerfilPage() {
       </Link>
 
       <PageHeader
-        title="Meu Perfil"
+        title="Perfil"
         description="Gerencie suas credenciais de conta e configurações pessoais."
       />
 
@@ -128,7 +128,7 @@ export default function PerfilPage() {
             </div>
 
             <div className={styles.formGroup}>
-              <label className={styles.label}>Nome de Exibição</label>
+              <label className={styles.label}>Nome de exibição</label>
               <input 
                 type="text" 
                 required 
@@ -139,7 +139,7 @@ export default function PerfilPage() {
             </div>
 
             <div className={styles.formGroup}>
-              <label className={styles.label}>Nova Senha</label>
+              <label className={styles.label}>Nova senha</label>
               <input 
                 type="password" 
                 className={styles.input}
@@ -150,7 +150,7 @@ export default function PerfilPage() {
             </div>
 
             <Button type="submit" disabled={actionLoading} style={{ alignSelf: 'flex-start' }}>
-              {actionLoading ? <Loader2 size={14} className={styles.spin} /> : 'Salvar Alterações'}
+              {actionLoading ? <Loader2 size={14} className={styles.spin} /> : 'Salvar alterações'}
             </Button>
           </form>
 
@@ -158,7 +158,7 @@ export default function PerfilPage() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <h4 style={{ fontSize: '14px', fontWeight: 700, margin: 0 }}>Sair da conta</h4>
+              <h4 style={{ fontSize: '14px', fontWeight: 600, margin: 0 }}>Sair da conta</h4>
               <p style={{ fontSize: '12px', color: 'var(--color-text-secondary)', margin: '2px 0 0 0' }}>Encerra a sessão ativa neste navegador.</p>
             </div>
             <button onClick={handleLogout} className={styles.disconnectBtn} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

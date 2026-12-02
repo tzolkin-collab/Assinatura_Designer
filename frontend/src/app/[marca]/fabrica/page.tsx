@@ -20,6 +20,7 @@ import { ChatMessageRow } from '@/components/studio/ChatMessageRow';
 import SlideThumb from '@/components/design-document/SlideThumb';
 import BriefingPanel from '@/components/studio/BriefingPanel';
 import CreativeFormatBar, {
+  CREATIVE_FORMAT_OPTIONS,
   formatDirectiveForPreset,
   type CreativeFormatPresetId,
 } from '@/components/studio/CreativeFormatBar';
@@ -156,7 +157,12 @@ export default function FabricaPage() {
 
   // Input state
   const [input, setInput] = useState('');
-  const [creativeFormat, setCreativeFormat] = useState<CreativeFormatPresetId>('auto');
+  // A Visão geral abre esta tela já no formato pedido ("Nova imagem" → ?formato=ig-single-4x5).
+  // Valor desconhecido cai em "Livre", como se o parâmetro não existisse.
+  const [creativeFormat, setCreativeFormat] = useState<CreativeFormatPresetId>(() => {
+    const pedido = searchParams?.get('formato');
+    return CREATIVE_FORMAT_OPTIONS.find((o) => o.id === pedido)?.id ?? 'auto';
+  });
   const [briefing, setBriefing] = useState<Briefing>(EMPTY_BRIEFING);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachErro, setAttachErro] = useState<string | null>(null);
@@ -806,7 +812,7 @@ export default function FabricaPage() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
               {asanaAttachments.map((att, idx) => (
                 <div key={idx} className={s.attachStrip}>
-                  <Paperclip size={11} style={{ color: '#c2410c' }} />
+                  <Paperclip size={11} style={{ color: 'var(--color-text)' }} />
                   <span>{att.name}</span>
                   <button className={s.attachRemove} onClick={() => setAsanaAttachments(prev => prev.filter((_, i) => i !== idx))}><X size={11} /></button>
                 </div>
@@ -939,7 +945,7 @@ export default function FabricaPage() {
               className={`${s.modeBtn} ${reviewMode === 'auto' ? s.modeBtnOn : ''}`}
               onClick={() => setReviewMode('auto')}
               aria-pressed={reviewMode === 'auto'}
-              title="A Fábrica aprova sozinha e segue"
+              title="O agente aprova sozinho e segue"
             >
               Auto
             </button>

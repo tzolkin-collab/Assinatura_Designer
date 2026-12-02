@@ -11,7 +11,7 @@ import styles from '../configuracoes.module.css';
 /** Papéis de modelo que o backend expõe (config.models). Cada um com o que ele faz de verdade. */
 const MODEL_ROLES: Array<{ key: string; label: string; hint: string }> = [
   { key: 'artist', label: 'Artista', hint: 'Geração de deck e edição de slide: a composição visual.' },
-  { key: 'brain', label: 'Cérebro do chat', hint: 'Decide o que fazer no chat da Fábrica (gerar, editar, perguntar).' },
+  { key: 'brain', label: 'Cérebro do chat', hint: 'Decide o que fazer no chat da tela Criar (gerar, editar, perguntar).' },
   { key: 'fast', label: 'Rápido', hint: 'Roteiro/planejamento, revisão de texto e pesquisa.' },
   { key: 'utility', label: 'Auxiliar', hint: 'Tarefas mecânicas: classificar, extrair, sugerir, corrigir ortografia.' },
   { key: 'image', label: 'Imagem (principal)', hint: 'Geração de imagem e foto.' },
@@ -61,7 +61,7 @@ export default function GlobalAgentSettingsPage() {
       </Link>
 
       <PageHeader
-        title="Agente IA Geral"
+        title="Modelos e limites"
         description="Parâmetros globais, modelos ativos do Gemini e tetos de orçamento de tokens."
       />
 
@@ -73,14 +73,14 @@ export default function GlobalAgentSettingsPage() {
             <div style={{ backgroundColor: 'var(--color-brand-light)', color: 'var(--color-brand)', padding: '8px', borderRadius: '8px' }}>
               <Bot size={20} />
             </div>
-            <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0 }}>Modelos do Gemini Conectados</h3>
+            <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Modelos do Gemini conectados</h3>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '16px' }}>
             {MODEL_ROLES.map((role) => (
               <div key={role.key} style={{ padding: '16px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', backgroundColor: '#fafaf9' }}>
                 <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)', fontWeight: 500 }}>{role.label}</span>
-                <p style={{ margin: '4px 0 0 0', fontFamily: 'monospace', fontSize: '14px', fontWeight: 700, color: 'var(--color-text)' }}>
+                <p style={{ margin: '4px 0 0 0', fontFamily: 'monospace', fontSize: '14px', fontWeight: 600, color: 'var(--color-text)' }}>
                   {/* A carga já terminou: sem valor é "indisponível", nunca "Carregando...". */}
                   {config?.models?.[role.key] || 'Indisponível'}
                 </p>
@@ -97,36 +97,36 @@ export default function GlobalAgentSettingsPage() {
             <div style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', padding: '8px', borderRadius: '8px' }}>
               <ShieldAlert size={20} />
             </div>
-            <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0 }}>Orçamento e Tetos de Segurança (Tokens)</h3>
+            <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Orçamento e tetos de segurança (Tokens)</h3>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
             <div>
-              <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>Teto Diário do Sistema</span>
-              <p style={{ margin: '4px 0 0 0', fontSize: '20px', fontWeight: 700 }}>
-                {!config ? '—' : config.dailyTokenBudget ? config.dailyTokenBudget.toLocaleString('pt-BR') : 'Sem Limite'}
+              <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>Teto diário do sistema</span>
+              <p style={{ margin: '4px 0 0 0', fontSize: '20px', fontWeight: 600 }}>
+                {!config ? '—' : config.dailyTokenBudget ? config.dailyTokenBudget.toLocaleString('pt-BR') : 'Sem limite'}
               </p>
               <span style={{ fontSize: '11px', color: 'var(--color-text-tertiary)' }}>Tokens por dia (global)</span>
             </div>
 
             <div>
-              <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>Teto Diário por Marca (Tenant)</span>
-              <p style={{ margin: '4px 0 0 0', fontSize: '20px', fontWeight: 700 }}>
-                {!config ? '—' : config.brandDailyTokenBudget ? config.brandDailyTokenBudget.toLocaleString('pt-BR') : 'Sem Limite'}
+              <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>Teto diário por projeto (Tenant)</span>
+              <p style={{ margin: '4px 0 0 0', fontSize: '20px', fontWeight: 600 }}>
+                {!config ? '—' : config.brandDailyTokenBudget ? config.brandDailyTokenBudget.toLocaleString('pt-BR') : 'Sem limite'}
               </p>
               <span style={{ fontSize: '11px', color: 'var(--color-text-tertiary)' }}>Tokens por dia (individual)</span>
             </div>
 
             <div>
-              <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>Limite de Thinking (Gemini 2.0)</span>
-              <p style={{ margin: '4px 0 0 0', fontSize: '20px', fontWeight: 700 }}>
+              <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>Limite de raciocínio (Gemini 2.0)</span>
+              <p style={{ margin: '4px 0 0 0', fontSize: '20px', fontWeight: 600 }}>
                 {!config ? '—' : config.thinkingBudget ? config.thinkingBudget.toLocaleString('pt-BR') : 'Inativo'}
               </p>
               <span style={{ fontSize: '11px', color: 'var(--color-text-tertiary)' }}>Tokens de raciocínio</span>
             </div>
           </div>
           <p style={{ margin: '20px 0 0 0', fontSize: '12px', color: 'var(--color-text-secondary)', lineHeight: '1.5', padding: '10px', backgroundColor: '#fafaf9', borderLeft: '3px solid #ef4444', borderRadius: '4px' }}>
-            <strong>Nota de Segurança:</strong> Se os limites diários forem atingidos, novas requisições de IA serão recusadas temporariamente para evitar vazamentos de orçamento ou retries em loop infinito do Chromium. Os valores são configurados nas variáveis de ambiente do backend.
+            <strong>Nota de segurança:</strong> Se os limites diários forem atingidos, novas requisições de IA serão recusadas temporariamente para evitar vazamentos de orçamento ou retries em loop infinito do Chromium. Os valores são configurados nas variáveis de ambiente do backend.
           </p>
         </Card>
       </div>

@@ -1,47 +1,28 @@
 'use client';
-import Image from 'next/image';
 
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronDown, Menu, X, LogOut, type LucideIcon } from 'lucide-react';
+import { Check, ChevronsUpDown, LogOut, Menu, Plus, X } from 'lucide-react';
 import styles from '../sidebar/Sidebar.module.css';
 import NotificationBell from '../notification/NotificationBell';
 import { useAuth } from '@/hooks';
+import type { Brand } from '@/types';
+import { api } from '@/lib/api/client';
 import { fetchBrandCached, subscribeBrandCache } from '@/lib/brand/brandFetchCache';
 import { clearAuthSession } from '@/lib/api/authSession';
 import {
-  BRAND_SETTINGS_GROUP,
   EXTRAS_NAV,
   GLOBAL_NAV,
   KNOWN_ROOT_SEGMENTS,
+  brandKitNav,
   brandNav,
   isActivePath,
+  type NavDef,
 } from '@/lib/navigation/routes';
 
-interface NavItem {
-  label: string;
-  href: string;
-  icon: LucideIcon;
-  children?: NavItem[];
-}
-
-/**
- * Configurações da marca: UM item só, que leva à tela de configurações (onde as seções já aparecem como
- * lista). Antes era um grupo que abria com "Geral" e mais seis filhas: junto de "Configurações gerais"
- * e da própria tela, eram três camadas de configurações para a mesma coisa.
- */
-function brandSettingsItem(marca: string): NavItem {
-  return {
-    label: BRAND_SETTINGS_GROUP.label,
-    icon: BRAND_SETTINGS_GROUP.icon,
-    href: `/${marca}/configuracoes`,
-  };
-}
-
-// O título da seção da marca mostrava o slug ("assinatura"). O nome vem da própria marca;
-// guardado em memória para não buscar de novo a cada navegação.
-const brandNameCache = new Map<string, string>();
+// Nome e cor da marca aberta: guardados em memória para não buscar de novo a cada navegação.
+const brandMetaCache = new Map<string, { name: string; color: string | null }>();
 
 const subscribeSidebarStorage = (cb: () => void) => {
   window.addEventListener('storage', cb);
@@ -50,76 +31,136 @@ const subscribeSidebarStorage = (cb: () => void) => {
 const getSidebarStoredBrand = () => localStorage.getItem('sidebar_last_brand');
 const getSidebarServerBrand = () => null;
 
-function useBrandName(slug: string | null): string | null {
-  const [buscados, setBuscados] = useState<Record<string, string>>({});
+function useBrandMeta(slug: string | null) {
+  const [, bump] = useState(0);
   useEffect(() => {
-    if (!slug || brandNameCache.has(slug)) return;
+    if (!slug) return;
     let vivo = true;
-    fetchBrandCached(slug)
-      .then((b) => {
-        if (!b?.name) return;
-        brandNameCache.set(slug, b.name);
-        if (vivo) setBuscados((prev) => ({ ...prev, [slug]: b.name! }));
-      })
-      .catch(() => { /* sem nome, o título cai no slug como antes */ });
+    const guardar = (b: { name?: string; color?: string | null }) => {
+      if (!b?.name) return;
+      brandMetaCache.set(slug, { name: b.name, color: b.color ?? null });
+      if (vivo) bump((n) => n + 1);
+    };
+    if (!brandMetaCache.has(slug)) {
+      fetchBrandCached(slug).then(guardar).catch(() => { /* sem nome, o título cai no slug */ });
+    }
     const unsub = subscribeBrandCache((updatedSlug, b) => {
-      if (updatedSlug === slug && b.name) {
-        brandNameCache.set(slug, b.name);
-        if (vivo) setBuscados((prev) => ({ ...prev, [slug]: b.name! }));
-      }
+      if (updatedSlug === slug) guardar(b);
     });
     return () => {
       vivo = false;
       unsub();
     };
   }, [slug]);
-  return slug ? (brandNameCache.get(slug) ?? buscados[slug] ?? null) : null;
+  return slug ? (brandMetaCache.get(slug) ?? null) : null;
 }
 
-function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
-  const hasChildren = !!item.children && item.children.length > 0;
-  // O grupo fica "ativo" quando a página aberta é uma das filhas, e não só aberto.
-  const childActive = hasChildren && item.children!.some((c) => isActivePath(pathname, c.href, c.href === item.href));
-  const [open, setOpen] = useState(pathname.startsWith(item.href));
-  const Icon = item.icon;
+function BrandMark({ name, color, size = 24 }: { name: string; color?: string | null; size?: number }) {
+  return (
+    <span
+      className={styles.brandMark}
+      style={{ width: size, height: size, backgroundColor: color || 'var(--color-text)', fontSize: size * 0.46 }}
+      aria-hidden="true"
+    >
+      {name.trim()[0]?.toUpperCase() ?? '·'}
+    </span>
+  );
+}
 
-  if (hasChildren) {
-    return (
-      <div className={styles.navGroup}>
-        <button
-          type="button"
-          className={[styles.navLink, open ? styles.navLinkOpen : '', childActive ? styles.navLinkActive : ''].join(' ')}
-          onClick={() => setOpen(!open)}
-          aria-expanded={open}
-        >
-          <span className={styles.navIcon}><Icon size={18} /></span>
-          <span className={styles.navLabel}>{item.label}</span>
-          <ChevronDown
-            size={14}
-            className={[styles.chevron, open ? styles.chevronOpen : ''].join(' ')}
-            aria-hidden="true"
-          />
-        </button>
-        {open && (
-          <div className={styles.navChildren}>
-            {item.children!.map((child) => (
-              <NavLink key={child.href} item={child} pathname={pathname} />
-            ))}
-          </div>
-        )}
-      </div>
-    );
+/**
+ * Seletor de marca no topo do menu. Trocar de marca era voltar à lista, achar o card e entrar:
+ * três cliques para a ação mais comum de quem atende várias marcas. Aqui é abrir e escolher.
+ */
+function BrandSwitcher({ marca, meta }: { marca: string | null; meta: { name: string; color: string | null } | null }) {
+  const [open, setOpen] = useState(false);
+  const [brands, setBrands] = useState<Brand[] | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
+
+  useEffect(() => {
+    if (!open || brands) return;
+    let vivo = true;
+    api.get<Brand[]>('/brands')
+      .then((data) => { if (vivo) setBrands(data ?? []); })
+      .catch(() => { if (vivo) setBrands([]); });
+    return () => { vivo = false; };
+  }, [open, brands]);
+
+  useEffect(() => {
+    if (!open) return;
+    const fora = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', fora);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', fora);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+
+  // Navegou: o menu fecha (o clique num item já trocou a página).
+  const [lastPath, setLastPath] = useState(pathname);
+  if (lastPath !== pathname) {
+    setLastPath(pathname);
+    if (open) setOpen(false);
   }
 
-  // A "Visão geral" é a raiz da marca (/{marca}): por prefixo ficaria ativa em TODAS as páginas dela.
-  const isActive = isActivePath(pathname, item.href, item.href.split('/').filter(Boolean).length === 1);
+  const titulo = marca ? (meta?.name ?? decodeURIComponent(marca)) : 'Todos os projetos';
+
+  return (
+    <div className={styles.switcher} ref={ref}>
+      <button
+        type="button"
+        className={styles.switcherButton}
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        {marca ? <BrandMark name={titulo} color={meta?.color} /> : <span className={styles.switcherGlyph} aria-hidden="true">D</span>}
+        <span className={styles.switcherText}>
+          <span className={styles.switcherCaption}>{marca ? 'Projeto atual' : 'Designer'}</span>
+          <span className={styles.switcherName} title={titulo}>{titulo}</span>
+        </span>
+        <ChevronsUpDown size={14} className={styles.switcherChevron} aria-hidden="true" />
+      </button>
+
+      {open && (
+        <div className={styles.switcherMenu} role="menu">
+          <div className={styles.switcherList}>
+            {brands === null && <span className={styles.switcherEmpty}>Carregando projetos…</span>}
+            {brands?.length === 0 && <span className={styles.switcherEmpty}>Nenhum projeto ainda.</span>}
+            {brands?.map((b) => (
+              <Link key={b.id} href={`/${b.slug}`} role="menuitem" className={styles.switcherItem}>
+                <BrandMark name={b.name ?? b.slug} color={b.color} size={20} />
+                <span className={styles.switcherItemName}>{b.name ?? b.slug}</span>
+                {b.slug === marca && <Check size={14} aria-label="Projeto aberto" />}
+              </Link>
+            ))}
+          </div>
+          <div className={styles.switcherFooter}>
+            <Link href="/onboarding" role="menuitem" className={styles.switcherItem}>
+              <Plus size={16} aria-hidden="true" />
+              <span className={styles.switcherItemName}>Novo projeto</span>
+            </Link>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NavLink({ item, pathname, exact = false }: { item: NavDef; pathname: string; exact?: boolean }) {
+  const Icon = item.icon;
+  const isActive = isActivePath(pathname, item.href, exact);
   return (
     <Link
       href={item.href}
       className={[styles.navLink, isActive ? styles.navLinkActive : ''].join(' ')}
       aria-current={isActive ? 'page' : undefined}
     >
-      <span className={styles.navIcon}><Icon size={item.href.split('/').length > 3 ? 16 : 18} /></span>
+      <span className={styles.navIcon}><Icon size={17} strokeWidth={isActive ? 2.1 : 1.8} /></span>
       <span className={styles.navLabel}>{item.label}</span>
     </Link>
   );
@@ -130,43 +171,29 @@ export default function Sidebar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { user, loading: authLoading } = useAuth();
 
-  // Detect if we're inside a brand context ([marca]/...) vs. numa rota GLOBAL
-  // (sem marca). Bug real encontrado 2026-07-20: esta lista estava incompleta
-  // ('projetos' faltava) — em /projetos, o Sidebar tratava "projetos" como se
-  // FOSSE o slug de uma marca e montava uma seção "Galeria/Fábrica" fantasma
-  // apontando para /projetos/galeria e /projetos/fabrica (rotas inexistentes).
-  // Clicar nesse "Fábrica" fantasma não voltava para a sessão real — parecia
-  // "perder o chat" ao navegar pela sidebar. Lista sincronizada com TODOS os
-  // segmentos de 1º nível fora de [marca] em src/app/.
+  // Estamos dentro de uma marca ([marca]/...) ou numa rota GLOBAL? A lista de segmentos conhecidos
+  // precisa cobrir TODO primeiro nível fora de [marca] em src/app/: com um faltando, o menu tratava
+  // "projetos" como slug e montava links para /projetos/galeria (bug de 20/07/2026).
   const segments = pathname.split('/').filter(Boolean);
   const urlMarca = segments.length > 0 && !(KNOWN_ROOT_SEGMENTS as readonly string[]).includes(segments[0]) ? segments[0] : null;
 
-  // A seção da marca NUNCA pode sumir da sidebar ao navegar para uma página
-  // GLOBAL (Minhas Marcas, Projetos da Equipe, Configurações Gerais, etc.) —
-  // pedido explícito do usuário (2026-07-20): o projeto/chat aberto deve
-  // continuar visível/acessível até ele de fato entrar em OUTRA marca ou
-  // começar outra apresentação. Persistido em localStorage (sobrevive a
-  // reload e nova aba) para "lembrar" a última marca visitada quando a URL
-  // atual não tem marca nenhuma.
-  const storedLastBrand = useSyncExternalStore(
-    subscribeSidebarStorage,
-    getSidebarStoredBrand,
-    getSidebarServerBrand,
-  );
+  // A marca aberta não some do menu ao visitar uma página global (Configurações, Documentação):
+  // fica a última visitada, guardada no navegador.
+  const storedLastBrand = useSyncExternalStore(subscribeSidebarStorage, getSidebarStoredBrand, getSidebarServerBrand);
   useEffect(() => {
-    if (urlMarca) {
-      localStorage.setItem('sidebar_last_brand', urlMarca);
-    }
+    if (urlMarca) localStorage.setItem('sidebar_last_brand', urlMarca);
   }, [urlMarca]);
 
-  const marca = urlMarca ?? storedLastBrand;
-  const brandName = useBrandName(marca);
+  // Na lista de marcas não há marca "aberta": mostrar o menu de uma delas ali confundia.
+  const marca = urlMarca ?? (pathname === '/galeria' ? null : storedLastBrand);
+  const meta = useBrandMeta(marca);
+
+  const nome = user?.name || user?.email || (authLoading ? 'Carregando…' : 'Sessão indisponível');
 
   return (
     <>
       {/* Mobile: faixa fixa no topo. Sem ela o botão flutuava sobre o texto ao rolar a página. */}
       <div className={styles.mobileBar} aria-hidden />
-      {/* Mobile toggle */}
       <button
         className={styles.mobileToggle}
         onClick={() => setMobileOpen(!mobileOpen)}
@@ -176,62 +203,58 @@ export default function Sidebar() {
         {mobileOpen ? <X size={20} /> : <Menu size={20} />}
       </button>
 
-      {/* Overlay */}
       {mobileOpen && (
-        <div
-          className={styles.overlay}
-          role="presentation"
-          aria-hidden="true"
-          onClick={() => setMobileOpen(false)}
-        />
+        <div className={styles.overlay} role="presentation" aria-hidden="true" onClick={() => setMobileOpen(false)} />
       )}
 
       <aside className={[styles.sidebar, mobileOpen ? styles.sidebarOpen : ''].join(' ')}>
-        {/* Logo */}
-        <div className={styles.logo}>
-          <div className={styles.logoMark}><Image src="/assinatura-logo.svg" alt="Assinatura" width={24} height={24} priority /></div>
-          <div className={styles.logoText}>
-            <span className={styles.logoTitle}>Assinatura</span>
-            <span className={styles.logoSub}>Design Studio</span>
-          </div>
+        <div className={styles.top}>
+          <BrandSwitcher marca={marca} meta={meta} />
         </div>
 
-        <div className={styles.divider} />
-
-        {/* Main navigation */}
         <nav className={styles.nav} aria-label="Navegação principal">
+          {/* A galeria de projetos fica sempre à mão, com ou sem projeto aberto (mockup da Gabriela). */}
           <div className={styles.navSection}>
-            <span className={styles.navSectionLabel}>Geral</span>
             {GLOBAL_NAV.map((item) => (
               <NavLink key={item.href} item={item} pathname={pathname} />
             ))}
           </div>
-
-          {/* Brand context navigation */}
           {marca && (
-            <div className={styles.navSection}>
-              <span className={[styles.navSectionLabel, styles.navSectionBrand].join(' ')} title={brandName ?? undefined}>{brandName ?? decodeURIComponent(marca)}</span>
-              {[...brandNav(marca), brandSettingsItem(marca)].map((item) => (
-                <NavLink key={item.href} item={item} pathname={pathname} />
-              ))}
-            </div>
+            <>
+              <div className={styles.navSection}>
+                {brandNav(marca).map((item) => (
+                  // "Visão geral" é a raiz do projeto: por prefixo ficaria ativo em todas as páginas dela.
+                  <NavLink key={item.href} item={item} pathname={pathname} exact={item.href === `/${marca}`} />
+                ))}
+              </div>
+              <div className={styles.navSection}>
+                <span className={styles.navSectionLabel}>Projeto</span>
+                {brandKitNav(marca).map((item) => (
+                  <NavLink key={item.href} item={item} pathname={pathname} />
+                ))}
+              </div>
+            </>
           )}
-
-          <div className={styles.navSection}>
-            <span className={styles.navSectionLabel}>Extras</span>
-            {EXTRAS_NAV.map((item) => (
-              <NavLink key={item.href} item={item} pathname={pathname} />
-            ))}
-          </div>
         </nav>
 
-        {/* Bottom section */}
         <div className={styles.bottom}>
-          <div className={styles.divider} />
+          <div className={styles.navSection}>
+            {EXTRAS_NAV.map((item) => {
+              // Com marca aberta, "Configurações" também acende nas configurações dela.
+              const noBrandSettings = !!marca
+                && item.href === '/configuracoes'
+                && isActivePath(pathname, `/${marca}/configuracoes`)
+                && !brandKitNav(marca).some((k) => isActivePath(pathname, k.href));
+              return noBrandSettings
+                ? <NavLink key={item.href} item={{ ...item, href: `/${marca}/configuracoes` }} pathname={pathname} />
+                : <NavLink key={item.href} item={item} pathname={pathname} />;
+            })}
+          </div>
+
           <div className={styles.user}>
             <div className={styles.avatar}>{user?.name?.[0]?.toUpperCase() || user?.email?.[0]?.toUpperCase() || 'U'}</div>
             <div className={styles.userInfo}>
-              <span className={styles.userName}>{user?.name || user?.email || (authLoading ? 'Carregando...' : 'Sessão indisponível')}</span>
+              <span className={styles.userName} title={nome}>{nome}</span>
               <span className={styles.userRole}>{user?.role === 'ADMIN' ? 'Administrador' : 'Designer'}</span>
             </div>
             <NotificationBell />

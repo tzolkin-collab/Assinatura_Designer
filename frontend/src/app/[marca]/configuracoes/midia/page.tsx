@@ -2,17 +2,15 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams } from 'next/navigation';
-import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {
-  ArrowLeft, Upload, Image as ImageIcon, FileText, Trash2, Loader2,
+  Upload, Image as ImageIcon, FileText, Trash2, Loader2,
   HardDrive, FileImage, Sparkles, Images, Layers, Camera, Tag,
   Folder, FolderPlus, ChevronRight, ChevronDown, Edit3, X, Plus
 } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import configStyles from '../configuracoes.module.css';
 import styles from './midia.module.css';
 import type { AssetSource, FolderNode } from '@/types';
 import { api, getApiErrorMessage } from '@/lib/api/client';
@@ -308,7 +306,7 @@ export default function MidiaPage() {
                 <button className={styles.closeBtn} onClick={(e) => openFolderModal(folder.id, e)} title="Criar subpasta">
                   <FolderPlus size={12} />
                 </button>
-                <button className={styles.closeBtn} onClick={(e) => handleDeleteFolder(folder.id, e)} title="Excluir Pasta">
+                <button className={styles.closeBtn} onClick={(e) => handleDeleteFolder(folder.id, e)} title="Excluir pasta">
                   <Trash2 size={12} />
                 </button>
               </>
@@ -465,15 +463,10 @@ export default function MidiaPage() {
 
   return (
     <div>
-      <Link href={`/${params.marca}/configuracoes`} className={configStyles.backLink}>
-        <ArrowLeft size={16} />
-        Voltar para configurações
-      </Link>
-
       <div className={styles.headerRow}>
         <PageHeader
-          title="Biblioteca de Mídia"
-          description="Imagens e vetores disponíveis para todos os usuários desta marca — enviados à mão, importados do Drive/Canva, ou gerados automaticamente pela Fábrica."
+          title="Fotos e arquivos"
+          description="O que a IA pode usar nas peças deste projeto: fotos reais, logos, fontes e elementos gráficos. Fotos reais têm prioridade."
         />
         <div className={styles.actions}>
           <input
@@ -489,7 +482,7 @@ export default function MidiaPage() {
             disabled={busy || !canManageAssets}
           >
             <Sparkles size={16} />
-            Adicionar Brandbook
+            Adicionar brandbook
           </Button>
           <Button
             variant="secondary"
@@ -515,7 +508,7 @@ export default function MidiaPage() {
             title={canManageAssets ? undefined : hint}
           >
             {uploading ? <Loader2 className="animate-spin" size={16} /> : <Upload size={16} />}
-            {uploading ? 'Enviando...' : 'Fazer Upload'}
+            {uploading ? 'Enviando...' : 'Enviar arquivo'}
           </Button>
         </div>
       </div>
@@ -587,7 +580,7 @@ export default function MidiaPage() {
           <div className={styles.sidebarHeader}>
             <h3>Pastas</h3>
             {canManageAssets && (
-              <button onClick={(e) => openFolderModal(null, e)} className={styles.addFolderBtn} title="Criar Pasta raiz">
+              <button onClick={(e) => openFolderModal(null, e)} className={styles.addFolderBtn} title="Criar pasta raiz">
                 <FolderPlus size={16} />
               </button>
             )}
@@ -603,7 +596,7 @@ export default function MidiaPage() {
             >
               <span className={styles.chevronPlaceholder} />
               <Layers size={16} />
-              <span className={styles.folderName}>Todas as Mídias</span>
+              <span className={styles.folderName}>Todos os arquivos</span>
             </div>
 
             {renderFolderTree(null, 0)}
@@ -618,7 +611,7 @@ export default function MidiaPage() {
             >
               <span className={styles.chevronPlaceholder} />
               <FileText size={16} />
-              <span className={styles.folderName}>Sem Pasta</span>
+              <span className={styles.folderName}>Sem pasta</span>
             </div>
           </div>
         </aside>
@@ -632,7 +625,7 @@ export default function MidiaPage() {
         ) : filteredAssets.length === 0 ? (
           <div className={styles.emptyState}>
             <ImageIcon size={48} style={{ opacity: 0.2, margin: '0 auto 16px' }} />
-            <p>{assets.length === 0 ? 'Nenhuma mídia encontrada na biblioteca da marca.' : 'Nenhum arquivo corresponde a este filtro.'}</p>
+            <p>{assets.length === 0 ? 'Nenhum arquivo neste projeto ainda.' : 'Nenhum arquivo corresponde a este filtro.'}</p>
           </div>
         ) : (
           filteredAssets.map((asset) => {
@@ -729,7 +722,7 @@ export default function MidiaPage() {
               <h3 id="media-folder-modal-title" className={styles.modalTitle}>
                 {newFolderParentId
                   ? `Nova subpasta em "${folders.find(f => f.id === newFolderParentId)?.name ?? ''}"`
-                  : 'Criar Pasta'}
+                  : 'Criar pasta'}
               </h3>
               <button type="button" className={styles.closeBtn} onClick={() => setShowFolderModal(false)} aria-label="Fechar">
                 <X size={20} />

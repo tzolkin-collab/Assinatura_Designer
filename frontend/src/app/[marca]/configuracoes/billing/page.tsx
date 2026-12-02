@@ -27,7 +27,7 @@ export default function BillingPage() {
       </Link>
 
       <PageHeader
-        title="Gastos de IA"
+        title="Uso de IA do projeto"
         description={`Consumo e custo estimado por modelo em "${marca}". Os tokens são exatos (vêm do provedor); os valores em dinheiro são estimativa.`}
       />
 

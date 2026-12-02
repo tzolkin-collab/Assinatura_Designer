@@ -50,7 +50,7 @@ export default function EditorIndexPage() {
         <div className={styles.empty}>
           <PenTool size={36} className={styles.emptyIcon} />
           <p>Nenhum design disponível para editar.</p>
-          <p style={{ fontSize: 13 }}>Gere apresentações na Fábrica para editá-las aqui.</p>
+          <p style={{ fontSize: 13 }}>Crie uma apresentação na tela Criar para editá-la aqui.</p>
         </div>
       ) : (
         <p style={{ color: 'var(--color-text-secondary)', fontSize: 14 }}>Abrindo última apresentação...</p>

@@ -27,7 +27,7 @@ import SlideCodeEditor, { type SlideCode } from '@/components/design-document/Sl
 import PhotoSlotsPanel from '@/components/design-document/PhotoSlotsPanel';
 import GenerationCostChip from '@/components/generation-cost/GenerationCostChip';
 import MotionPanel from '@/components/motion/MotionPanel';
-import LiveDeckPlayer from '@/components/live-deck/LiveDeckPlayer';
+import LiveDeckPlayer, { type LiveDeckHandle } from '@/components/live-deck/LiveDeckPlayer';
 import { normalizeLiveDeck } from '@/lib/live-deck/spec';
 import { baixarSlide, exportarDeck, type DeckFileFormat } from '@/lib/design/deckFile';
 import type { HtmlDesignPostContent } from '@/types';
@@ -428,6 +428,24 @@ export default function EditorPage() {
     [content, slideCount],
   );
   const [aoVivo, setAoVivo] = useState(false);
+
+  // Aba "Animado": quando a peça tem roteiro, é ELE que toca ali, no lugar das entradas prontas.
+  // O roteiro morava só no botão "Ao vivo", e a aba que a pessoa abre para ver o movimento
+  // continuava mostrando a animação genérica.
+  const liveStageRef = useRef<LiveDeckHandle>(null);
+  const liveStageSlide = useRef(-1);
+  const liveNoPalco = stageMode === 'animado' && !!liveDeck;
+  useEffect(() => {
+    if (!liveNoPalco) {
+      liveStageSlide.current = -1;
+      return;
+    }
+    // Miniatura ou paginador mudou o slide por fora: o player acompanha. Quando a mudança veio do
+    // próprio player (clique ou seta dentro dele), os dois já estão iguais e nada é enviado.
+    if (liveStageSlide.current === activeSlide) return;
+    liveStageSlide.current = activeSlide;
+    liveStageRef.current?.go(activeSlide + 1);
+  }, [liveNoPalco, activeSlide]);
   const aoVivoRef = useRef<HTMLDivElement>(null);
   const fecharAoVivo = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -519,9 +537,9 @@ export default function EditorPage() {
               type="button"
               onClick={() => setAoVivo(true)}
               className={styles.btn}
-              title="Apresenta com o movimento coreografado desta peça. Clique ou → avança, ← volta, F tela cheia, Esc sai."
+              title="Apresenta em tela cheia com o movimento desta peça. Clique ou → avança, ← volta, F tela cheia, Esc sai."
             >
-              <Presentation size={14} /> Ao vivo
+              <Presentation size={14} /> Apresentar
             </button>
           )}
           <button
@@ -549,7 +567,7 @@ export default function EditorPage() {
             {menuBaixar && (
               <div className={styles.menu} role="menu">
                 <button type="button" role="menuitem" onClick={() => void baixarVideoWebm()} className={styles.menuItem}>
-                  Vídeo Animado (WebM)
+                  Vídeo animado (WebM)
                   <small>Renderiza slides + motion no navegador</small>
                 </button>
                 {([
@@ -630,7 +648,7 @@ export default function EditorPage() {
                 onClick={() => setMotionReplayKey((k) => k + 1)}
                 className={styles.btn}
               >
-                <RotateCcw size={14} /> Replay entrada
+                <RotateCcw size={14} /> {liveDeck ? 'Repetir do início do slide' : 'Repetir entrada'}
               </button>
             )}
             {alvo && !inspecionando && stageMode === 'palco' && (
@@ -676,6 +694,20 @@ export default function EditorPage() {
                 className={styles.canvas}
                 style={{ aspectRatio: `${canvasW} / ${canvasH}`, ['--ar' as string]: canvasW / canvasH, background: '#0b0b0c' }}
               >
+                {liveDeck ? (
+                  <LiveDeckPlayer
+                    key={`palco-${motionReplayKey}`}
+                    ref={liveStageRef}
+                    source={normalizedContent}
+                    live={liveDeck}
+                    start={safeSlide + 1}
+                    title={tituloPost}
+                    onState={(st) => {
+                      liveStageSlide.current = st.slide - 1;
+                      setActiveSlide(st.slide - 1);
+                    }}
+                  />
+                ) : (
                 <MotionStage
                   content={normalizedContent}
                   activeSlide={safeSlide}
@@ -686,6 +718,7 @@ export default function EditorPage() {
                   showCounter
                   showProgressBar
                 />
+                )}
               </div>
             ) : (
               <div

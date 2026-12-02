@@ -205,7 +205,7 @@ export default function FolderPicker({ marca, sessionId, disabled }: FolderPicke
                   onClick={() => void criarPasta()}
                   disabled={!nomeNovo.trim() || salvando}
                   style={{
-                    background: '#c2410c', color: '#fff', border: 'none',
+                    background: 'var(--color-text)', color: '#fff', border: 'none',
                     borderRadius: 6, padding: '4px 10px', fontSize: 12,
                     cursor: nomeNovo.trim() ? 'pointer' : 'not-allowed',
                   }}
@@ -215,7 +215,7 @@ export default function FolderPicker({ marca, sessionId, disabled }: FolderPicke
               </div>
             ) : (
               <button type="button" onClick={() => setCriando(true)} style={itemStyle(false, 0)}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#c2410c' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--color-text)' }}>
                   <FolderPlus size={13} />
                   Nova pasta
                 </span>

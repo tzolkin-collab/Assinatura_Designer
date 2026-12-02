@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Search, Plus, Filter, Loader2, X, Trash2, Edit3, Lock, Check, TriangleAlert } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
+import { useAuth } from '@/hooks';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Card from '@/components/ui/Card';
@@ -37,6 +38,8 @@ interface Brand {
 }
 
 export default function GaleriaPage() {
+  const { user: authUser } = useAuth();
+  const isAdmin = authUser?.role === 'ADMIN';
   const router = useRouter();
   const searchParams = useSearchParams();
   const [search, setSearch] = useState('');
@@ -125,7 +128,7 @@ export default function GaleriaPage() {
 
   const groups: { [ownerName: string]: Brand[] } = {};
   topLevel.forEach((brand) => {
-    const ownerName = brand.user?.name || 'Sem Proprietário';
+    const ownerName = brand.user?.name || 'Sem responsável';
     if (!groups[ownerName]) {
       groups[ownerName] = [];
     }
@@ -198,13 +201,13 @@ export default function GaleriaPage() {
   return (
     <div>
       <PageHeader
-        title="Galeria de Projetos"
-        description="Cada projeto tem sua identidade; os desdobramentos herdam a do projeto-base."
+        title="Galeria de projetos"
+        description="Cada projeto tem a sua identidade; os desdobramentos herdam a do projeto-base."
         actions={
           <Link href="/onboarding">
             <Button size="sm">
               <Plus size={16} />
-              Novo Projeto
+              Novo projeto
             </Button>
           </Link>
         }
@@ -236,42 +239,45 @@ export default function GaleriaPage() {
       <div className={styles.toolbar}>
         <div className={styles.searchWrapper}>
           <Input
-            placeholder="Buscar projetos..."
+            placeholder="Buscar projeto"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             icon={<Search size={16} />}
           />
         </div>
-        <div style={{ position: 'relative' }}>
-          <Button variant="secondary" size="sm" onClick={() => setShowFilterDropdown(!showFilterDropdown)}>
-            <Filter size={14} />
-            <span>Exibindo: {filterMode === 'my' ? 'Meus Projetos' : 'Descobrir Novos Projetos'}</span>
-          </Button>
-          {showFilterDropdown && (
-            <div className={styles.dropdownList} style={{ position: 'absolute', right: 0, top: '42px', zIndex: 'var(--z-dropdown)', minWidth: '200px', boxShadow: 'var(--shadow-lg)' }} onMouseDown={(e) => e.preventDefault()}>
-              <div 
-                className={styles.dropdownItem} 
-                onClick={() => { setFilterMode('my'); setShowFilterDropdown(false); }}
-                style={{ fontWeight: filterMode === 'my' ? 600 : 400 }}
-              >
-                Meus Projetos
+        {/* Projeto é privado por padrão: só o administrador do sistema vê os que não são dele. */}
+        {isAdmin && (
+          <div style={{ position: 'relative' }}>
+            <Button variant="secondary" size="sm" onClick={() => setShowFilterDropdown(!showFilterDropdown)}>
+              <Filter size={14} />
+              <span>{filterMode === 'my' ? 'Meus projetos' : 'Outros projetos'}</span>
+            </Button>
+            {showFilterDropdown && (
+              <div className={styles.dropdownList} style={{ position: 'absolute', right: 0, top: '42px', zIndex: 'var(--z-dropdown)', minWidth: '200px', boxShadow: 'var(--shadow-lg)' }} onMouseDown={(e) => e.preventDefault()}>
+                <div 
+                  className={styles.dropdownItem} 
+                  onClick={() => { setFilterMode('my'); setShowFilterDropdown(false); }}
+                  style={{ fontWeight: filterMode === 'my' ? 600 : 400 }}
+                >
+                  Meus projetos
+                </div>
+                <div 
+                  className={styles.dropdownItem} 
+                  onClick={() => { setFilterMode('discover'); setShowFilterDropdown(false); }}
+                  style={{ fontWeight: filterMode === 'discover' ? 600 : 400 }}
+                >
+                  Outros projetos (pedir acesso)
+                </div>
               </div>
-              <div 
-                className={styles.dropdownItem} 
-                onClick={() => { setFilterMode('discover'); setShowFilterDropdown(false); }}
-                style={{ fontWeight: filterMode === 'discover' ? 600 : 400 }}
-              >
-                Descobrir Projetos (Solicitar)
-              </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
       {loading ? (
         <div className={styles.loadingState}>
           <Loader2 className={styles.spinner} />
-          <p>Carregando projetos...</p>
+          <p>Carregando projetos…</p>
         </div>
       ) : (
         <>
@@ -279,7 +285,7 @@ export default function GaleriaPage() {
             <div key={ownerName} style={{ marginBottom: '32px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid var(--color-border, rgba(0,0,0,0.1))', paddingBottom: '8px', marginBottom: '16px' }}>
                 <h3 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--color-text-secondary, #666)' }}>
-                  Proprietário: <span style={{ color: 'var(--color-text, #111)' }}>{ownerName}</span>
+                  Responsável: <span style={{ color: 'var(--color-text, #111)' }}>{ownerName}</span>
                 </h3>
                 <span style={{ fontSize: '12px', background: 'var(--color-surface, #f5f5f5)', padding: '2px 8px', borderRadius: '12px', fontWeight: 500 }}>
                   {ownerBrands.length} {ownerBrands.length === 1 ? 'projeto' : 'projetos'}
@@ -337,7 +343,7 @@ export default function GaleriaPage() {
                                   disabled={requestingAccessSlug === brand.slug}
                                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: '100%', padding: '8px', fontSize: '13px', color: '#fff', border: 'none', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--color-accent)', cursor: 'pointer', fontWeight: 600 }}
                                 >
-                                  {requestingAccessSlug === brand.slug ? 'Enviando...' : 'Solicitar Acesso'}
+                                  {requestingAccessSlug === brand.slug ? 'Enviando...' : 'Pedir acesso'}
                                 </button>
                               )}
                             </div>
@@ -400,8 +406,8 @@ export default function GaleriaPage() {
                 {search 
                   ? `Nenhum projeto encontrado para "${search}"` 
                   : filterMode === 'my' 
-                    ? 'Nenhum projeto criado ainda.' 
-                    : 'Todos os projetos do sistema já pertencem ao seu perfil.'
+                    ? 'Você ainda não participa de nenhum projeto. Crie um, ou peça um convite a quem cuida do projeto.'
+                    : 'Você já participa de todos os projetos.'
                 }
               </p>
             </div>
@@ -433,7 +439,7 @@ export default function GaleriaPage() {
         />
       )}
 
-      {/* Editar Marca Modal */}
+      {/* Editar projeto Modal */}
       {editTarget && (
         <Modal
           onClose={closeEditModal}
@@ -443,7 +449,7 @@ export default function GaleriaPage() {
           contentClassName={styles.modal}
         >
             <div className={styles.modalHeader}>
-              <h2 id="edit-brand-modal-title" className={styles.modalTitle}>Editar Marca</h2>
+              <h2 id="edit-brand-modal-title" className={styles.modalTitle}>Editar projeto</h2>
               <button type="button" className={styles.modalClose} onClick={closeEditModal} aria-label="Fechar">
                 <X size={18} />
               </button>
@@ -451,7 +457,7 @@ export default function GaleriaPage() {
 
             <form onSubmit={handleEditBrand} className={styles.modalForm}>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Nome da marca</label>
+                <label className={styles.formLabel}>Nome do projeto</label>
                 <input
                   className={styles.formInput}
                   value={editName}
@@ -480,7 +486,7 @@ export default function GaleriaPage() {
                   Cancelar
                 </Button>
                 <Button type="submit" size="sm" disabled={savingEdit || !editName.trim()}>
-                  {savingEdit ? 'Salvando...' : 'Salvar Alterações'}
+                  {savingEdit ? 'Salvando...' : 'Salvar alterações'}
                 </Button>
               </div>
             </form>

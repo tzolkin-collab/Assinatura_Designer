@@ -51,7 +51,7 @@ export const SlidePreviewList = memo(function SlidePreviewList({
   if (imageUrl) {
     return (
       <div className={styles.adobePreviewSlideContainer}>
-        <div className={styles.adobePreviewSlideHeader}>Imagem Final</div>
+        <div className={styles.adobePreviewSlideHeader}>Imagem final</div>
         <div className={styles.adobePreviewSlideContent} style={{ aspectRatio }}>
           <img src={imageUrl} alt="Preview" className={styles.adobePreviewImage} />
         </div>

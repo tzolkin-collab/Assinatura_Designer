@@ -109,7 +109,7 @@ export default function ProjetosPage() {
                             </Button>
                           ) : (
                             <Button variant="primary" onClick={() => handleRequestAccess(brand.slug)} style={{ width: '100%' }}>
-                              <Plus size={16} /> Solicitar Acesso
+                              <Plus size={16} /> Pedir acesso
                             </Button>
                           )}
                         </div>

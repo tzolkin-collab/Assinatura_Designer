@@ -171,11 +171,11 @@ export default function PublishedPresentationsView({ slug, posts, loading, error
               sem precisar de conta.
             </p>
             <ol className={styles.emptySteps}>
-              <li>Abra uma apresentação na Fábrica.</li>
+              <li>Abra uma apresentação em Materiais.</li>
               <li>No painel da arte, use <strong>Hospedar</strong>.</li>
               <li>Copie o link e envie.</li>
             </ol>
-            <Link href={`/${slug}/fabrica`} className={styles.btnPrimary}>Ir para a Fábrica</Link>
+            <Link href={`/${slug}/fabrica`} className={styles.btnPrimary}>Abrir Criar</Link>
           </div>
         )
       ) : visible.length === 0 ? (

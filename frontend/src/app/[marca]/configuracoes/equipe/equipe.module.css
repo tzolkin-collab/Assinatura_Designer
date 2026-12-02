@@ -45,8 +45,6 @@
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--color-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
 
 .memberList {

@@ -121,7 +121,7 @@ export default function PhotoSlotsPanel({ postId, marca, slideIndex, slideHtml, 
       </p>
 
       {ocupado && (
-        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, background: 'var(--color-brand-light, #fff4ed)', borderRadius: 8, padding: '8px 10px' }}>
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, background: 'var(--color-brand-light, #f3f3f3)', borderRadius: 8, padding: '8px 10px' }}>
           <Loader2 size={14} className="animate-spin" />
           <span>Aplicando a foto no slide… o enquadramento é calculado pelo assunto, pode levar alguns segundos.</span>
         </div>
