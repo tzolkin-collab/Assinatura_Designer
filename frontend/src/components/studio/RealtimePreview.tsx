@@ -75,6 +75,10 @@ export function RealtimePreview({ messages, isGenerating, baseCss = '' }: Realti
       <iframe
         ref={iframeRef}
         title="Real-time Preview"
+        // O pai escreve o HTML parcial direto no documento (precisa de allow-same-origin), mas
+        // nada do que a IA gera pode executar: sem allow-scripts, onerror/onload e <script>
+        // injetados ficam mortos e não alcançam o token no localStorage.
+        sandbox="allow-same-origin"
         style={{
           flex: 1,
           border: 'none',

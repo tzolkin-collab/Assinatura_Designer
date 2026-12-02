@@ -156,6 +156,11 @@ export default function EditorPage() {
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
+      // Só aceita a seleção vinda de um iframe de slide desta página (não de outra janela/aba).
+      const fromSlideFrame = Array.from(document.querySelectorAll('iframe')).some(
+        (frame) => frame.contentWindow !== null && frame.contentWindow === e.source,
+      );
+      if (!fromSlideFrame) return;
       const msg = e.data as { type?: string; data?: ElementoAlvo } | null;
       if (msg?.type !== 'ELEMENT_SELECTED' || !msg.data) return;
       setAlvo(msg.data);

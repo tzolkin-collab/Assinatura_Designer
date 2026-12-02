@@ -222,7 +222,10 @@ export default function HtmlSlideRenderer({
           <iframe
             key={motionPlayback === 'play' ? `${activeIdx}-${replayKey}` : undefined}
             title={`Slide ${activeIdx + 1}`}
-            sandbox={inspectorMode ? "allow-scripts allow-same-origin" : ""}
+            // Nunca allow-scripts + allow-same-origin juntos: a combinação anula o sandbox e o HTML
+            // gerado pela IA leria o token de login do app. O inspetor só precisa rodar o próprio
+            // script e falar com o pai por postMessage — funciona com origem opaca.
+            sandbox={inspectorMode ? 'allow-scripts' : ''}
             srcDoc={srcDoc}
             scrolling="no"
             style={innerStyle}
