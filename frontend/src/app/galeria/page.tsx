@@ -292,7 +292,7 @@ export default function GaleriaPage() {
                     {filterMode === 'my' ? (
                       <Link href={`/${brand.slug}`} className={styles.cardLink}>
                         <Card hover padding="none">
-                          <div className={styles.cardBanner} style={{ backgroundColor: '#fffff' || '#171717', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' }}>
+                          <div className={styles.cardBanner} style={{ backgroundColor: brand.color || '#171717', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' }}>
                             {brand.logoUrl ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img src={brand.logoUrl} alt={brand.name} style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '16px' }} />
