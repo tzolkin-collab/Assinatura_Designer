@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
-import { runWithAiContext } from '../lib/aiContext.js';
-import { logger } from '../lib/logger.js';
+import { runWithAiContext } from '../ai/aiContext.js';
+import { logger } from '../infra/logger.js';
 
 /**
  * Abre o contexto da requisição, com um `requestId` que amarra todas as linhas de

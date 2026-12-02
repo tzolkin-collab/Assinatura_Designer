@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Source_Sans_3 } from 'next/font/google';
 import './globals.css';
-import AppShell from '@/components/AppShell/AppShell';
+import AppShell from '@/components/app-shell/AppShell';
 
 const sourceSans = Source_Sans_3({
   subsets: ['latin', 'latin-ext'],
@@ -16,7 +16,6 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: '/icons/app-icon.svg', type: 'image/svg+xml' },
-      { url: '/icon.svg', type: 'image/svg+xml' },
     ],
     shortcut: '/icons/app-icon.svg',
     apple: '/icons/app-icon.svg',

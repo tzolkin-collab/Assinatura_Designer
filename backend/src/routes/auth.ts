@@ -1,18 +1,20 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
 import { config } from '../config.js';
+import { signAuthToken } from '../auth/jwt.js';
+import { buildRedirectUri, getFrontendUrl } from '../infra/url.js';
 import { createError } from '../middleware/errorHandler.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { ensureInternalTeamMemberships } from '../lib/internalTeam.js';
-import { hashInviteToken } from '../lib/invites.js';
-import { isRootAdminLogin, rootAdminDbEmail, verifyRootAdminPassword } from '../lib/rootAdmin.js';
+import { ensureInternalTeamMemberships } from '../auth/internalTeam.js';
+import { hashInviteToken } from '../auth/invites.js';
+import { isRootAdminLogin, rootAdminDbEmail, verifyRootAdminPassword } from '../auth/rootAdmin.js';
+import { ensureDevRootUser, getDevAutoLoginEmail } from '../auth/devAutoLogin.js';
 import { z } from 'zod';
-import { parseBody } from '../lib/validate.js';
-import { encryptToken } from '../lib/tokenCrypto.js';
+import { parseBody } from '../infra/validate.js';
+import { encryptToken } from '../infra/tokenCrypto.js';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
-import { generateOAuthState, exchangeAuthorizationCode } from '../lib/connectorOAuth.js';
+import { generateOAuthState, exchangeAuthorizationCode } from '../integrations/connectorOAuth.js';
 
 export const authRouter = Router();
 
@@ -64,7 +66,7 @@ authRouter.post('/register', rateLimit({ windowSec: 3600, max: 5, keyPrefix: 're
     // Ferramenta interna: a conta nova já entra vendo todas as marcas da equipe.
     ensureInternalTeamMemberships().catch(() => {});
 
-    const token = jwt.sign({ userId: user.id, role: user.role }, config.jwtSecret, { expiresIn: '7d' });
+    const token = signAuthToken({ userId: user.id, role: user.role });
 
     res.status(201).json({ data: { user, token } });
   } catch (error) {
@@ -176,7 +178,7 @@ authRouter.post('/invite/:token/accept', rateLimit({ windowSec: 3600, max: 10, k
       return created;
     });
 
-    const token = jwt.sign({ userId: user.id, role: user.role }, config.jwtSecret, { expiresIn: '7d' });
+    const token = signAuthToken({ userId: user.id, role: user.role });
     res.status(201).json({ data: { user, token } });
   } catch (error) {
     next(error);
@@ -200,7 +202,7 @@ authRouter.post('/login', rateLimit({ windowSec: 900, max: config.isDev ? 200 : 
         select: { id: true, email: true, name: true, role: true },
       });
       ensureInternalTeamMemberships().catch(() => {});
-      const rootToken = jwt.sign({ userId: root.id, role: root.role }, config.jwtSecret, { expiresIn: '7d' });
+      const rootToken = signAuthToken({ userId: root.id, role: root.role });
       return res.json({ data: { user: root, token: rootToken } });
     }
 
@@ -214,7 +216,7 @@ authRouter.post('/login', rateLimit({ windowSec: 900, max: config.isDev ? 200 : 
     const match = await bcrypt.compare(password, user.password);
     if (!match) throw createError(401, 'Invalid credentials');
 
-    const token = jwt.sign({ userId: user.id, role: user.role }, config.jwtSecret, { expiresIn: '7d' });
+    const token = signAuthToken({ userId: user.id, role: user.role });
 
     res.json({
       data: {
@@ -246,24 +248,14 @@ function parseCookies(req: Request): Record<string, string> {
   return list;
 }
 
-function getFrontendUrl(): string {
-  const corsOrigins = config.corsOrigin.split(',').map((s) => s.trim()).filter(Boolean);
-  return corsOrigins[0] || 'http://localhost:3000';
-}
-
 function getRedirectUri(req: Request): string {
-  if (process.env.GOOGLE_OAUTH_LOGIN_REDIRECT_URI) {
-    return process.env.GOOGLE_OAUTH_LOGIN_REDIRECT_URI;
-  }
-  const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
-  const host = (req.headers['x-forwarded-host'] as string) || req.get('host');
-  return `${proto}://${host}/api/auth/google/callback`;
+  return buildRedirectUri(req, '/api/auth/google/callback', config.googleOauthLoginRedirectUri || undefined);
 }
 
 // GET /api/auth/google/login — inicia fluxo de login via Google OAuth2
 authRouter.get('/google/login', (req: Request, res: Response, next: NextFunction) => {
   try {
-    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientId = config.googleClientId;
     if (!clientId) {
       throw createError(500, 'GOOGLE_CLIENT_ID não está configurado no .env');
     }
@@ -320,8 +312,8 @@ authRouter.get('/google/callback', async (req: Request, res: Response, next: Nex
       throw createError(400, 'Estado OAuth (CSRF) inválido ou expirado. Tente novamente.');
     }
 
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const clientId = config.googleClientId;
+    const clientSecret = config.googleClientSecret;
     const redirectUri = getRedirectUri(req);
 
     if (!clientId || !clientSecret) {
@@ -356,7 +348,7 @@ authRouter.get('/google/callback', async (req: Request, res: Response, next: Nex
     const normalizedEmail = userInfo.email.trim().toLowerCase();
 
     // Validação de domínios/e-mails permitidos (GOOGLE_ALLOWED_EMAILS)
-    const allowedEmailsEnv = process.env.GOOGLE_ALLOWED_EMAILS;
+    const allowedEmailsEnv = config.googleAllowedEmails;
     if (allowedEmailsEnv) {
       const allowedList = allowedEmailsEnv.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
       const isAllowed = allowedList.some((allowed) => {
@@ -396,7 +388,12 @@ authRouter.get('/google/callback', async (req: Request, res: Response, next: Nex
       }
     }
 
-    const token = jwt.sign({ userId: user.id, role: user.role }, config.jwtSecret, { expiresIn: '7d' });
+    if (getDevAutoLoginEmail() === normalizedEmail) {
+      const devUser = await ensureDevRootUser(normalizedEmail);
+      user = { ...user, ...devUser };
+    }
+
+    const token = signAuthToken({ userId: user.id, role: user.role });
 
     // Limpa o cookie de estado
     res.setHeader('Set-Cookie', 'oauth_login_state=; Path=/; HttpOnly; Max-Age=0');
@@ -404,6 +401,23 @@ authRouter.get('/google/callback', async (req: Request, res: Response, next: Nex
     const frontendUrl = getFrontendUrl();
     const finalRedirect = savedRedirect && savedRedirect.startsWith('/') ? savedRedirect : '/galeria';
     res.redirect(`${frontendUrl}/auth/callback?token=${encodeURIComponent(token)}&next=${encodeURIComponent(finalRedirect)}`);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Auto-login exclusivo de desenvolvimento (NODE_ENV=development + DEV_AUTO_LOGIN_EMAIL no .env).
+// Em qualquer outro ambiente devolve 404.
+authRouter.post('/dev-login', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const devEmail = getDevAutoLoginEmail();
+    if (!devEmail) {
+      throw createError(404, 'Not found');
+    }
+
+    const user = await ensureDevRootUser(devEmail);
+    const token = signAuthToken({ userId: user.id, role: user.role });
+    res.json({ data: { user, token } });
   } catch (error) {
     next(error);
   }

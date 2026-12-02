@@ -1,15 +1,15 @@
 import { z } from 'zod';
-import { buildBrandContextSummary, resolveBrandContext } from '../../lib/brandContext.js';
-import { resolveCanvasSize } from '../../lib/canvasSize.js';
-import { resolveFontRefs } from '../../lib/customFonts.js';
+import { buildBrandContextSummary, resolveBrandContext } from '../../brand/brandContext.js';
+import { resolveCanvasSize } from '../../design/canvasSize.js';
+import { resolveFontRefs } from '../../brand/customFonts.js';
 import {
   DesignerBrainSetupError,
   buildPipelineBrainContext,
   loadBrainLayers,
   onlyProvidedAssets,
-} from '../../lib/designerBrain/index.js';
-import { describeLegacyConflict, legacyContextOf, reviewLegacyNotes } from '../../lib/legacyConflicts.js';
-import { PHOTO_SLOT_RULE, brainTextRule, describeLogoVariant, logoBackgroundRule } from '../../lib/htmlDesign.js';
+} from '../../designerBrain/index.js';
+import { describeLegacyConflict, legacyContextOf, reviewLegacyNotes } from '../../brand/legacyConflicts.js';
+import { PHOTO_SLOT_RULE, brainTextRule, describeLogoVariant, logoBackgroundRule } from '../../design/htmlDesign.js';
 import { READ_SCOPE } from '../config.js';
 import { DESIGNER_WORKFLOW_CHECKLIST, HTML_OUTPUT_CONTRACT } from './htmlContract.js';
 import type { McpToolDefinition } from './types.js';

@@ -1,8 +1,9 @@
 import sharp from 'sharp';
 import { z } from 'zod';
-import { storeBrandAsset } from '../../lib/assetStore.js';
-import { InvalidSvgError } from '../../lib/svgSanitize.js';
-import { SVG_SANITIZE_RATE_LIMIT } from '../../lib/svgSanitizeRateLimit.js';
+import { storeBrandAsset } from '../../media/assetStore.js';
+import { Base64ImageTooLargeError, InvalidBase64ImageError, parseRawBase64Buffer } from '../../media/base64Image.js';
+import { InvalidSvgError } from '../../media/svgSanitize.js';
+import { SVG_SANITIZE_RATE_LIMIT } from '../../media/svgSanitizeRateLimit.js';
 import { consumeRateLimit } from '../../middleware/rateLimit.js';
 import { WRITE_SCOPE } from '../config.js';
 import { ToolUserError, type McpToolDefinition } from './types.js';
@@ -65,12 +66,17 @@ export const uploadAssetTool: McpToolDefinition<typeof inputSchema, typeof outpu
     }
 
     const payload = args.dataBase64.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
-    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(payload)) {
-      throw new ToolUserError('dataBase64 não é base64 válido.', 'invalid_base64');
+    let buffer: Buffer;
+    try {
+      buffer = parseRawBase64Buffer(payload, MAX_BYTES);
+    } catch (err) {
+      if (err instanceof Base64ImageTooLargeError) throw new ToolUserError('O arquivo passa de 10 MB.', 'file_too_large');
+      if (err instanceof InvalidBase64ImageError) {
+        if (err.message.includes('vazio')) throw new ToolUserError('O arquivo está vazio.', 'empty_file');
+        throw new ToolUserError('dataBase64 não é base64 válido.', 'invalid_base64');
+      }
+      throw err;
     }
-    const buffer = Buffer.from(payload, 'base64');
-    if (buffer.length === 0) throw new ToolUserError('O arquivo está vazio.', 'empty_file');
-    if (buffer.length > MAX_BYTES) throw new ToolUserError('O arquivo passa de 10 MB.', 'file_too_large');
 
     // O tipo declarado não vale sozinho: imagem raster precisa ser lida como imagem de verdade.
     // (SVG tem validação própria na higienização.)

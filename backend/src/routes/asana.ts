@@ -1,10 +1,14 @@
 import { Router, Response, NextFunction } from 'express';
 import { config } from '../config.js';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
+import { getFrontendUrl } from '../infra/url.js';
 import { createError } from '../middleware/errorHandler.js';
-import { requireAuth, AuthRequest } from '../middleware/auth.js';
-import { generateOAuthState, isStateFresh, isTokenExpiringSoon, exchangeAuthorizationCode, refreshOAuthToken } from '../lib/connectorOAuth.js';
-import { encryptToken, tryDecryptToken } from '../lib/tokenCrypto.js';
+import type { AuthRequest } from '../middleware/auth.js';
+import { generateOAuthState, isStateFresh, exchangeAuthorizationCode } from '../integrations/connectorOAuth.js';
+import { resolveValidOAuthToken } from '../integrations/oauthTokens.js';
+import { encryptToken } from '../infra/tokenCrypto.js';
+import { readResponseBufferWithLimit } from '../infra/http.js';
+import { logger } from '../infra/logger.js';
 
 export const asanaRouter = Router();
 export const asanaPublicRouter = Router();
@@ -12,7 +16,7 @@ export const asanaPublicRouter = Router();
 const ASANA_TOKEN_URL = 'https://app.asana.com/-/oauth_token';
 
 // ── GET /api/asana/auth-url ──
-asanaRouter.get('/auth-url', requireAuth, async (req: AuthRequest, res: Response, next: NextFunction) => {
+asanaRouter.get('/auth-url', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     if (!config.asanaClientId || !config.asanaClientSecret) {
       throw createError(500, 'Asana API credentials are not configured');
@@ -84,7 +88,7 @@ asanaPublicRouter.get('/callback', async (req: AuthRequest, res: Response, next:
     });
 
     // Redirect back to the brand's integrations settings page
-    res.redirect(`${config.corsOrigin}/configuracoes/integracoes?connected=asana`);
+    res.redirect(`${getFrontendUrl()}/configuracoes/integracoes?connected=asana`);
   } catch (error) {
     next(error);
   }
@@ -98,35 +102,28 @@ async function getAsanaToken(userId: string): Promise<string> {
     where: { id: userId },
     select: { asanaToken: true, asanaRefreshToken: true, asanaTokenExpiry: true },
   });
-  const accessToken = tryDecryptToken(user?.asanaToken);
-  if (!accessToken) throw createError(403, 'Asana não configurado para este usuário');
 
-  const refreshToken = tryDecryptToken(user?.asanaRefreshToken);
-  if (!refreshToken || !isTokenExpiringSoon(user?.asanaTokenExpiry)) {
-    return accessToken;
-  }
-
-  try {
-    const tokens = await refreshOAuthToken(ASANA_TOKEN_URL, {
-      client_id: config.asanaClientId,
-      client_secret: config.asanaClientSecret,
-      refresh_token: refreshToken,
-    });
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        asanaToken: encryptToken(tokens.access_token),
-        asanaRefreshToken: tokens.refresh_token ? encryptToken(tokens.refresh_token) : undefined,
-        asanaTokenExpiry: new Date(Date.now() + tokens.expires_in * 1000),
-      },
-    });
-    return tokens.access_token;
-  } catch (err) {
-    console.error('[Asana] Token refresh failed:', err);
-    // Token vencido e sem refresh possível: cai pro token atual (a chamada seguinte
-    // vai falhar com 401 tratado abaixo) em vez de derrubar a request aqui.
-    return accessToken;
-  }
+  return resolveValidOAuthToken({
+    providerName: 'Asana',
+    tokenUrl: ASANA_TOKEN_URL,
+    clientId: config.asanaClientId,
+    clientSecret: config.asanaClientSecret,
+    encryptedAccessToken: user?.asanaToken,
+    encryptedRefreshToken: user?.asanaRefreshToken,
+    tokenExpiry: user?.asanaTokenExpiry,
+    missingAccessMessage: 'Asana não configurado para este usuário',
+    fallbackToExistingOnRefreshFailure: true,
+    onPersistTokens: async ({ encryptedAccessToken, encryptedRefreshToken, tokenExpiry }) => {
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          asanaToken: encryptedAccessToken,
+          ...(encryptedRefreshToken ? { asanaRefreshToken: encryptedRefreshToken } : {}),
+          asanaTokenExpiry: tokenExpiry,
+        },
+      });
+    },
+  });
 }
 
 async function asanaFetch<T = unknown>(token: string, path: string): Promise<T> {
@@ -215,19 +212,26 @@ asanaRouter.get('/tasks/:taskGid/attachments', async (req: AuthRequest, res: Res
 
     const attachments = result.data ?? [];
     const base64Attachments: Array<{ name: string; mimeType: string; dataBase64: string }> = [];
+    const MAX_ASANA_FILE_BYTES = 15 * 1024 * 1024;
+    const MAX_ASANA_TOTAL_BYTES = 50 * 1024 * 1024;
+    let totalBytes = 0;
 
     for (const att of attachments) {
-      if (!att.download_url) continue;
+      if (!att.download_url || totalBytes >= MAX_ASANA_TOTAL_BYTES) continue;
       const mime = att.mime_type || 'application/octet-stream';
       const isImg = mime.startsWith('image/');
       const isVid = mime.startsWith('video/');
 
       if (isImg || isVid) {
         try {
-          const fileRes = await fetch(att.download_url);
+          const fileRes = await fetch(att.download_url, { signal: AbortSignal.timeout(20_000) });
           if (fileRes.ok) {
-            const arrayBuffer = await fileRes.arrayBuffer();
-            const buffer = Buffer.from(arrayBuffer);
+            const buffer = await readResponseBufferWithLimit(
+              fileRes,
+              Math.min(MAX_ASANA_FILE_BYTES, MAX_ASANA_TOTAL_BYTES - totalBytes),
+              `Anexo "${att.name}" do Asana`,
+            );
+            totalBytes += buffer.length;
             base64Attachments.push({
               name: att.name,
               mimeType: mime,
@@ -235,7 +239,10 @@ asanaRouter.get('/tasks/:taskGid/attachments', async (req: AuthRequest, res: Res
             });
           }
         } catch (err) {
-          console.warn(`[AsanaSync] Falha ao baixar anexo ${att.name}:`, err);
+          logger.warn('[AsanaSync] Falha ao baixar anexo', {
+            attachmentName: att.name,
+            error: err instanceof Error ? err.message : String(err),
+          });
         }
       }
     }

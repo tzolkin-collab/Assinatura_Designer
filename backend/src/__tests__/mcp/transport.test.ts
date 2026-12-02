@@ -1,7 +1,7 @@
 // Transporte MCP (POST /mcp) e autorização por requisição: 401/403 com WWW-Authenticate,
 // audiência, expiração, revogação, escopo, isolamento entre marcas (cross-tenant) e queda
 // de acesso quando a associação à marca muda DEPOIS da emissão do token.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { z } from 'zod';

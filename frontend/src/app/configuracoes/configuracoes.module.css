@@ -289,3 +289,27 @@
   font-size: 13px;
   margin-bottom: 16px;
 }
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  margin-bottom: 16px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.backLink:hover {
+  color: var(--color-text);
+}
+
+.sections {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}

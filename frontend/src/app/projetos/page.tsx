@@ -5,37 +5,31 @@ import { Globe, Plus, Clock } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import { api } from '@/lib/api';
+import type { BrandDiscovery } from '@/types';
+import { api } from '@/lib/api/client';
 import styles from '../galeria/galeria.module.css';
-
-interface BrandDiscovery {
-  id: string;
-  slug: string;
-  name: string;
-  color: string | null;
-  pendingRequest: boolean;
-  user?: { name: string; email: string };
-  _count: { posts: number };
-}
 
 export default function ProjetosPage() {
   const [brands, setBrands] = useState<BrandDiscovery[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    fetchBrands();
+    let cancelled = false;
+    api
+      .get<BrandDiscovery[]>('/brands/discover')
+      .then((res) => {
+        if (!cancelled) setBrands(res || []);
+      })
+      .catch((err) => {
+        if (!cancelled) console.error(err);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
-
-  const fetchBrands = async () => {
-    try {
-      const res = await api.get<BrandDiscovery[]>('/brands/discover');
-      setBrands(res || []);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
   const handleRequestAccess = async (slug: string) => {
     try {
@@ -97,7 +91,7 @@ export default function ProjetosPage() {
                         className={styles.cardBanner}
                         style={{ backgroundColor: brand.color || 'var(--color-brand)' }}
                       >
-                        <span className={styles.cardInitials}>
+                        <span className={styles.cardInitial}>
                           {brand.name.substring(0, 2).toUpperCase()}
                         </span>
                       </div>

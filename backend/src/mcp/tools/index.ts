@@ -32,7 +32,7 @@ import { createVersionTool, listVersionsTool, restoreVersionTool } from './versi
  *  - saída (`designer.export`): export_file, get_export_status, export_to_canva, get_canva_export_status;
  *  - navegador somente leitura (`designer.preview`): start_frontend_session, end_frontend_session.
  *
- * O plano completo (52 ferramentas, escopos e ordem) está em docs/MCP-DESIGNER-PLANO-FERRAMENTAS.md.
+ * O plano completo (52 ferramentas, escopos e ordem) está em docs/architecture/MCP-DESIGNER-PLANO-FERRAMENTAS.md.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const MCP_TOOLS: readonly McpToolDefinition<any, any>[] = [

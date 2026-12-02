@@ -2,76 +2,55 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Loader2, BarChart3, TrendingUp, AlertCircle } from 'lucide-react';
-import { api } from '@/lib/api';
+import { ArrowLeft, Loader2, TrendingUp, AlertCircle } from 'lucide-react';
+import type { AiBilling } from '@/types';
+import { api } from '@/lib/api/client';
+import { formatTokensFull, prettyModel } from '@/lib/format/aiUsage';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
 import styles from '../configuracoes.module.css';
 
-interface BillingReport {
-  brandSlug?: string;
-  month: string;
-  availableMonths: string[];
-  currency: 'BRL' | 'USD';
-  taxRate: number;
-  totals: {
-    calls: number;
-    promptTokens: number;
-    outputTokens: number;
-    thinkingTokens: number;
-    totalTokens: number;
-    cost: {
-      base: number;
-      tax: number;
-      total: number;
-    };
-  };
-  models: Array<{
-    model: string;
-    calls: number;
-    promptTokens: number;
-    outputTokens: number;
-    thinkingTokens: number;
-    totalTokens: number;
-    cost: {
-      base: number;
-      tax: number;
-      total: number;
-    };
-  }>;
-}
-
 export default function GlobalBillingPage() {
-  const [report, setReport] = useState<BillingReport | null>(null);
+  const [report, setReport] = useState<AiBilling | null>(null);
   const [selectedMonth, setSelectedMonth] = useState('');
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const loadBilling = async (month?: string) => {
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<AiBilling>('/settings/billing')
+      .then((data) => {
+        if (cancelled) return;
+        setReport(data);
+        setSelectedMonth((prev) => prev || data.month);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error(err);
+        setErrorMsg('Não foi possível obter o faturamento de IA global.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleMonthChange = async (month: string) => {
+    setSelectedMonth(month);
+    setLoading(true);
+    setErrorMsg('');
     try {
-      setLoading(true);
-      setErrorMsg('');
-      const query = month ? `?month=${month}` : '';
-      const data = await api.get<BillingReport>(`/settings/billing${query}`);
+      const data = await api.get<AiBilling>(`/settings/billing?month=${month}`);
       setReport(data);
-      if (!selectedMonth) {
-        setSelectedMonth(data.month);
-      }
     } catch (err) {
       console.error(err);
       setErrorMsg('Não foi possível obter o faturamento de IA global.');
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    loadBilling();
-  }, []);
-
-  const handleMonthChange = (month: string) => {
-    setSelectedMonth(month);
-    loadBilling(month);
   };
 
   if (loading && !report) {
@@ -129,7 +108,7 @@ export default function GlobalBillingPage() {
           <Card variant="section" padding="md">
             <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>Consumo de Tokens</span>
             <p style={{ margin: '4px 0 0 0', fontSize: '24px', fontWeight: 800 }}>
-              {report?.totals.totalTokens.toLocaleString('pt-BR') || '0'}
+              {formatTokensFull(report?.totals.totalTokens ?? 0)}
             </p>
             <span style={{ fontSize: '11px', color: 'var(--color-text-tertiary)' }}>Prompt + Output + Raciocínio</span>
           </Card>
@@ -137,7 +116,7 @@ export default function GlobalBillingPage() {
           <Card variant="section" padding="md">
             <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>Total de Chamadas</span>
             <p style={{ margin: '4px 0 0 0', fontSize: '24px', fontWeight: 800 }}>
-              {report?.totals.calls.toLocaleString('pt-BR') || '0'}
+              {formatTokensFull(report?.totals.calls ?? 0)}
             </p>
             <span style={{ fontSize: '11px', color: 'var(--color-text-tertiary)' }}>Requisições completadas com sucesso</span>
           </Card>
@@ -164,10 +143,10 @@ export default function GlobalBillingPage() {
               <tbody>
                 {report?.models.map((row) => (
                   <tr key={row.model} className={styles.tenantRow}>
-                    <td><strong style={{ fontFamily: 'monospace', fontSizeAdjust: 'none' }}>{row.model}</strong></td>
-                    <td>{row.calls.toLocaleString('pt-BR')}</td>
-                    <td>{row.promptTokens.toLocaleString('pt-BR')}</td>
-                    <td>{row.outputTokens.toLocaleString('pt-BR')}</td>
+                    <td><strong style={{ fontFamily: 'monospace', fontSizeAdjust: 'none' }}>{prettyModel(row.model)}</strong></td>
+                    <td>{formatTokensFull(row.calls)}</td>
+                    <td>{formatTokensFull(row.promptTokens)}</td>
+                    <td>{formatTokensFull(row.outputTokens)}</td>
                     <td><strong>{symbol} {row.cost.total.toFixed(3)}</strong></td>
                   </tr>
                 ))}

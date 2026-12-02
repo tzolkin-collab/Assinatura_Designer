@@ -1,14 +1,14 @@
-import { updateSession } from '../../lib/redis.js';
-import { ws } from '../../lib/websocket.js';
+import { updateSession } from '../../studio/sessionStore.js';
+import { ws } from '../../infra/websocket.js';
 
 // Único tool que sobrevive à consolidação (Fase 0): brain/index.ts e pipeline.ts
 // usam 'set_design' só para persistir e broadcastar o estado cheio do design
 // (html-design) no Redis/WS. Os demais tools (create_page/add_layer/etc, do
 // sistema de camadas nanoBanana) foram removidos — sem chamador desde a virada
-// pro html-design, ver docs/PLANO-CONSOLIDACAO.md.
+// pro html-design, ver docs/architecture/PLANO-CONSOLIDACAO.md.
 
-import { recordStep } from '../../lib/generationTracing.js';
-import { getAiContext } from '../../lib/aiContext.js';
+import { recordStep } from '../../ai/generationTracing.js';
+import { getAiContext } from '../../ai/aiContext.js';
 
 export type DesignToolName = 'set_design';
 

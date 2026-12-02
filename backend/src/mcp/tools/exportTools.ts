@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { logger } from '../../lib/logger.js';
-import prisma from '../../lib/prisma.js';
-import { r2KeyFromUrl } from '../../lib/r2.js';
+import { logger } from '../../infra/logger.js';
+import prisma from '../../infra/prisma.js';
+import { r2KeyFromUrl } from '../../infra/r2.js';
 import {
   CanvaNotConnectedError,
   readCanvaExportStatus,
@@ -10,12 +10,13 @@ import {
   requestDeckExport,
   type ExportablePost,
   type ExportStatus,
-} from '../../lib/exportJobs.js';
-import { draftRefusal, readFinalGate } from '../../lib/designerBrain/finalGate.js';
+} from '../../export/exportJobs.js';
+import { assertDeliverableContent } from '../../design/finalGateGuard.js';
 import { EDITORS } from '../../middleware/brandAccess.js';
 import { consumeRateLimit, type RateLimitPolicy } from '../../middleware/rateLimit.js';
 import { EXPORT_SCOPE } from '../config.js';
 import { editorUrl, loadReadableDesign } from './designs.js';
+import { rethrowAsToolError } from './errors.js';
 import { ToolUserError, type McpCallContext, type McpToolDefinition } from './types.js';
 
 /**
@@ -62,9 +63,9 @@ async function loadExportable(ctx: McpCallContext, id: string): Promise<Exportab
  * rascunho. O agente só passa `confirmarRascunho` depois de o USUÁRIO ter dito isso; a recusa explica o motivo.
  */
 function assertDeliverable(post: ExportablePost, action: string, confirmarRascunho?: boolean): void {
-  const gate = readFinalGate((post as { content?: unknown }).content);
-  if (!gate || gate.blocking.length === 0 || confirmarRascunho) return;
-  throw new ToolUserError(draftRefusal(gate, action), 'draft_not_final');
+  assertDeliverableContent((post as { content?: unknown }).content, action, confirmarRascunho, (msg) =>
+    new ToolUserError(msg, 'draft_not_final'),
+  );
 }
 
 const confirmarRascunho = z
@@ -74,11 +75,7 @@ const confirmarRascunho = z
     'Passe true SÓ se o usuário disse, nesta conversa, que quer entregar mesmo como rascunho (a peça tem texto em revisão). Sem isso, a exportação é recusada com o motivo.',
   );
 
-function asToolError(err: unknown, code: string): never {
-  const status = (err as { statusCode?: number }).statusCode;
-  if (err instanceof Error && status !== undefined && status >= 400 && status < 500) throw new ToolUserError(err.message, code);
-  throw err;
-}
+const asToolError = rethrowAsToolError;
 
 /** A falha do worker pode trazer caminho de arquivo e pilha: o agente recebe só uma frase, o detalhe vai para o log. */
 function publicFailure(status: ExportStatus, ctx: McpCallContext, tool: string): string | undefined {
@@ -124,12 +121,9 @@ export const exportFileTool: McpToolDefinition<typeof fileInput, typeof requestO
     await throttle(ctx);
     const post = await loadExportable(ctx, args.postId);
     assertDeliverable(post, 'exportar', args.confirmarRascunho);
-    let requested;
-    try {
-      requested = await requestDeckExport(post, ctx.userId, args.format);
-    } catch (err) {
-      asToolError(err, 'export_rejected');
-    }
+    const requested = await requestDeckExport(post, ctx.userId, args.format).catch((err) =>
+      asToolError(err, 'export_rejected'),
+    );
     const text = `Exportação ${args.format.toUpperCase()} enfileirada (${requested.total} slides). jobId: ${requested.jobId}\nConsulte get_export_status com este jobId até ficar pronto.`;
     return { text, structured: { postId: args.postId, jobId: requested.jobId, total: requested.total, status: 'queued' as const } };
   },
@@ -249,15 +243,12 @@ export const exportToCanvaTool: McpToolDefinition<typeof canvaInput, typeof canv
     assertDeliverable(post, 'exportar para o Canva', args.confirmarRascunho);
     const mode = args.mode ?? 'png';
 
-    let requested;
-    try {
-      requested = await requestCanvaExport(post, ctx.userId, { mode, slideIndex: args.slide === undefined ? undefined : args.slide - 1 });
-    } catch (err) {
+    const requested = await requestCanvaExport(post, ctx.userId, { mode, slideIndex: args.slide === undefined ? undefined : args.slide - 1 }).catch((err) => {
       if (err instanceof CanvaNotConnectedError) {
         throw new ToolUserError('O usuário não conectou o Canva. Peça a ele para conectar em Configurações > Integrações no Designer.', 'canva_not_connected');
       }
-      asToolError(err, 'export_rejected');
-    }
+      return asToolError(err, 'export_rejected');
+    });
     const text = `Exportação para o Canva (${mode}) enfileirada (${requested.total} slide(s)). jobId: ${requested.jobId}\nConsulte get_canva_export_status com este jobId.`;
     return { text, structured: { postId: args.postId, jobId: requested.jobId, total: requested.total, mode, status: 'queued' as const } };
   },

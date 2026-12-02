@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import prisma from '../../lib/prisma.js';
+import { resolveLibraryBrandIds } from '../../brand/libraryBrands.js';
+import { AI_GENERATED_SOURCE } from '../../designerBrain/providedAssets.js';
+import prisma from '../../infra/prisma.js';
 import { READ_SCOPE } from '../config.js';
 import type { McpToolDefinition } from './types.js';
 
@@ -55,13 +57,13 @@ export const listAssetsTool: McpToolDefinition<typeof inputSchema, typeof output
     const imagesOnly = args.imagesOnly ?? true;
 
     const parent = await prisma.brand.findUnique({ where: { id: brand.id }, select: { parentBrandId: true } });
-    const brandIds = [brand.id, ...(parent?.parentBrandId ? [parent.parentBrandId] : [])];
+    const brandIds = resolveLibraryBrandIds({ id: brand.id, parentBrandId: parent?.parentBrandId });
 
     const rows = await prisma.asset.findMany({
       where: {
         brandId: { in: brandIds },
         // Foto real: o que a IA gerou nunca é oferecido ao agente.
-        NOT: { source: 'ai-generated' },
+        NOT: { source: AI_GENERATED_SOURCE },
         ...(imagesOnly ? { fileType: { startsWith: 'image/' } } : {}),
         ...(args.source ? { source: args.source } : {}),
         ...(args.tag ? { tags: { has: args.tag } } : {}),

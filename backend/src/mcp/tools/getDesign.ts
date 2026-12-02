@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { visibleText } from '../../lib/designerBrain/textCheck.js';
-import prisma from '../../lib/prisma.js';
+import { visibleText } from '../../designerBrain/textCheck.js';
+import prisma from '../../infra/prisma.js';
 import { READ_SCOPE, ROLES_FOR_SCOPE, WRITE_SCOPE } from '../config.js';
 import { editorUrl } from './designs.js';
 import { ToolUserError, type McpToolDefinition } from './types.js';

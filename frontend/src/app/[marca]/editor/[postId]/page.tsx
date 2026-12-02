@@ -17,15 +17,15 @@ import {
   ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Crosshair, Download, History, ImagePlus,
   Loader2, MessageSquareText, Presentation, RotateCcw, Sparkles, X,
 } from 'lucide-react';
-import { api, getApiErrorMessage } from '@/lib/api';
+import { api, getApiErrorMessage } from '@/lib/api/client';
 import Button from '@/components/ui/Button';
 import styles from './editorPost.module.css';
-import HtmlSlideRenderer from '@/components/DesignDocument/HtmlSlideRenderer';
-import SlideThumb from '@/components/DesignDocument/SlideThumb';
-import SlideCodeEditor, { type SlideCode } from '@/components/DesignDocument/SlideCodeEditor';
-import PhotoSlotsPanel from '@/components/DesignDocument/PhotoSlotsPanel';
-import GenerationCostChip from '@/components/GenerationCost/GenerationCostChip';
-import { baixarSlide, exportarDeck, type DeckFileFormat } from '@/lib/deckFile';
+import HtmlSlideRenderer from '@/components/design-document/HtmlSlideRenderer';
+import SlideThumb from '@/components/design-document/SlideThumb';
+import SlideCodeEditor, { type SlideCode } from '@/components/design-document/SlideCodeEditor';
+import PhotoSlotsPanel from '@/components/design-document/PhotoSlotsPanel';
+import GenerationCostChip from '@/components/generation-cost/GenerationCostChip';
+import { baixarSlide, exportarDeck, type DeckFileFormat } from '@/lib/design/deckFile';
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
@@ -134,8 +134,11 @@ export default function EditorPage() {
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  // Trocou de slide: o alvo do slide anterior não vale mais.
-  useEffect(() => { setAlvo(null); setInspecionando(false); }, [activeSlide]);
+  const selectSlide = useCallback((next: number | ((cur: number) => number)) => {
+    setActiveSlide(next);
+    setAlvo(null);
+    setInspecionando(false);
+  }, []);
 
   // Versões
   const [versoes, setVersoes] = useState<PostVersion[]>([]);
@@ -166,11 +169,35 @@ export default function EditorPage() {
   }, [postId]);
 
   useEffect(() => {
-    void carregar();
+    let cancelled = false;
     if (postId && marca) {
       localStorage.setItem(`editor_last_post_${marca}`, postId);
     }
-  }, [carregar, postId, marca]);
+    api
+      .get<Post>(`/posts/${postId}`)
+      .then((p) => {
+        if (cancelled) return;
+        setPost(p);
+        setErro(null);
+        if (isHtmlContent(p.content)) {
+          setContent(p.content);
+          setFormatoLegado(false);
+        } else {
+          setContent(null);
+          setFormatoLegado(true);
+        }
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setErro(getApiErrorMessage(e, 'Não consegui carregar o design.'));
+      })
+      .finally(() => {
+        if (!cancelled) setCarregando(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [postId, marca]);
 
   const carregarVersoes = useCallback(async () => {
     try {
@@ -179,15 +206,25 @@ export default function EditorPage() {
   }, [postId]);
 
   useEffect(() => {
-    if (painel === 'versoes') void carregarVersoes();
-  }, [painel, carregarVersoes]);
+    if (painel !== 'versoes') return;
+    let cancelled = false;
+    api
+      .get<PostVersion[]>(`/posts/${postId}/versions`)
+      .then((list) => {
+        if (!cancelled) setVersoes(list);
+      })
+      .catch(() => { /* silencioso: painel mostra vazio */ });
+    return () => {
+      cancelled = true;
+    };
+  }, [painel, postId]);
 
   const instrucaoRef = useRef<HTMLTextAreaElement>(null);
 
   const slideCount = content?.slides.length ?? 0;
   const irPara = useCallback((i: number) => {
-    setActiveSlide(Math.min(Math.max(i, 0), Math.max(0, slideCount - 1)));
-  }, [slideCount]);
+    selectSlide(Math.min(Math.max(i, 0), Math.max(0, slideCount - 1)));
+  }, [slideCount, selectSlide]);
 
   // Setas trocam de slide, menos quando a pessoa está digitando.
   useEffect(() => {
@@ -196,11 +233,11 @@ export default function EditorPage() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      setActiveSlide((cur) => Math.min(Math.max(cur + (e.key === 'ArrowRight' ? 1 : -1), 0), Math.max(0, slideCount - 1)));
+      selectSlide((cur) => Math.min(Math.max(cur + (e.key === 'ArrowRight' ? 1 : -1), 0), Math.max(0, slideCount - 1)));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [slideCount]);
+  }, [slideCount, selectSlide]);
 
   const usarSugestao = (texto: string) => {
     setInstrucao(texto);
@@ -373,7 +410,7 @@ export default function EditorPage() {
       {erro && <div className={styles.alert} role="alert">{erro}</div>}
 
       <div className={[styles.body, slideCount > 1 ? '' : styles.bodySolo].join(' ')}>
-        <main className={styles.stage}>
+        <section className={styles.stage} aria-label="Palco de edição do slide">
           <div className={styles.stageBar}>
             <button
               type="button"
@@ -405,10 +442,10 @@ export default function EditorPage() {
               className={[styles.canvas, inspecionando ? styles.canvasInspecting : ''].join(' ')}
               style={{ aspectRatio: `${canvasW} / ${canvasH}`, ['--ar' as string]: canvasW / canvasH }}
             >
-              <HtmlSlideRenderer content={content} activeSlide={safeSlide} onSlideChange={setActiveSlide} hideNav inspectorMode={inspecionando} />
+              <HtmlSlideRenderer content={content} activeSlide={safeSlide} onSlideChange={selectSlide} hideNav inspectorMode={inspecionando} />
             </div>
           </div>
-        </main>
+        </section>
 
         {slideCount > 1 && (
           <nav className={styles.rail} aria-label="Slides do deck">
@@ -416,7 +453,7 @@ export default function EditorPage() {
               <button
                 key={i}
                 type="button"
-                onClick={() => setActiveSlide(i)}
+                onClick={() => selectSlide(i)}
                 aria-label={`Slide ${i + 1}`}
                 aria-current={i === safeSlide ? 'true' : undefined}
                 className={[styles.thumb, i === safeSlide ? styles.thumbActive : ''].join(' ')}

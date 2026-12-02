@@ -5,8 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, PenTool } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
-import { extractEditablePages } from '@/lib/designContent';
-import { useBrandPosts } from '@/lib/hooks';
+import { extractEditablePages } from '@/lib/design/content';
+import { useBrandPosts } from '@/hooks';
 import styles from './editor-index.module.css';
 
 export default function EditorIndexPage() {

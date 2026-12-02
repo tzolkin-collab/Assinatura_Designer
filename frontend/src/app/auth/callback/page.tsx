@@ -2,6 +2,7 @@
 
 import React, { useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { isSafeRedirectPath, setAuthSession } from '@/lib/api/authSession';
 import styles from '../../login/login.module.css';
 
 function OAuthCallbackContent() {
@@ -13,10 +14,9 @@ function OAuthCallbackContent() {
     const nextUrl = searchParams.get('next') || '/galeria';
 
     if (token) {
-      localStorage.setItem('auth_token', token);
-      document.cookie = `auth_token=${token}; path=/; max-age=604800`; // 7 dias
+      setAuthSession(token);
 
-      if (nextUrl && nextUrl.startsWith('/')) {
+      if (isSafeRedirectPath(nextUrl) && !nextUrl.includes('\\')) {
         router.push(nextUrl);
       } else {
         router.push('/galeria');

@@ -1,8 +1,8 @@
-import { GoogleGenAI } from '@google/genai';
 import { config } from '../../config.js';
-import { generateWithRetry } from '../../lib/geminiRetry.js';
-
-const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+import { getGeminiClient } from '../../ai/geminiClient.js';
+import { stripCodeFences } from '../../infra/jsonHelper.js';
+import { generateWithRetry } from '../../ai/geminiRetry.js';
+import { logger } from '../../infra/logger.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -76,10 +76,7 @@ export const MAX_SLIDES = 300;
 const PLAN_CHUNK = 20;
 
 function parseSkeletonArray(raw: string): SlideSkeletonItem[] {
-  let clean = (raw ?? '[]').trim();
-  if (clean.startsWith('```')) {
-    clean = clean.replace(/^```json\s*/, '').replace(/```$/, '').trim();
-  }
+  const clean = stripCodeFences(raw ?? '[]');
   const parsed = JSON.parse(clean);
   return Array.isArray(parsed) ? (parsed as SlideSkeletonItem[]) : [];
 }
@@ -181,7 +178,7 @@ ${params.brandContext}
 ${copyBlock.copySection}
 ## Sua resposta (array JSON puro):`;
 
-  const response = await generateWithRetry(ai, {
+  const response = await generateWithRetry(getGeminiClient(), {
     model: config.models.fast,
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     config: { responseMimeType: 'application/json', temperature: 0.4, maxOutputTokens: 16384 },
@@ -247,14 +244,17 @@ ${copyBlock.copySection}
 
     let chunk: SlideSkeletonItem[] = [];
     try {
-      const response = await generateWithRetry(ai, {
+      const response = await generateWithRetry(getGeminiClient(), {
         model: config.models.fast,
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         config: { responseMimeType: 'application/json', temperature: 0.4, maxOutputTokens: 8192 },
       }, config.models.fast);
       chunk = parseSkeletonArray(response.text ?? '[]');
     } catch (err) {
-      console.error(`[Planner] chunk ${start + 1}-${end} falhou, preenchendo com fallback:`, err);
+      logger.error('[Planner] chunk falhou, preenchendo com fallback', {
+        range: `${start + 1}-${end}`,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
 
     for (let k = 0; k < end - start; k++) {

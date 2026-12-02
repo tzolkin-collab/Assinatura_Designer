@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Loader2, Bot, ShieldAlert } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api } from '@/lib/api/client';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
 import styles from '../configuracoes.module.css';

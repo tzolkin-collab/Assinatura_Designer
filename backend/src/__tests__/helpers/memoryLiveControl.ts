@@ -4,8 +4,8 @@
 // os testes de corrida (drenar × editar × expirar) exercitam o desenho de verdade
 // sem precisar de Redis. O Lua em si só roda contra um Redis real (ver notDone).
 
-import type { AdviceItem, AdviceStore, AddResult, MutateResult } from '../../lib/advice';
-import type { InterruptState, InterruptStore } from '../../lib/interrupt';
+import type { AdviceItem, AdviceStore, AddResult, MutateResult } from '../../studio/advice';
+import type { InterruptState, InterruptStore } from '../../studio/interrupt';
 
 export function createMemoryAdviceStore(opts: { sessions?: Set<string>; maxItems?: number } = {}): AdviceStore & {
   raw: Map<string, Map<string, AdviceItem>>;

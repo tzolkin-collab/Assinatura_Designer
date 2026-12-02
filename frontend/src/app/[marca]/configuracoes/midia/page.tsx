@@ -14,42 +14,18 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import configStyles from '../configuracoes.module.css';
 import styles from './midia.module.css';
-import { api, getApiErrorMessage } from '@/lib/api';
+import type { AssetSource, FolderNode } from '@/types';
+import { api, getApiErrorMessage } from '@/lib/api/client';
+import { collectFolderSubtree, groupFoldersByParent } from '@/lib/brand/folderTree';
+import { formatFileSize } from '@/lib/format/bytes';
 import { useBrandPermissions } from '@/hooks/useBrandPermissions';
-import type { CanvaDesign } from '@/components/Fabrica/CanvaPopup';
+import type { CanvaDesign } from '@/components/studio/CanvaPopup';
+import Modal from '@/components/ui/Modal';
+import { showToast, confirmAction } from '@/components/ui/AppFeedbackProvider';
 
-const DrivePopup = dynamic(() => import('@/components/Fabrica/DrivePopup').then((m) => ({ default: m.DrivePopup })), { ssr: false });
-const CanvaPopup = dynamic(() => import('@/components/Fabrica/CanvaPopup').then((m) => ({ default: m.CanvaPopup })), { ssr: false });
-const BrandbookUploaderModal = dynamic(() => import('@/components/Brandbook/BrandbookUploaderModal'), { ssr: false });
-
-type AssetSource = 'upload' | 'drive' | 'canva' | 'asana' | 'ai-generated' | 'brandbook' | 'branding' | 'unsplash';
-
-
-interface FolderNode {
-  id: string;
-  name: string;
-  parentId: string | null;
-  type?: 'POST' | 'MEDIA';
-}
-
-function groupByParent(folders: FolderNode[]) {
-  const map = new Map<string | null, FolderNode[]>();
-  for (const f of folders) {
-    const arr = map.get(f.parentId) ?? [];
-    arr.push(f);
-    map.set(f.parentId, arr);
-  }
-  return map;
-}
-
-function collectSubtree(rootId: string, byParent: Map<string | null, FolderNode[]>, set = new Set<string>()): Set<string> {
-  set.add(rootId);
-  const children = byParent.get(rootId) ?? [];
-  for (const c of children) {
-    collectSubtree(c.id, byParent, set);
-  }
-  return set;
-}
+const DrivePopup = dynamic(() => import('@/components/studio/DrivePopup').then((m) => ({ default: m.DrivePopup })), { ssr: false });
+const CanvaPopup = dynamic(() => import('@/components/studio/CanvaPopup').then((m) => ({ default: m.CanvaPopup })), { ssr: false });
+const BrandbookUploaderModal = dynamic(() => import('@/components/brandbook/BrandbookUploaderModal'), { ssr: false });
 
 interface Asset {
   id: string;
@@ -120,19 +96,25 @@ export default function MidiaPage() {
   const [draggedFolderId, setDraggedFolderId] = useState<string | null>(null);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
 
-  const foldersByParent = useMemo(() => groupByParent(folders), [folders]);
-
-  const fetchFolders = async () => {
-    try {
-      const res = await api.get<{ data: FolderNode[] }>(`/folders/${slug}?type=MEDIA`);
-      setFolders(res?.data || []);
-    } catch (e) {
-      console.error('Falha ao carregar pastas de media:', e);
-    }
-  };
+  const foldersByParent = useMemo(() => groupFoldersByParent(folders), [folders]);
 
   useEffect(() => {
-    fetchFolders();
+    let cancelled = false;
+    api
+      .get<FolderNode[]>(`/folders/${slug}?type=MEDIA`)
+      .then((res) => {
+        if (!cancelled) {
+          setFolders(Array.isArray(res) ? res : []);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          console.error('Falha ao carregar pastas de media:', e);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [slug]);
 
   const openFolderModal = (parentId: string | null, e?: React.MouseEvent) => {
@@ -156,15 +138,15 @@ export default function MidiaPage() {
     if (!newFolderName.trim() || creatingFolder) return;
     setCreatingFolder(true);
     try {
-      const { data } = await api.post<{ data: FolderNode }>(`/folders/${slug}`, { name: newFolderName, parentId: newFolderParentId, type: 'MEDIA' });
-      if (data) {
-        setFolders(prev => [...prev, data]);
+      const created = await api.post<FolderNode>(`/folders/${slug}`, { name: newFolderName, parentId: newFolderParentId, type: 'MEDIA' });
+      if (created?.id) {
+        setFolders(prev => [...prev, created]);
         if (newFolderParentId) setExpandedFolders(prev => new Set(prev).add(newFolderParentId));
         setShowFolderModal(false);
         setNewFolderName('');
       }
     } catch (err) {
-      alert(getApiErrorMessage(err, 'Falha ao criar pasta.'));
+      showToast(getApiErrorMessage(err, 'Falha ao criar pasta.'), 'error');
     } finally {
       setCreatingFolder(false);
     }
@@ -174,45 +156,50 @@ export default function MidiaPage() {
     e.preventDefault();
     if (!renamingFolderName.trim()) return;
     try {
-      const updated = await api.patch<{ data: FolderNode }>(`/folders/${folderId}`, { name: renamingFolderName.trim() });
-      if (updated?.data) {
-        setFolders((prev) => prev.map((f) => (f.id === folderId ? { ...f, name: updated.data.name } : f)));
+      const updated = await api.patch<FolderNode>(`/folders/${folderId}`, { name: renamingFolderName.trim() });
+      if (updated?.name !== undefined) {
+        setFolders((prev) => prev.map((f) => (f.id === folderId ? { ...f, name: updated.name } : f)));
       }
       setRenamingFolderId(null);
       setRenamingFolderName('');
     } catch (err) {
-      alert(getApiErrorMessage(err, 'Não consegui renomear a pasta.'));
+      showToast(getApiErrorMessage(err, 'Não consegui renomear a pasta.'), 'error');
     }
   };
 
   const handleDeleteFolder = async (folderId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const removed = collectSubtree(folderId, foldersByParent);
+    const removed = collectFolderSubtree(folderId, foldersByParent);
     const message = removed.size - 1 > 0
       ? `Deseja excluir esta pasta e suas ${removed.size - 1} subpasta(s)? Os arquivos não serão deletados, apenas movidos para a biblioteca geral.`
       : 'Deseja excluir esta pasta? Os arquivos não serão deletados.';
-    if (!confirm(message)) return;
+    const confirmed = await confirmAction(message, {
+      title: 'Excluir pasta',
+      confirmLabel: 'Excluir',
+      danger: true,
+    });
+    if (!confirmed) return;
 
     try {
       await api.delete(`/folders/${folderId}`);
       setFolders(prev => prev.filter(f => !removed.has(f.id)));
       if (activeFolder && removed.has(activeFolder)) setActiveFolder(null);
       fetchAssets();
-    } catch (err) {
-      alert('Failed to delete folder');
+    } catch {
+      showToast('Não foi possível excluir a pasta.', 'error');
     }
   };
 
   const handleMoveFolder = async (folderId: string, newParentId: string | null) => {
     if (folderId === newParentId) return;
     try {
-      const updated = await api.patch<{ data: FolderNode }>(`/folders/${folderId}`, { parentId: newParentId });
-      if (updated?.data) {
-        setFolders(prev => prev.map(f => f.id === folderId ? { ...f, parentId: updated.data.parentId } : f));
+      const updated = await api.patch<FolderNode>(`/folders/${folderId}`, { parentId: newParentId });
+      if (updated) {
+        setFolders(prev => prev.map(f => f.id === folderId ? { ...f, parentId: updated.parentId } : f));
         if (newParentId) setExpandedFolders(prev => new Set(prev).add(newParentId));
       }
     } catch (err) {
-      alert(getApiErrorMessage(err, 'Não foi possível mover a pasta.'));
+      showToast(getApiErrorMessage(err, 'Não foi possível mover a pasta.'), 'error');
     }
   };
 
@@ -220,8 +207,8 @@ export default function MidiaPage() {
     try {
       await api.patch(`/brands/${slug}/assets/${assetId}`, { folderId: newFolderId });
       setAssets(prev => prev.map(a => a.id === assetId ? { ...a, folderId: newFolderId } : a));
-    } catch (err) {
-      alert('Não foi possível mover o arquivo.');
+    } catch {
+      showToast('Não foi possível mover o arquivo.', 'error');
     }
   };
 
@@ -238,7 +225,7 @@ export default function MidiaPage() {
       if (targetFolderId === 'root') {
         if (!dragged.parentId) return;
       } else if (targetFolderId) {
-        if (collectSubtree(dragged.id, foldersByParent).has(targetFolderId)) return;
+        if (collectFolderSubtree(dragged.id, foldersByParent).has(targetFolderId)) return;
         if (dragged.parentId === targetFolderId) return;
       }
       e.preventDefault();
@@ -388,7 +375,7 @@ export default function MidiaPage() {
       if (activeFolder === 'unassigned') return !a.folderId;
       return a.folderId === activeFolder;
     });
-  }, [assets, filterSource, filterTag]);
+  }, [assets, filterSource, filterTag, activeFolder]);
 
   const handleImportAttachments = async (
     _text: string,
@@ -444,7 +431,11 @@ export default function MidiaPage() {
   };
 
   const handleRemove = async (assetId: string) => {
-    if (!confirm('Excluir este arquivo permanentemente? Ele não carregará mais nos designs onde foi usado.')) return;
+    const confirmed = await confirmAction(
+      'Excluir este arquivo permanentemente? Ele não carregará mais nos designs onde foi usado.',
+      { title: 'Excluir arquivo', confirmLabel: 'Excluir', danger: true },
+    );
+    if (!confirmed) return;
     setErro('');
     try {
       await api.delete(`/brands/${slug}/assets/${assetId}`);
@@ -467,12 +458,6 @@ export default function MidiaPage() {
     } finally {
       setExportandoCanva(null);
     }
-  };
-
-  const formatSize = (bytes: number) => {
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   };
 
   const [isBrandbookModalOpen, setIsBrandbookModalOpen] = useState(false);
@@ -638,7 +623,7 @@ export default function MidiaPage() {
           </div>
         </aside>
 
-        <main className={styles.main}>
+        <section className={styles.main} aria-label="Grade de arquivos de mídia">
 <div className={styles.grid}>
         {loading ? (
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -660,7 +645,7 @@ export default function MidiaPage() {
               <div
                 key={asset.id}
                 draggable={canManageAssets}
-                onDragStart={(e: React.DragEvent) => {
+                onDragStart={() => {
                   setDraggedAssetId(asset.id);
                 }}
                 onDragEnd={() => {
@@ -689,7 +674,7 @@ export default function MidiaPage() {
                     {asset.name}
                   </div>
                   <div className={styles.cardMeta}>
-                    <span>{formatSize(asset.sizeBytes)}</span>
+                    <span>{formatFileSize(asset.sizeBytes)}</span>
                     <span>{asset.fileType.split('/')[1]?.toUpperCase()}</span>
                   </div>
                   {extraTags.length > 0 && (
@@ -729,19 +714,24 @@ export default function MidiaPage() {
           })
         )}
       </div>
-        </main>
+        </section>
       </div>
 
       {showFolderModal && (
-        <div className={styles.modalOverlay} onClick={() => setShowFolderModal(false)}>
-          <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+        <Modal
+          onClose={() => setShowFolderModal(false)}
+          disableClose={creatingFolder}
+          ariaLabelledBy="media-folder-modal-title"
+          overlayClassName={styles.modalOverlay}
+          contentClassName={styles.modalContent}
+        >
             <div className={styles.modalHeader}>
-              <h3 className={styles.modalTitle}>
+              <h3 id="media-folder-modal-title" className={styles.modalTitle}>
                 {newFolderParentId
                   ? `Nova subpasta em "${folders.find(f => f.id === newFolderParentId)?.name ?? ''}"`
                   : 'Criar Pasta'}
               </h3>
-              <button className={styles.closeBtn} onClick={() => setShowFolderModal(false)}>
+              <button type="button" className={styles.closeBtn} onClick={() => setShowFolderModal(false)} aria-label="Fechar">
                 <X size={20} />
               </button>
             </div>
@@ -759,8 +749,7 @@ export default function MidiaPage() {
                 {creatingFolder ? 'Criando...' : 'Criar'}
               </Button>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
 
 

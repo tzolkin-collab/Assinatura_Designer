@@ -1,9 +1,10 @@
 import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
-import prisma from '../lib/prisma.js';
-import { getSession, updateSession, updateBrandMemory, getBrandMemory } from '../lib/redis.js';
-import { ws } from '../lib/websocket.js';
-import { buildBrandContextSummary, resolveBrandContext } from '../lib/brandContext.js';
+import prisma from '../infra/prisma.js';
+import { getSession, updateSession } from '../studio/sessionStore.js';
+import { updateBrandMemory, getBrandMemory } from '../brand/memoryStore.js';
+import { ws } from '../infra/websocket.js';
+import { buildBrandContextSummary, resolveBrandContext } from '../brand/brandContext.js';
 import {
   buildPipelineBrainContext,
   correctTextDivergences,
@@ -20,31 +21,32 @@ import {
   REAL_PHOTO_RULE_PROMPT,
   officialFontsFor,
   textIssuesToDeviations,
-} from '../lib/designerBrain/index.js';
-import type { TextIssue } from '../lib/designerBrain/index.js';
+} from '../designerBrain/index.js';
+import type { TextIssue } from '../designerBrain/index.js';
 import { executeTool } from './tools/index.js';
 import { runPlanner, MAX_SLIDES, type SlideSkeletonItem } from './planner/index.js';
 import { runHtmlReviewer } from './reviewer/index.js';
 import type { ReviewResult } from './reviewer/index.js';
-import { editHtmlSlide, generateHtmlDesignBatched, type HtmlDesignSlide } from '../lib/htmlDesign.js';
-import { deriveDeckName } from '../lib/deckName.js';
-import { onlyProvidedAssets } from '../lib/designerBrain/index.js';
-import { normalizeEmptyPhotoSlots } from '../lib/photoSlot.js';
-import { resolveCanvasSize } from '../lib/canvasSize.js';
-import { autoFrameSlidePhotos } from '../lib/photoFraming.js';
-import { resolveFontRefs, toDataUriFaces } from '../lib/customFonts.js';
-import { syncPostSlides } from '../lib/postHelper.js';
-import { researchBrand, type VisualRef } from '../lib/fabricaLegacy.js';
-import { resolveSlideImages, resolveImageCandidateDecisions, type AmbiguousImageCandidate, type ResolvedSlideImage } from '../lib/imageResolver.js';
-import { buildSlidesHtmlBlob, detectAssetUrlsInHtml, mergeUsedAssetUrls } from '../lib/assetUsage.js';
-import { humanizeGeminiError } from '../lib/geminiRetry.js';
-import { extractJsonObject } from '../lib/jsonHelper.js';
-import { GoogleGenAI } from '@google/genai';
+import { editHtmlSlide, generateHtmlDesignBatched, type HtmlDesignSlide } from '../design/htmlDesign.js';
+import { deriveDeckName } from '../design/deckName.js';
+import { onlyProvidedAssets } from '../designerBrain/index.js';
+import { normalizeEmptyPhotoSlots } from '../design/photoSlot.js';
+import { resolveCanvasSize } from '../design/canvasSize.js';
+import { autoFrameSlidePhotos } from '../design/photoFraming.js';
+import { resolveFontRefs, toDataUriFaces } from '../brand/customFonts.js';
+import { syncPostSlides } from '../design/postHelper.js';
+import { researchBrand, type VisualRef } from '../studio/brandResearch.js';
+import { resolveSlideImages, resolveImageCandidateDecisions, type AmbiguousImageCandidate, type ResolvedSlideImage } from '../media/imageResolver.js';
+import { buildSlidesHtmlBlob, detectAssetUrlsInHtml, mergeUsedAssetUrls } from '../media/assetUsage.js';
+import { humanizeGeminiError } from '../ai/geminiRetry.js';
+import { extractJsonObject } from '../infra/jsonHelper.js';
+import { getGeminiClient } from '../ai/geminiClient.js';
+import { r2KeyFromUrl } from '../infra/r2.js';
 import { config } from '../config.js';
-import { generateWithRetry } from '../lib/geminiRetry.js';
-import { runWithAiContext, enrichAiContext, getAiContext } from '../lib/aiContext.js';
-import { openRun, closeRun } from '../lib/generationTracing.js';
-import { logger } from '../lib/logger.js';
+import { generateWithRetry } from '../ai/geminiRetry.js';
+import { runWithAiContext, enrichAiContext, getAiContext } from '../ai/aiContext.js';
+import { openRun, closeRun } from '../ai/generationTracing.js';
+import { logger } from '../infra/logger.js';
 import {
   consumePendingAdvice,
   listAdvice,
@@ -52,10 +54,8 @@ import {
   settleAdviceWhenIdle,
   ADVICE_SCOPE_CHAT,
   adviceLines,
-} from '../lib/advice.js';
-import { isInterruptRequested, markInterruptStopped } from '../lib/interrupt.js';
-
-const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+} from '../studio/advice.js';
+import { isInterruptRequested, markInterruptStopped } from '../studio/interrupt.js';
 
 async function loadStyleReferenceParts(
   images: Array<{ url: string; name: string; role?: 'style-reference' | 'content-asset' }> | undefined,
@@ -63,14 +63,14 @@ async function loadStyleReferenceParts(
   /** URLs já conferidas contra a biblioteca do projeto (manual visual e moodboard da ficha). */
   trustedUrls: ReadonlySet<string> = new Set(),
 ) {
-  const base = config.r2PublicUrl.replace(/\/$/, '');
-  if (!base) return [] as Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>;
+  if (!config.r2PublicUrl.trim()) return [] as Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>;
   const refs = (images ?? []).filter((image) => image.role === 'style-reference').slice(0, 5);
   const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [];
   for (const ref of refs) {
     // Somente anexos de chat deste bucket/marca, ou arquivos da biblioteca do projeto já conferidos
     // (ficha); URLs arbitrárias não viram fetch do servidor.
-    if (!trustedUrls.has(ref.url) && !ref.url.startsWith(`${base}/brands/${encodeURIComponent(brandSlug)}/chat-attachments/`)) continue;
+    const r2Key = r2KeyFromUrl(ref.url);
+    if (!trustedUrls.has(ref.url) && !r2Key?.startsWith(`brands/${brandSlug}/chat-attachments/`)) continue;
     try {
       const response = await fetch(ref.url, { signal: AbortSignal.timeout(8000) });
       if (!response.ok) continue;
@@ -96,7 +96,7 @@ export function parseRequestedSlideCount(brief: string): number | undefined {
   return Math.min(n, MAX_SLIDES);
 }
 
-export { resolveCanvasSize } from '../lib/canvasSize.js';
+export { resolveCanvasSize } from '../design/canvasSize.js';
 
 /**
  * Amarra o run do pipeline ao Post recém-criado — reaproveitando o run IMPLÍCITO
@@ -478,10 +478,18 @@ async function runPipelineInner(
 
     const planBrief = brief;
 
-    ws.progress(sessionId, 15, 'Buscando referências visuais...');
-    const research = await researchBrand(brand.name, planBrief, brandContext).catch(() => ({ summary: '', refs: [] }));
-    researchSummary = research.summary;
-    researchedRefs = research.refs;
+    const skipResearch =
+      Boolean(params.approvedSkeleton?.length) ||
+      Boolean(params.resumeFromStyleProof) ||
+      Boolean(params.resumeFromImageApproval) ||
+      Boolean(designerBrainOn && savedProfile);
+
+    if (!skipResearch) {
+      ws.progress(sessionId, 15, 'Buscando referências visuais...');
+      const research = await researchBrand(brand.name, planBrief, brandContext, brand.slug).catch(() => ({ summary: '', refs: [] }));
+      researchSummary = research.summary;
+      researchedRefs = research.refs;
+    }
 
     const plannerBrandContext = [
       brandContext,
@@ -616,7 +624,7 @@ async function runPipelineInner(
       resolvedImages = await resolveImageCandidateDecisions(
         params.imageCandidateDecision.candidates,
         params.imageCandidateDecision.decision,
-        { brandName: brand.name, width, height, brandId: brand.id, postId, imagePreference: params.imagePreference, realPhotosOnly: photoRuleOn },
+        { brandName: brand.name, width, height, brandId: brand.id, brandSlug: brand.slug, postId, imagePreference: params.imagePreference, realPhotosOnly: photoRuleOn },
       ).catch((err) => {
         logger.error('Falha ao aplicar decisão do bundle de imagens; seguindo sem essas imagens', { error: (err as Error).message });
         return new Map<number, ResolvedSlideImage>();
@@ -624,6 +632,7 @@ async function runPipelineInner(
     } else {
       const { resolved, pendingCandidates } = await resolveSlideImages({
         brandId: brand.id,
+        brandSlug: brand.slug,
         libraryBrandIds: brand.libraryBrandIds,
         brandName: brand.name,
         brandColors: brand.colors,
@@ -742,10 +751,16 @@ async function runPipelineInner(
       });
       const contentAssets = (params.attachmentImages ?? []).filter((image) => image.role !== 'style-reference');
 
+      const batchSkeleton = params.generateStyleProofOnly
+        ? enrichedSkeleton.slice(0, 1)
+        : params.resumeFromStyleProof
+          ? enrichedSkeleton.slice(1)
+          : enrichedSkeleton;
+
       const design = await generateHtmlDesignBatched(
         async (systemInstruction, userPrompt) => {
           await checkCancelled();
-          const response = await generateWithRetry(ai, {
+          const response = await generateWithRetry(getGeminiClient(), {
             model: preferredModel,
             contents: moodboardParts.length
               ? [{ role: 'user', parts: [{ text: userPrompt }, ...moodboardParts] }]
@@ -770,7 +785,7 @@ async function runPipelineInner(
           format,
           width,
           height,
-          slideCount,
+          slideCount: batchSkeleton.length,
           brand: {
             name: brand.name,
             colors: brand.colors,
@@ -795,11 +810,7 @@ async function runPipelineInner(
             // "aprendeu" não a reescreve (isolamento entre projetos).
             learnedPreferences: designerBrainOn ? undefined : learnedPreferences,
           },
-          skeleton: params.generateStyleProofOnly
-            ? enrichedSkeleton.slice(0, 1)
-            : params.resumeFromStyleProof
-              ? enrichedSkeleton.slice(1)
-              : enrichedSkeleton,
+          skeleton: batchSkeleton,
         },
         extractJsonObject,
         // A cada slide pronto: transmite o delta (preview ao vivo) e emite
@@ -843,6 +854,15 @@ async function runPipelineInner(
                 where: { id: existingSlide.id },
                 data: {
                   contentJson: slide as unknown as Prisma.InputJsonValue,
+                },
+              });
+            } else {
+              await prisma.slide.create({
+                data: {
+                  postId,
+                  position: realIndex,
+                  contentJson: slide as unknown as Prisma.InputJsonValue,
+                  metadata: {},
                 },
               });
             }
@@ -898,7 +918,7 @@ async function runPipelineInner(
       // Texto aprovado × texto do slide, ANTES do envelope e do revisor: o slide que diverge volta
       // ao artista (no máximo 2 rodadas) e o revisor e o usuário já veem o deck corrigido. É código,
       // não prompt: o reviewer visual olha uma amostra e não confere palavras.
-      const geradosDaCopia = params.resumeFromStyleProof ? enrichedSkeleton.slice(1) : enrichedSkeleton;
+      const geradosDaCopia = batchSkeleton;
       const textoSemCopiaPorSlide = designerBrainOn && !geradosDaCopia.some((item) => item.copy?.trim());
       let textIssuesLeft: TextIssue[] = [];
       let textSlidesFixed = 0;
@@ -912,10 +932,15 @@ async function runPipelineInner(
           await checkCancelled();
           return editHtmlSlide(
             async (systemInstruction, userPrompt) => {
-              const response = await generateWithRetry(ai, {
+              const response = await generateWithRetry(getGeminiClient(), {
                 model: preferredModel,
                 contents: userPrompt,
-                config: { systemInstruction, responseMimeType: 'application/json', maxOutputTokens: 16384 },
+                config: {
+                  systemInstruction,
+                  responseMimeType: 'application/json',
+                  maxOutputTokens: 16384,
+                  ...(config.geminiThinkingBudget >= 0 ? { thinkingConfig: { thinkingBudget: config.geminiThinkingBudget } } : {}),
+                },
               }, preferredModel);
               return response.text ?? '{}';
             },
@@ -977,6 +1002,23 @@ async function runPipelineInner(
         design.slides = enquadrado.slides;
         if (enquadrado.framed > 0) {
           logger.info('Fotos enquadradas pelo assunto', { brandSlug: brand.slug, fotos: enquadrado.framed });
+        }
+      }
+
+      // Ao retomar após aprovação da Amostra de Estilo, preserva a capa aprovada na
+      // posição 0 na frente dos novos slides (2..N) antes de persistir/revisar.
+      if (params.resumeFromStyleProof) {
+        const coverRow = await prisma.slide.findFirst({ where: { postId, position: 0 } }).catch(() => null);
+        const cj = coverRow?.contentJson as Record<string, unknown> | null | undefined;
+        const coverFromDb = cj && typeof cj.html === 'string' && cj.html.trim()
+          ? ({ html: cj.html, css: typeof cj.css === 'string' ? cj.css : undefined } satisfies HtmlDesignSlide)
+          : undefined;
+        const sessionBeforeResume = await getSession(sessionId).catch(() => null);
+        const sessionFirstPage = sessionBeforeResume?.currentDesign?.[0] as { slides?: HtmlDesignSlide[] } | undefined;
+        const fallbackPage = currentPages[0] as { slides?: HtmlDesignSlide[] } | undefined;
+        const coverSlide = coverFromDb ?? sessionFirstPage?.slides?.[0] ?? fallbackPage?.slides?.[0];
+        if (coverSlide) {
+          design.slides = [coverSlide, ...design.slides];
         }
       }
 
@@ -1141,7 +1183,10 @@ ${aviso}
       }
 
     } catch (err) {
-      const isCancellation = err instanceof Error && err.message === 'Generation cancelled by user';
+      const isCancellation = err instanceof Error && (
+        err.message === 'Generation cancelled by user' ||
+        err.name === 'GenerationAbortedError'
+      );
       if (isCancellation) {
         logger.info('Geração interrompida pelo usuário durante o design/review', { sessionId, postId });
         await prisma.post.update({
@@ -1190,7 +1235,13 @@ ${aviso}
           role: m.role,
           content: m.content,
           timestamp: m.timestamp,
-          attachments: m.attachments?.map((a) => ({ name: a.name, mimeType: a.mimeType, dataBase64: a.dataBase64 })),
+          attachments: m.attachments?.map((a) => ({
+            name: a.name,
+            mimeType: a.mimeType,
+            ...(a.url ? { url: a.url } : {}),
+            ...(a.textContent ? { textContent: a.textContent } : {}),
+            ...(!a.url && !a.textContent && a.dataBase64 ? { dataBase64: a.dataBase64 } : {}),
+          })),
         })),
     };
 
@@ -1253,7 +1304,7 @@ ${aviso}
     await syncPostSlides(postId, postContent);
 
     // Atualiza memória de longo prazo da marca
-    const mem = await import('../lib/redis.js').then(m => m.getBrandMemory(session.brandSlug));
+    const mem = await getBrandMemory(session.brandSlug);
     await updateBrandMemory(session.brandSlug, {
       pastPresentations: [
         ...mem.pastPresentations,
@@ -1264,7 +1315,7 @@ ${aviso}
     // — não atrasa nem arrisca a resposta que o usuário já está vendo na tela).
     // Import dinâmico: queue.ts importa este módulo para o worker do pipeline,
     // um import estático aqui criaria ciclo.
-    import('../lib/queue.js')
+    import('../infra/queue.js')
       .then((m) => m.enqueueAssetCapture({ postId }))
       .catch((err) => logger.error('Falha ao enfileirar captura de assets', { postId, error: (err as Error).message }));
   } catch (err) {

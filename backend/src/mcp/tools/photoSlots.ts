@@ -1,10 +1,12 @@
 import { z } from 'zod';
-import prisma from '../../lib/prisma.js';
-import { listPhotoSlots } from '../../lib/photoSlot.js';
-import { mergeSlidesIntoPost, type PostWithSlides } from '../../lib/postHelper.js';
-import { applySlidePhoto } from '../../lib/slidePhoto.js';
+import { resolveLibraryBrandIds } from '../../brand/libraryBrands.js';
+import prisma from '../../infra/prisma.js';
+import { listPhotoSlots, type PhotoSlotInfo } from '../../design/photoSlot.js';
+import { mergeSlidesIntoPost, type PostWithSlides } from '../../design/postHelper.js';
+import { applySlidePhoto } from '../../design/slidePhoto.js';
 import { READ_SCOPE, WRITE_SCOPE } from '../config.js';
 import { editorUrl, loadMutableDesign, loadReadableDesign } from './designs.js';
+import { rethrowAsToolError } from './errors.js';
 import { ToolUserError, type McpToolDefinition } from './types.js';
 
 /**
@@ -25,9 +27,7 @@ const slotSchema = z.object({
   fit: z.enum(['cover', 'contain']),
 });
 
-type SlotInfo = { slot: string; hasPhoto: boolean; src?: string; position: { x: number; y: number }; fit: 'cover' | 'contain' };
-
-const toSlot = (s: SlotInfo) => ({ slot: s.slot, hasPhoto: s.hasPhoto, src: s.src ?? null, position: s.position, fit: s.fit });
+const toSlot = (s: PhotoSlotInfo) => ({ slot: s.slot, hasPhoto: s.hasPhoto, src: s.src ?? null, position: s.position, fit: s.fit });
 
 const describeSlots = (slots: ReturnType<typeof toSlot>[]): string =>
   slots.length
@@ -120,7 +120,7 @@ export const setSlidePhotoTool: McpToolDefinition<typeof setInput, typeof setOut
 
     // Biblioteca da marca e, num collab, a do projeto-base — a mesma que list_assets oferece.
     const parent = await prisma.brand.findUnique({ where: { id: ctx.brand!.id }, select: { parentBrandId: true } });
-    const allowedBrandIds = [ctx.brand!.id, ...(parent?.parentBrandId ? [parent.parentBrandId] : [])];
+    const allowedBrandIds = resolveLibraryBrandIds({ id: ctx.brand!.id, parentBrandId: parent?.parentBrandId });
 
     let applied;
     try {
@@ -136,12 +136,7 @@ export const setSlidePhotoTool: McpToolDefinition<typeof setInput, typeof setOut
         allowedBrandIds,
       });
     } catch (err) {
-      // applySlidePhoto fala em HTTP (createError); o agente recebe a frase, não o status.
-      const status = (err as { statusCode?: number }).statusCode;
-      if (err instanceof Error && status !== undefined && status >= 400 && status < 500) {
-        throw new ToolUserError(err.message, 'photo_rejected');
-      }
-      throw err;
+      rethrowAsToolError(err, 'photo_rejected');
     }
 
     const slots = applied.slots.map(toSlot);

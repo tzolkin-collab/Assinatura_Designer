@@ -6,7 +6,7 @@ import {
   type ServerNotification,
   type ServerRequest,
 } from '@modelcontextprotocol/sdk/types.js';
-import { logger } from '../../lib/logger.js';
+import { logger } from '../../infra/logger.js';
 import { EDIT_ALL_SCOPE, type McpScope } from '../config.js';
 import type { McpCallEvent, McpCallLog } from '../store.js';
 import type { PreviewService } from '../preview.js';

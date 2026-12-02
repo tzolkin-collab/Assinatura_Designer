@@ -3,12 +3,13 @@
 import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ChevronRight, Trash2, X } from 'lucide-react';
+import { ChevronRight, Trash2 } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
 import Button from '@/components/ui/Button';
+import ConfirmDeleteBrandModal from '@/components/shared/ConfirmDeleteBrandModal';
 import styles from './configuracoes.module.css';
-import { api } from '@/lib/api';
-import { BRAND_SETTINGS } from '@/lib/navigation';
+import { api } from '@/lib/api/client';
+import { BRAND_SETTINGS } from '@/lib/navigation/routes';
 
 const CONFIG_SECTIONS = BRAND_SETTINGS.map((section) => ({
   key: section.key,
@@ -87,47 +88,14 @@ export default function ConfiguracoesPage() {
       </div>
 
       {showDeleteModal && (
-        <div className={styles.modalOverlay} onClick={closeModal}>
-          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-            <div className={styles.modalHeader}>
-              <h2 className={styles.modalTitle}>Apagar marca</h2>
-              <button className={styles.modalClose} onClick={closeModal}>
-                <X size={18} />
-              </button>
-            </div>
-            <div className={styles.deleteWarning}>
-              <p>
-                Esta ação é <strong>irreversível</strong>. Todos os posts, pastas e
-                configurações de <strong>{marca}</strong> serão apagados permanentemente.
-              </p>
-              <p className={styles.deleteConfirmLabel}>
-                Digite <strong>{marca}</strong> para confirmar:
-              </p>
-              <input
-                className={styles.deleteInput}
-                value={deleteConfirm}
-                onChange={(e) => setDeleteConfirm(e.target.value)}
-                placeholder={marca}
-                autoFocus
-                onKeyDown={(e) => e.key === 'Enter' && handleDeleteBrand()}
-              />
-            </div>
-            <div className={styles.modalActions}>
-              <Button type="button" variant="secondary" size="sm" onClick={closeModal} disabled={deleting}>
-                Cancelar
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={deleteConfirm !== marca || deleting}
-                onClick={handleDeleteBrand}
-                style={{ backgroundColor: '#ef4444', borderColor: '#ef4444' }}
-              >
-                {deleting ? 'Apagando...' : 'Apagar marca'}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDeleteBrandModal
+          brandName={marca}
+          confirmText={deleteConfirm}
+          onConfirmTextChange={setDeleteConfirm}
+          deleting={deleting}
+          onClose={closeModal}
+          onConfirm={() => void handleDeleteBrand()}
+        />
       )}
     </div>
   );

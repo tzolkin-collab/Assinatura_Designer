@@ -14,7 +14,7 @@
  *  - Gemini Spark: faz DCR + PKCE (confirmado em material de terceiros), mas a documentação pública não
  *    fixa a `redirect_uri`. Use `MCP_ALLOWED_REDIRECT_URIS` com o valor que o Spark enviar no registro
  *    (ele aparece no log de recusa e na tela de consentimento) ou, em último caso,
- *    `MCP_ALLOW_ANY_HTTPS_REDIRECT=true` (modo aberto, com os cuidados descritos em docs/MCP-DESIGNER.md).
+ *    `MCP_ALLOW_ANY_HTTPS_REDIRECT=true` (modo aberto, com os cuidados descritos em docs/architecture/MCP-DESIGNER.md).
  */
 
 export const CLIENT_PRESETS = {

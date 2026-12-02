@@ -8,21 +8,12 @@ import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import styles from './equipe.module.css';
-import { api, getApiErrorMessage } from '@/lib/api';
+import type { BrandInviteResponse as InviteResponse, BrandMember as Member } from '@/types';
+import { api, getApiErrorMessage } from '@/lib/api/client';
 import { useBrandPermissions } from '@/hooks/useBrandPermissions';
-import { ROLE_LABELS, type BrandRole } from '@/lib/permissions';
-
-interface Member {
-  id: string;
-  role: string;
-  userId: string;
-  user: { name: string; email: string };
-}
-
-interface InviteResponse {
-  member: Member | null;
-  invite: { email: string; role: string; url: string; expiresAt: string } | null;
-}
+import { ROLE_LABELS, type BrandRole } from '@/lib/navigation/permissions';
+import Modal from '@/components/ui/Modal';
+import { confirmAction } from '@/components/ui/AppFeedbackProvider';
 
 export default function EquipePage() {
   const params = useParams();
@@ -40,7 +31,7 @@ export default function EquipePage() {
   const { can, hint, loading: permsLoading } = useBrandPermissions();
   const canManageTeam = can('manage-team');
 
-  const fetchMembers = async () => {
+  const reloadMembers = async () => {
     try {
       const res = await api.get<Member[]>(`/brands/${slug}/members`);
       setMembers(res);
@@ -52,7 +43,21 @@ export default function EquipePage() {
   };
 
   useEffect(() => {
-    fetchMembers();
+    let cancelled = false;
+    api
+      .get<Member[]>(`/brands/${slug}/members`)
+      .then((res) => {
+        if (!cancelled) setMembers(res);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) console.error(e);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [slug]);
 
   const handleInvite = async (e: React.FormEvent) => {
@@ -71,7 +76,7 @@ export default function EquipePage() {
       }
 
       setInviteEmail('');
-      fetchMembers();
+      await reloadMembers();
     } catch (error) {
       setErro(getApiErrorMessage(error, 'Não foi possível convidar.'));
     } finally {
@@ -86,10 +91,15 @@ export default function EquipePage() {
   };
 
   const handleRemove = async (userId: string) => {
-    if (!confirm('Tem certeza que deseja remover este membro da marca?')) return;
+    const confirmed = await confirmAction('Tem certeza que deseja remover este membro da marca?', {
+      title: 'Remover membro',
+      confirmLabel: 'Remover',
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api.delete(`/brands/${slug}/members/${userId}`);
-      fetchMembers();
+      await reloadMembers();
     } catch (e) {
       setErro(getApiErrorMessage(e, 'Não foi possível remover o membro.'));
     }
@@ -172,11 +182,16 @@ export default function EquipePage() {
       </Card>
 
       {inviteModalOpen && (
-        <div className={styles.modalOverlay} onClick={closeInviteModal}>
-          <div className={styles.modal} onClick={e => e.stopPropagation()}>
+        <Modal
+          onClose={closeInviteModal}
+          disableClose={inviting}
+          ariaLabelledBy="invite-member-modal-title"
+          overlayClassName={styles.modalOverlay}
+          contentClassName={styles.modal}
+        >
             <div className={styles.modalHeader}>
-              <h2 className={styles.modalTitle}>Convidar Membro</h2>
-              <button className={styles.modalClose} onClick={closeInviteModal}>
+              <h2 id="invite-member-modal-title" className={styles.modalTitle}>Convidar Membro</h2>
+              <button type="button" className={styles.modalClose} onClick={closeInviteModal} aria-label="Fechar">
                 <X size={18} />
               </button>
             </div>
@@ -276,8 +291,7 @@ export default function EquipePage() {
               </div>
             </form>
             )}
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

@@ -11,17 +11,11 @@ import {
   Bot,
   BarChart3
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import type { UserProfile } from '@/types';
+import { api } from '@/lib/api/client';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
 import styles from './configuracoes.module.css';
-
-interface UserProfile {
-  id: string;
-  name: string;
-  email: string;
-  role: 'ADMIN' | 'DESIGNER';
-}
 
 export default function GlobalSettingsPage() {
   const [profile, setProfile] = useState<UserProfile | null>(null);

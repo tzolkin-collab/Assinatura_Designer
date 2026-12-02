@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { checkApprovedText, textIssuesToDeviations } from '../../lib/designerBrain/index.js';
-import { normalizeEmptyPhotoSlots } from '../../lib/photoSlot.js';
-import { applySlideCode } from '../../lib/slideEdit.js';
+import { checkApprovedText, textIssuesToDeviations } from '../../designerBrain/index.js';
+import { normalizeEmptyPhotoSlots } from '../../design/photoSlot.js';
+import { applySlideCode } from '../../design/slideEdit.js';
 import { WRITE_SCOPE } from '../config.js';
 import { editorUrl, loadMutableDesign, summarizeIssues } from './designs.js';
-import { ToolUserError, type McpToolDefinition } from './types.js';
+import { rethrowAsToolError } from './errors.js';
+import type { McpToolDefinition } from './types.js';
 
 const MAX_HTML_CHARS = 60_000;
 const MAX_CSS_CHARS = 40_000;
@@ -64,12 +65,7 @@ export const updateSlideTool: McpToolDefinition<typeof inputSchema, typeof outpu
         label: `Antes da atualização do slide ${args.slide} pelo agente`,
       });
     } catch (err) {
-      // applySlideCode fala em HTTP (createError); o agente recebe a frase, não o status.
-      const status = (err as { statusCode?: number }).statusCode;
-      if (err instanceof Error && status !== undefined && status >= 400 && status < 500) {
-        throw new ToolUserError(err.message, 'slide_rejected');
-      }
-      throw err;
+      rethrowAsToolError(err, 'slide_rejected');
     }
 
     const textChecked = !!args.approvedText?.trim();

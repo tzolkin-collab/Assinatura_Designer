@@ -1,13 +1,11 @@
-import { GoogleGenAI } from '@google/genai';
 import { config } from '../../config.js';
-import { generateWithRetry } from '../../lib/geminiRetry.js';
-import { extractJsonObject } from '../../lib/jsonHelper.js';
-import { renderHtmlToBase64 } from '../../lib/htmlRaster.js';
-import { buildSlideDocument, type HtmlDesignContent } from '../../lib/htmlDesign.js';
-import { logger } from '../../lib/logger.js';
-import { parseFontRefs, toDataUriFaces } from '../../lib/customFonts.js';
-
-const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+import { getGeminiClient } from '../../ai/geminiClient.js';
+import { generateWithRetry } from '../../ai/geminiRetry.js';
+import { extractJsonObject } from '../../infra/jsonHelper.js';
+import { renderHtmlToBase64 } from '../../export/htmlRaster.js';
+import { buildSlideDocument, type HtmlDesignContent } from '../../design/htmlDesign.js';
+import { logger } from '../../infra/logger.js';
+import { parseFontRefs, toDataUriFaces } from '../../brand/customFonts.js';
 
 // Modelo do crítico visual: por padrão o mesmo cérebro de design (multimodal).
 const VISION_MODEL = config.models.artist;
@@ -80,11 +78,14 @@ Responda APENAS com JSON:
 
   try {
     const response = await generateWithRetry(
-      ai,
+      getGeminiClient(),
       {
         model: VISION_MODEL,
         contents: [{ role: 'user', parts }],
-        config: { responseMimeType: 'application/json' },
+        config: {
+          responseMimeType: 'application/json',
+          ...(config.geminiThinkingBudget >= 0 ? { thinkingConfig: { thinkingBudget: config.geminiThinkingBudget } } : {}),
+        },
       },
       VISION_MODEL,
     );

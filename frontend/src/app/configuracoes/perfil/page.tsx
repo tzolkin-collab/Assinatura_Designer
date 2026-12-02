@@ -4,18 +4,13 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Loader2, Mail, LogOut } from 'lucide-react';
-import { api } from '@/lib/api';
+import type { UserProfile } from '@/types';
+import { api } from '@/lib/api/client';
+import { clearAuthSession } from '@/lib/api/authSession';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import styles from '../configuracoes.module.css';
-
-interface UserProfile {
-  id: string;
-  name: string;
-  email: string;
-  role: 'ADMIN' | 'DESIGNER';
-}
 
 export default function PerfilPage() {
   const router = useRouter();
@@ -30,8 +25,6 @@ export default function PerfilPage() {
 
   const loadProfile = async () => {
     try {
-      setLoading(true);
-      setErrorMsg('');
       const data = await api.get<UserProfile>('/settings/perfil');
       setProfile(data);
       setName(data.name);
@@ -44,7 +37,25 @@ export default function PerfilPage() {
   };
 
   useEffect(() => {
-    loadProfile();
+    let cancelled = false;
+    api
+      .get<UserProfile>('/settings/perfil')
+      .then((data) => {
+        if (cancelled) return;
+        setProfile(data);
+        setName(data.name);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error(err);
+        setErrorMsg('Não foi possível carregar as informações do perfil.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleUpdate = async (e: React.FormEvent) => {
@@ -77,8 +88,7 @@ export default function PerfilPage() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('auth_token');
-    document.cookie = 'auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT;';
+    clearAuthSession();
     router.push('/login');
   };
 

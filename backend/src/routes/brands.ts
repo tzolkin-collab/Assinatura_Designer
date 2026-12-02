@@ -1,31 +1,42 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { GoogleGenAI } from '@google/genai';
-import { config } from '../config.js';
-import prisma from '../lib/prisma.js';
-import { ensureInternalTeamMemberships } from '../lib/internalTeam.js';
+import { Readable } from 'node:stream';
+import prisma from '../infra/prisma.js';
+import { getGeminiClient } from '../ai/geminiClient.js';
+import { ensureInternalTeamMemberships } from '../auth/internalTeam.js';
 import { createError } from '../middleware/errorHandler.js';
-import { normalizarLogoParaFundoEscuro } from '../lib/logoTransparency.js';
+import { normalizarLogoParaFundoEscuro } from '../brand/logoTransparency.js';
 import type { AuthRequest } from '../middleware/auth.js';
-import { mergeSlidesIntoPost } from '../lib/postHelper.js';
-import { deleteFromR2 } from '../lib/r2.js';
-import { requireBrandRole, ANY_MEMBER, EDITORS, type BrandRequest } from '../middleware/brandAccess.js';
-import { getUsage, getBilling } from '../lib/aiBudget.js';
+import { mergeSlidesIntoPost } from '../design/postHelper.js';
+import { deleteFromR2 } from '../infra/r2.js';
+import { requireBrandRole, ANY_MEMBER, EDITORS, ADMINS, OWNER_ONLY, type BrandRequest } from '../middleware/brandAccess.js';
+import { getUsage, getBilling } from '../ai/aiBudget.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { parseBody, isPublicHttpUrl } from '../lib/validate.js';
-import { createCollabSchema, collabSlug } from '../lib/brandCollab.js';
-import { brandProfileSchema, profileCompleteness, profileFromLegacy, type BrandProfileData } from '../lib/brandProfile.js';
-import { ProfileFilesError, saveBrandProfile } from '../lib/brandProfileStore.js';
-import { legacyContextOf, reviewLegacyNotes } from '../lib/legacyConflicts.js';
-import { extractProfileFromManual, plainTextFromHtml, PROFILE_IMPORT_RATE_LIMIT } from '../lib/profileExtraction.js';
-import type { BrandbookExtractionInputPart } from '../lib/brandbookExtraction.js';
+import { parseBody, isPublicHttpUrl } from '../infra/validate.js';
+import { createCollabSchema, collabSlug } from '../brand/brandCollab.js';
+import { brandProfileSchema, profileCompleteness } from '../brand/brandProfile.js';
+import { ProfileFilesError, loadBrandProfile, saveBrandProfile } from '../brand/brandProfileStore.js';
+import { syncBrandLogoAsset } from '../brand/logoAssetSync.js';
+import { legacyContextOf, reviewLegacyNotes } from '../brand/legacyConflicts.js';
+import { extractProfileFromManual, plainTextFromHtml, PROFILE_IMPORT_RATE_LIMIT } from '../brand/profileExtraction.js';
+import type { BrandbookExtractionInputPart } from '../brand/brandbookExtraction.js';
 import type { Prisma } from '@prisma/client';
-import { SVG_SANITIZE_RATE_LIMIT } from '../lib/svgSanitizeRateLimit.js';
+import { SVG_SANITIZE_RATE_LIMIT } from '../media/svgSanitizeRateLimit.js';
 
 import multer from 'multer';
-import { processBrandbookIngest } from '../lib/brandbookIngestion.js';
-import { coverFromHtmlRender } from '../lib/publishedCover.js';
-import { toGalleryPost, type GalleryContentRow } from '../lib/galleryPosts.js';
-import { getValidAccessToken, exportDesign, waitForExport } from '../lib/canvaClient.js';
+import { processBrandbookIngest } from '../brand/brandbookIngestion.js';
+import { coverFromHtmlRender } from '../design/publishedCover.js';
+import { toGalleryPost, type GalleryContentRow } from '../design/galleryPosts.js';
+import { getValidAccessToken } from '../integrations/canvaClient.js';
+import { CanvaExportStageError, exportCanvaDesignImages } from '../integrations/canvaDesignImages.js';
+
+function isPrismaNotFound(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2025'
+  );
+}
 
 export const brandsRouter = Router();
 const brandbookUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
@@ -48,6 +59,10 @@ brandsRouter.post('/:slug/brandbook/ingest', rateLimit(SVG_SANITIZE_RATE_LIMIT),
     if (files.length === 0) {
       throw createError(400, 'Nenhum arquivo enviado para o Brandbook');
     }
+    const totalUploadBytes = files.reduce((sum, f) => sum + (f.size || f.buffer.length), 0);
+    if (totalUploadBytes > 100 * 1024 * 1024) {
+      throw createError(413, 'Upload total do Brandbook excede o limite de 100MB.');
+    }
 
     const result = await processBrandbookIngest({
       brandSlug: slug,
@@ -67,7 +82,8 @@ brandsRouter.post('/:slug/brandbook/ingest-canva', requireBrandRole(EDITORS), as
   try {
     const { userId } = req.user!;
     const slug = req.brand!.slug;
-    let { designId, designUrl } = req.body;
+    const { designUrl } = req.body;
+    let { designId } = req.body;
 
     if (!designId && designUrl) {
       const match = String(designUrl).match(/design\/([A-Za-z0-9_-]+)/);
@@ -83,48 +99,33 @@ brandsRouter.post('/:slug/brandbook/ingest-canva', requireBrandRole(EDITORS), as
       throw createError(400, 'Sua conta do Canva não está conectada. Conecte sua conta em Configurações > Integrações.');
     }
 
-    // Exporta o design do Canva como imagens PNG para análise
-    const exportJob = (await exportDesign(userId, designId, 'png')) as { job?: { id?: string } };
-    const jobId = exportJob?.job?.id;
-
-    if (!jobId) {
-      throw createError(500, 'Não foi possível iniciar a exportação do design no Canva');
-    }
-
-    const exportResult = await waitForExport(userId, jobId);
-    const job = exportResult.job as { urls?: string[] } | undefined;
-    const urls = job?.urls || [];
-
-    if (urls.length === 0) {
-      throw createError(500, 'O Canva não retornou imagens exportadas para este design');
-    }
-
-    // Faz o download de cada página/asset gerado no Canva
-    const downloadedFiles: Express.Multer.File[] = [];
-    for (let i = 0; i < urls.length; i++) {
-      const pageUrl = urls[i];
-      const pageRes = await fetch(pageUrl);
-      if (pageRes.ok) {
-        const arrayBuf = await pageRes.arrayBuffer();
-        const buffer = Buffer.from(arrayBuf);
-        downloadedFiles.push({
-          fieldname: 'files',
-          originalname: `canva-brandbook-page-${i + 1}.png`,
-          encoding: '7bit',
-          mimetype: 'image/png',
-          buffer,
-          size: buffer.length,
-          stream: null as any,
-          destination: '',
-          filename: `canva-brandbook-page-${i + 1}.png`,
-          path: '',
-        });
+    let pages;
+    try {
+      pages = await exportCanvaDesignImages(userId, designId);
+    } catch (err) {
+      if (err instanceof CanvaExportStageError) {
+        const msg = err.stage === 'download'
+          ? 'Falha ao baixar páginas exportadas do Canva'
+          : err.stage === 'start'
+            ? 'Não foi possível iniciar a exportação do design no Canva'
+            : err.message;
+        throw createError(500, msg);
       }
+      throw err;
     }
 
-    if (downloadedFiles.length === 0) {
-      throw createError(500, 'Falha ao baixar páginas exportadas do Canva');
-    }
+    const downloadedFiles: Express.Multer.File[] = pages.map((page) => ({
+      fieldname: 'files',
+      originalname: `canva-brandbook-page-${page.index + 1}.png`,
+      encoding: '7bit',
+      mimetype: 'image/png',
+      buffer: page.buffer,
+      size: page.buffer.length,
+      stream: Readable.from(page.buffer),
+      destination: '',
+      filename: `canva-brandbook-page-${page.index + 1}.png`,
+      path: '',
+    }));
 
     const result = await processBrandbookIngest({
       brandSlug: slug,
@@ -169,34 +170,7 @@ brandsRouter.post('/:slug/brandbook/confirm-logo', requireBrandRole(EDITORS), as
 
     // Sync: upsert de Asset com source 'branding' para que a logo apareça
     // na Biblioteca de Mídia sem precisar de upload duplicado no R2.
-    // Usa o nome do arquivo da URL como identificador único dentro da marca.
-    const fileName = logoFinal.split('/').pop() ?? 'logo';
-    const existingLogoAsset = await prisma.asset.findFirst({
-      where: { brandId: brand.id, source: 'branding' },
-    });
-    if (existingLogoAsset) {
-      await prisma.asset.update({
-        where: { id: existingLogoAsset.id },
-        data: { url: logoFinal, name: fileName, updatedAt: new Date() },
-      });
-    } else {
-      const ext = fileName.split('.').pop()?.toLowerCase() ?? 'svg';
-      const fileType = ext === 'svg' ? 'image/svg+xml'
-        : ext === 'png' ? 'image/png'
-        : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
-        : 'image/png';
-      await prisma.asset.create({
-        data: {
-          brandId: brand.id,
-          name: `Logo — ${brand.name}`,
-          url: logoFinal,
-          fileType,
-          sizeBytes: 0,
-          source: 'branding',
-          tags: ['logo', 'branding'],
-        },
-      });
-    }
+    await syncBrandLogoAsset(brand, logoFinal);
 
     // Devolve a URL EFETIVA: se houve conversão, o frontend precisa passar a
     // exibir a transparente, não a que o usuário acabou de enviar.
@@ -229,14 +203,25 @@ brandsRouter.get('/:slug/ai-usage/billing', requireBrandRole(ANY_MEMBER), async 
   }
 });
 
+function parsePagination(query: Request['query'], defaultLimit = 200, maxLimit = 200): { take: number; skip: number } {
+  const rawLimit = Number.parseInt(String(query.limit ?? ''), 10);
+  const rawOffset = Number.parseInt(String(query.offset ?? ''), 10);
+  const take = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, maxLimit) : defaultLimit;
+  const skip = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+  return { take, skip };
+}
+
 // GET /api/brands - List the authenticated user's brands
 brandsRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { userId } = (req as AuthRequest).user!;
+    const { take, skip } = parsePagination(req.query);
     const brands = await prisma.brand.findMany({
       // Sessão do agente (designer.preview): só as marcas da conexão.
       where: { members: { some: { userId } }, ...((req as AuthRequest).preview ? { id: { in: (req as AuthRequest).preview!.brandIds } } : {}) },
       orderBy: { updatedAt: 'desc' },
+      take,
+      skip,
       include: {
         _count: { select: { posts: true } },
         config: { select: { logoUrl: true } },
@@ -289,16 +274,15 @@ brandsRouter.get('/:slug', async (req: Request, res: Response, next: NextFunctio
     const slug = req.params.slug as string;
     const brand = await prisma.brand.findFirst({
       where: { slug, members: { some: { userId } } },
-      include: { 
-        config: true, 
+      include: {
+        config: true,
         _count: { select: { posts: true } },
-        members: { include: { user: { select: { id: true, name: true, email: true } } } }
+        members: { include: { user: { select: { id: true, name: true, email: true } } } },
       },
     });
     if (!brand) throw createError(404, 'Brand not found');
-    
-    // Inject current user role
-    const myMembership = brand.members.find(m => m.userId === userId);
+
+    const myMembership = brand.members.find((m) => m.userId === userId);
     res.json({ data: { ...brand, myRole: (req as AuthRequest).preview ? 'VIEWER' : myMembership?.role } });
   } catch (error) {
     next(error);
@@ -359,10 +343,13 @@ brandsRouter.get('/:slug/posts', async (req: Request, res: Response, next: NextF
     // ?view=gallery: lista leve da Galeria (capa + contagem, sem chatHistory nem os demais slides).
     // Contrato e motivo em lib/galleryPosts.ts. Sem o parâmetro a lista segue completa, como antes.
     if (req.query.view === 'gallery') {
+      const { take, skip } = parsePagination(req.query);
       const [posts, contentRows] = await Promise.all([
         prisma.post.findMany({
           where: { brandId: brand.id },
           orderBy: { createdAt: 'desc' },
+          take,
+          skip,
           select: {
             id: true, name: true, type: true, status: true, previewUrl: true,
             createdAt: true, updatedAt: true, brandId: true, folderId: true, createdById: true,
@@ -394,9 +381,12 @@ brandsRouter.get('/:slug/posts', async (req: Request, res: Response, next: NextF
       return;
     }
 
+    const { take, skip } = parsePagination(req.query);
     const posts = await prisma.post.findMany({
       where: { brandId: brand.id },
       orderBy: { createdAt: 'desc' },
+      take,
+      skip,
       include: {
         folder: true,
         slides: { orderBy: { position: 'asc' } },
@@ -446,21 +436,11 @@ brandsRouter.post('/', async (req: Request, res: Response, next: NextFunction) =
 // (cores, fontes, logo, diretrizes), com `derived: true`. Nada é gravado só por ler.
 brandsRouter.get('/:slug/profile', requireBrandRole(ANY_MEMBER), async (req: BrandRequest, res: Response, next: NextFunction) => {
   try {
-    const brand = req.brand!;
-    const row = await prisma.brandProfile.findUnique({ where: { brandId: brand.id } });
-    let profile: BrandProfileData;
-    if (row) {
-      // Dado gravado fora do esquema não derruba a tela: cai na ficha vazia e a pendência aparece.
-      const parsed = brandProfileSchema.safeParse(row.data);
-      profile = parsed.success ? parsed.data : {};
-    } else {
-      const config = await prisma.brandConfig.findUnique({ where: { brandId: brand.id } });
-      profile = profileFromLegacy(config);
-    }
+    const { profile, derived } = await loadBrandProfile(req.brand!.id);
     res.json({
       data: {
         profile,
-        derived: !row,
+        derived,
         completeness: profileCompleteness(profile),
         legacyConflicts: reviewLegacyNotes(profile.legacyNotes, legacyContextOf(profile)).conflicts,
       },
@@ -530,7 +510,7 @@ brandsRouter.post('/:slug/profile/import', rateLimit(PROFILE_IMPORT_RATE_LIMIT),
     }
 
     const result = await extractProfileFromManual({
-      client: new GoogleGenAI({ apiKey: config.geminiApiKey }),
+      client: getGeminiClient(),
       brandName: req.brand!.name,
       parts,
       sourceText: texts.length ? texts.join('\n\n') : undefined,
@@ -596,57 +576,40 @@ brandsRouter.post('/:slug/collabs', requireBrandRole(EDITORS), async (req: Brand
 });
 
 // PUT /api/brands/:slug - Update brand (must belong to user)
-brandsRouter.put('/:slug', async (req: Request, res: Response, next: NextFunction) => {
+brandsRouter.put('/:slug', requireBrandRole(ADMINS), async (req: BrandRequest, res: Response, next: NextFunction) => {
   try {
-    const { userId } = (req as AuthRequest).user!;
-    const slug = req.params.slug as string;
+    const slug = req.brand!.slug;
     const { name, color } = req.body;
-    const existing = await prisma.brand.findFirst({ where: { slug, members: { some: { userId, role: { in: ['OWNER', 'ADMIN'] } } } } });
-    if (!existing) throw createError(404, 'Brand not found');
     const brand = await prisma.brand.update({ where: { slug }, data: { name, color } });
     res.json({ data: brand });
   } catch (error) {
-    const code =
-      error && typeof error === 'object' && 'code' in error
-        ? (error as { code?: unknown }).code
-        : undefined;
-    if (code === 'P2025') {
+    if (isPrismaNotFound(error)) {
       return next(createError(404, 'Brand not found'));
     }
-    
     return next(error);
   }
 });
 
 // DELETE /api/brands/:slug - Delete brand (must belong to user)
-brandsRouter.delete('/:slug', async (req: Request, res: Response, next: NextFunction) => {
+brandsRouter.delete('/:slug', requireBrandRole(OWNER_ONLY), async (req: BrandRequest, res: Response, next: NextFunction) => {
   try {
-    const { userId } = (req as AuthRequest).user!;
-    const slug = req.params.slug as string;
-    const existing = await prisma.brand.findFirst({ where: { slug, members: { some: { userId, role: 'OWNER' } } } });
-    if (!existing) throw createError(404, 'Brand not found');
-
+    const brand = req.brand!;
     const assets = await prisma.asset.findMany({
-      where: { brandId: existing.id },
-      select: { url: true }
+      where: { brandId: brand.id },
+      select: { url: true },
     });
 
-    await prisma.brand.delete({ where: { slug } });
+    await prisma.brand.delete({ where: { slug: brand.slug } });
 
     if (assets.length > 0) {
-      Promise.allSettled(assets.map(asset => deleteFromR2(asset.url))).catch(console.error);
+      Promise.allSettled(assets.map((asset) => deleteFromR2(asset.url))).catch(console.error);
     }
 
     res.json({ message: 'Brand deleted successfully' });
   } catch (error) {
-    const code =
-      error && typeof error === 'object' && 'code' in error
-        ? (error as { code?: unknown }).code
-        : undefined;
-    if (code === 'P2025') {
+    if (isPrismaNotFound(error)) {
       return next(createError(404, 'Brand not found'));
     }
-    
     return next(error);
   }
 });
@@ -712,18 +675,11 @@ brandsRouter.post('/:slug/request-access', async (req: Request, res: Response, n
 });
 
 // POST /api/brands/:slug/requests/:requestId/approve - Approve access request
-brandsRouter.post('/:slug/requests/:requestId/approve', async (req: Request, res: Response, next: NextFunction) => {
+brandsRouter.post('/:slug/requests/:requestId/approve', requireBrandRole(ADMINS), async (req: BrandRequest, res: Response, next: NextFunction) => {
   try {
-    const { userId } = (req as AuthRequest).user!;
-    const slug = req.params.slug as string;
+    const brand = req.brand!;
     const requestId = req.params.requestId as string;
     const { role = 'VIEWER' } = req.body;
-    
-    const brand = await prisma.brand.findFirst({
-      where: { slug, members: { some: { userId, role: { in: ['OWNER', 'ADMIN'] } } } }
-    });
-    
-    if (!brand) throw createError(403, 'Not authorized');
     
     const request = await prisma.accessRequest.findUnique({ where: { id: requestId } });
     if (!request || request.brandId !== brand.id) throw createError(404, 'Request not found');

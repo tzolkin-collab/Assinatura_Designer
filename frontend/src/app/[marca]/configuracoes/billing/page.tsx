@@ -5,8 +5,8 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
-import { useAiBilling } from '@/lib/hooks';
-import { formatTokensFull, formatCost, formatMoney, formatMonth, prettyModel } from '@/lib/aiUsageFormat';
+import { useAiBilling } from '@/hooks';
+import { formatTokensFull, formatCost, formatMoney, formatMonth, prettyModel } from '@/lib/format/aiUsage';
 import styles from './billing.module.css';
 
 export default function BillingPage() {

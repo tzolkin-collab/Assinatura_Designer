@@ -2,32 +2,34 @@ import { Router, Response, NextFunction } from 'express';
 import { Readable } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import type { Prisma } from '@prisma/client';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
 import { createError } from '../middleware/errorHandler.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { brandMemberFilter, ANY_MEMBER, EDITORS, FORBIDDEN_MESSAGE } from '../middleware/brandAccess.js';
-import { estimatePostCost, isPostInProgress } from '../lib/generationCost.js';
-import { renderHtmlToPng } from '../lib/htmlRaster.js';
-import { buildSlideDocument, editHtmlSlide } from '../lib/htmlDesign.js';
-import { GoogleGenAI } from '@google/genai';
+import { estimatePostCost, isPostInProgress } from '../ai/generationCost.js';
+import { renderHtmlToPng } from '../export/htmlRaster.js';
+import { buildSlideDocument, editHtmlSlide } from '../design/htmlDesign.js';
+import { getGeminiClient } from '../ai/geminiClient.js';
 import { config } from '../config.js';
-import { generateWithRetry } from '../lib/geminiRetry.js';
-import { extractJsonObject } from '../lib/jsonHelper.js';
-import { resolveBrandContext } from '../lib/brandContext.js';
-import { mergeSlidesIntoPost, syncPostSlides } from '../lib/postHelper.js';
-import { snapshotPost, restorePostVersion } from '../lib/postVersions.js';
-import { applySlideCode } from '../lib/slideEdit.js';
-import { applySlidePhoto } from '../lib/slidePhoto.js';
-import { CanvaNotConnectedError, readCanvaExportStatus, readDeckExportStatus, requestCanvaExport, requestDeckExport, type ExportablePost } from '../lib/exportJobs.js';
-import { withServerOwnedMcp } from '../lib/mcpOwnership.js';
-import { readFinalGate, draftRefusal, withServerOwnedFinalGate } from '../lib/designerBrain/finalGate.js';
-import { listPhotoSlots } from '../lib/photoSlot.js';
-import { enrichAiContext } from '../lib/aiContext.js';
-import { deckExportQueue } from '../lib/queue.js';
-import { publishPost, unpublishPost, type HostingConfig } from '../lib/presentationHosting.js';
-import { setChatEnabled } from '../lib/presentationChat.js';
+import { generateWithRetry } from '../ai/geminiRetry.js';
+import { extractJsonObject } from '../infra/jsonHelper.js';
+import { resolveBrandContext } from '../brand/brandContext.js';
+import { mergeSlidesIntoPost, syncPostSlides } from '../design/postHelper.js';
+import { snapshotPost, restorePostVersion } from '../design/postVersions.js';
+import { applySlideCode } from '../design/slideEdit.js';
+import { applySlidePhoto } from '../design/slidePhoto.js';
+import { CanvaNotConnectedError, readCanvaExportStatus, readDeckExportStatus, requestCanvaExport, requestDeckExport, type ExportablePost } from '../export/exportJobs.js';
+import { withServerOwnedMcp } from '../design/mcpOwnership.js';
+import { withServerOwnedFinalGate } from '../designerBrain/finalGate.js';
+import { assertDeliverableContent } from '../design/finalGateGuard.js';
+import type { HtmlSlideContent } from '../design/types.js';
+import { listPhotoSlots } from '../design/photoSlot.js';
+import { enrichAiContext } from '../ai/aiContext.js';
+import { deckExportQueue } from '../infra/queue.js';
+import { publishPost, unpublishPost, type HostingConfig } from '../export/presentationHosting.js';
+import { setChatEnabled } from '../export/presentationChat.js';
 import { z } from 'zod';
-import { parseBody } from '../lib/validate.js';
+import { parseBody } from '../infra/validate.js';
 
 const exportFileSchema = z.object({
   format: z.enum(['pdf', 'zip', 'pptx', 'html'], {
@@ -49,17 +51,15 @@ const publishSchema = z.object({
   }).optional().default({}),
 });
 const chatToggleSchema = z.object({ enabled: z.boolean() });
-import { resolveRenderableDeckWithFonts } from '../lib/renderableDeck.js';
-
-const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+import { resolveRenderableDeckWithFonts } from '../design/renderableDeck.js';
 
 export const postsRouter = Router();
 
 /** Porta de "final": peça com texto em revisão só sai como entrega se a pessoa confirmar que é rascunho. */
 function assertDeliverable(content: unknown, action: string, confirmarRascunho?: boolean): void {
-  const gate = readFinalGate(content);
-  if (!gate || gate.blocking.length === 0 || confirmarRascunho) return;
-  throw createError(409, draftRefusal(gate, action), 'DRAFT_NOT_FINAL');
+  assertDeliverableContent(content, action, confirmarRascunho, (msg) =>
+    createError(409, msg, 'DRAFT_NOT_FINAL'),
+  );
 }
 
 // POST /api/posts/:id/edit-slide - edição cirúrgica de um slide html-design via instrução
@@ -105,13 +105,7 @@ postsRouter.post('/:id/edit-slide', async (req: AuthRequest, res: Response, next
     if (!post) throw createError(404, 'Post not found');
 
     const postWithSlides = mergeSlidesIntoPost(post);
-    const content = postWithSlides.content as unknown as {
-      kind?: string;
-      width?: number;
-      height?: number;
-      fonts?: string[];
-      slides?: Array<{ html: string; css?: string }>;
-    };
+    const content = postWithSlides.content as unknown as HtmlSlideContent;
     if (!content || content.kind !== 'html-design' || !Array.isArray(content.slides) || content.slides.length === 0) {
       throw createError(400, 'Edição disponível apenas para posts html-design');
     }
@@ -135,7 +129,7 @@ postsRouter.post('/:id/edit-slide', async (req: AuthRequest, res: Response, next
 
     const edited = await editHtmlSlide(
       async (si, up) =>
-        (await generateWithRetry(ai, {
+        (await generateWithRetry(getGeminiClient(), {
           model,
           contents: up,
           config: { systemInstruction: si, responseMimeType: 'application/json', maxOutputTokens: 32768 },
@@ -198,12 +192,8 @@ postsRouter.put('/:id/slides/:index/code', async (req: AuthRequest, res: Respons
     const { html, css } = (req.body ?? {}) as { html?: string; css?: string };
     if (typeof html !== 'string' || !html.trim()) throw createError(400, 'html é obrigatório');
 
-    // Autorização aqui; a escrita (sanitiza + snapshot + grava) é de lib/slideEdit.ts, a mesma do MCP.
-    const allowed = await prisma.post.findFirst({
-      where: { id, brand: brandMemberFilter(req.user?.userId, EDITORS) },
-      select: { id: true },
-    });
-    if (!allowed) throw createError(404, 'Post não encontrado');
+    // Autorização aqui; a escrita (sanitiza + snapshot + grava) é de design/slideEdit.ts, a mesma do MCP.
+    await findPostForUser(id, req.user?.userId, EDITORS);
 
     const { slideIndex, slide } = await applySlideCode({
       postId: id,
@@ -233,14 +223,6 @@ const photoSlotSchema = z.object({
   fit: z.enum(['cover', 'contain']).optional(),
 });
 
-type HtmlSlideContent = {
-  kind?: string;
-  width?: number;
-  height?: number;
-  fonts?: string[];
-  slides?: Array<{ html: string; css?: string }>;
-};
-
 postsRouter.get('/:id/slides/:index/photo-slots', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const id = req.params.id as string;
@@ -268,12 +250,8 @@ postsRouter.put('/:id/slides/:index/photo', async (req: AuthRequest, res: Respon
     const body = parseBody(photoSlotSchema, req.body ?? {});
 
     // Autorização aqui; a troca da foto (biblioteca da marca, enquadramento, sanitização, snapshot) é de
-    // lib/slidePhoto.ts, a mesma do MCP.
-    const allowed = await prisma.post.findFirst({
-      where: { id, brand: brandMemberFilter(req.user?.userId, EDITORS) },
-      select: { id: true },
-    });
-    if (!allowed) throw createError(404, 'Post não encontrado');
+    // design/slidePhoto.ts, a mesma do MCP.
+    await findPostForUser(id, req.user?.userId, EDITORS);
 
     const applied = await applySlidePhoto({
       postId: id,
@@ -603,15 +581,7 @@ postsRouter.post('/:id/versions/:versionId/restore', async (req: AuthRequest, re
 postsRouter.delete('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const id = req.params.id as string;
-    const post = await prisma.post.findFirst({
-      where: {
-        id,
-        brand: brandMemberFilter(req.user?.userId, EDITORS)
-      },
-      select: { id: true }
-    });
-
-    if (!post) throw createError(404, 'Post not found');
+    const post = await findPostForUser(id, req.user?.userId, EDITORS);
 
     await prisma.post.delete({
       where: { id: post.id },
@@ -650,11 +620,7 @@ postsRouter.post('/:id/publish', async (req: AuthRequest, res: Response, next: N
 postsRouter.post('/:id/unpublish', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const id = req.params.id as string;
-    const post = await prisma.post.findFirst({
-      where: { id, brand: brandMemberFilter(req.user?.userId, EDITORS) },
-      select: { id: true },
-    });
-    if (!post) throw createError(404, 'Post não encontrado');
+    const post = await findPostForUser(id, req.user?.userId, EDITORS);
 
     await unpublishPost(post.id);
     res.json({ data: { success: true } });

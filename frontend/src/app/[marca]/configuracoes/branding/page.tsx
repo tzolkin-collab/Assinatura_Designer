@@ -7,26 +7,14 @@ import PageHeader from '@/components/ui/PageHeader';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import Toast from '@/components/ui/Toast';
-import BrandbookUploaderModal from '@/components/Brandbook/BrandbookUploaderModal';
+import Modal from '@/components/ui/Modal';
+import BrandbookUploaderModal from '@/components/brandbook/BrandbookUploaderModal';
 import styles from './branding.module.css';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { api, ApiError } from '@/lib/api';
-
-interface PresentationConfig {
-  autoMode?: boolean;
-  requirePaletteConfirmation?: boolean;
-  paletteApproved?: string[];
-  paletteDirection?: string;
-  paletteNotes?: string;
-  visualVibe?: string;
-  boldness?: 'safe' | 'balanced' | 'bold';
-  photoPreference?: 'minimal' | 'balanced' | 'high';
-  imageryStyle?: string;
-  allowGeneratedGraphics?: boolean;
-  allowSvgLayouts?: boolean;
-  notes?: string;
-}
+import { api, ApiError } from '@/lib/api/client';
+import { loadGoogleFontsStylesheet } from '@/lib/design/fontFamilies';
+import type { PresentationConfig } from '@/types';
 
 interface BrandConfig {
   colors: string[];
@@ -108,27 +96,34 @@ export default function BrandingPage() {
   
   const isDirty = initialStateStr !== '' && currentStateStr !== initialStateStr;
 
+  const fontTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+
   const loadGoogleFont = (fontName: string) => {
-    if (!fontName || typeof window === 'undefined') return;
-    const formattedName = fontName.trim().replace(/\s+/g, '+');
-    const url = `https://fonts.googleapis.com/css2?family=${formattedName}:wght@400;500;600;700&display=swap`;
-    if (!document.querySelector(`link[href="${url}"]`)) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = url;
-      document.head.appendChild(link);
+    if (!fontName) return;
+    loadGoogleFontsStylesheet([fontName], { weights: '400;500;600;700' });
+  };
+
+  const scheduleGoogleFontLoad = (index: number, fontName: string) => {
+    const prevTimer = fontTimersRef.current.get(index);
+    if (prevTimer) clearTimeout(prevTimer);
+    if (!fontName.trim()) {
+      fontTimersRef.current.delete(index);
+      return;
     }
+    const timer = setTimeout(() => {
+      fontTimersRef.current.delete(index);
+      loadGoogleFont(fontName);
+    }, 350);
+    fontTimersRef.current.set(index, timer);
   };
 
   useEffect(() => {
-    const families = POPULAR_FONTS.map(f => `family=${f.replace(/\s+/g, '+')}:wght@400;500;600`).join('&');
-    const preloadUrl = `https://fonts.googleapis.com/css2?${families}&display=swap`;
-    if (!document.querySelector(`link[href="${preloadUrl}"]`)) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = preloadUrl;
-      document.head.appendChild(link);
-    }
+    loadGoogleFontsStylesheet(POPULAR_FONTS, { weights: '400;500;600' });
+    const timers = fontTimersRef.current;
+    return () => {
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
+    };
   }, []);
 
   useEffect(() => {
@@ -315,13 +310,21 @@ export default function BrandingPage() {
       : colors;
 
     const newPrimaryFont = logoSuggestions.fontRecommendation || fonts[0] || 'Inter';
+    const nextFonts = logoSuggestions.fontRecommendation
+      ? [newPrimaryFont, ...fonts.slice(1)]
+      : fonts;
+    const nextPresentationConfig = {
+      ...presentationConfig,
+      paletteApproved: newColors,
+    };
 
     setColors(newColors);
     if (logoSuggestions.fontRecommendation) {
       // A recomendação do logo substitui a PRIMEIRA da lista, sem apagar as demais.
-      setFonts((prev) => [newPrimaryFont, ...prev.slice(1)]);
+      setFonts(nextFonts);
       loadGoogleFont(newPrimaryFont);
     }
+    setPresentationConfig(nextPresentationConfig);
     setLogoSuggestions(null);
 
     // Salva diretamente com os novos valores (evita estado desatualizado)
@@ -329,15 +332,19 @@ export default function BrandingPage() {
     try {
       await api.put(`/settings/${slug}/config`, {
         colors: newColors,
-        primaryFonts: [newPrimaryFont, ...fonts.slice(1)].map((f) => f.trim()).filter(Boolean),
+        primaryFonts: nextFonts.map((f) => f.trim()).filter(Boolean),
         guidelines: JSON.stringify(guidelinesData),
         logoUrl,
-        presentationConfig: {
-          ...presentationConfig,
-          paletteApproved: newColors,
-        },
+        presentationConfig: nextPresentationConfig,
       });
-      setInitialStateStr(currentStateStr);
+      setInitialStateStr(JSON.stringify({
+        colors: newColors,
+        primaryFonts: nextFonts.map((f) => f.trim()).filter(Boolean),
+        logoUrl,
+        presentationConfig: nextPresentationConfig,
+        ignoreAiCostLimit,
+        guidelinesData: JSON.stringify(guidelinesData),
+      }));
       setToast({ message: 'Paleta e fonte atualizadas com base no logo!', type: 'success' });
     } catch {
       setToast({ message: 'Erro ao salvar configurações. Tente novamente.', type: 'error' });
@@ -602,7 +609,7 @@ export default function BrandingPage() {
                   <input
                     className={styles.textInput}
                     value={fonte}
-                    onChange={(e) => { setFonte(i, e.target.value); loadGoogleFont(e.target.value); }}
+                    onChange={(e) => { setFonte(i, e.target.value); scheduleGoogleFontLoad(i, e.target.value); }}
                     onFocus={() => setFonteAberta(i)}
                     onBlur={() => setFonteAberta((atual) => (atual === i ? null : atual))}
                     style={{ fontFamily: `'${fonte}', sans-serif`, flex: 1 }}
@@ -735,14 +742,18 @@ export default function BrandingPage() {
 
       {/* Modal via portal — escapa do stacking context do <main> */}
       {logoSuggestions && !extracting && createPortal(
-        <div className={styles.modalOverlay} onClick={() => setLogoSuggestions(null)}>
-          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+        <Modal
+          onClose={() => setLogoSuggestions(null)}
+          ariaLabelledBy="logo-suggestions-title"
+          overlayClassName={styles.modalOverlay}
+          contentClassName={styles.modal}
+        >
             <div className={styles.modalHeader}>
               <div className={styles.modalTitleRow}>
                 <Check size={16} className={styles.modalCheckIcon} />
-                <h2 className={styles.modalTitle}>Branding extraído do logo</h2>
+                <h2 id="logo-suggestions-title" className={styles.modalTitle}>Branding extraído do logo</h2>
               </div>
-              <button className={styles.modalClose} onClick={() => setLogoSuggestions(null)}>
+              <button type="button" className={styles.modalClose} onClick={() => setLogoSuggestions(null)} aria-label="Fechar">
                 <X size={18} />
               </button>
             </div>
@@ -774,7 +785,7 @@ export default function BrandingPage() {
             )}
 
             <div className={styles.modalActions}>
-              <button className={styles.modalCancelBtn} onClick={() => setLogoSuggestions(null)}>
+              <button type="button" className={styles.modalCancelBtn} onClick={() => setLogoSuggestions(null)}>
                 Não, manter como estava
               </button>
               <Button size="sm" onClick={applyLogoSuggestions} disabled={saving}>
@@ -782,8 +793,7 @@ export default function BrandingPage() {
                 {saving ? 'Aplicando...' : 'Aplicar Sugestões'}
               </Button>
             </div>
-          </div>
-        </div>,
+        </Modal>,
         document.body
       )}
     </div>

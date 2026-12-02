@@ -1,5 +1,5 @@
-import prisma from '../lib/prisma.js';
-import { enrichAiContext } from '../lib/aiContext.js';
+import prisma from '../infra/prisma.js';
+import { enrichAiContext } from '../ai/aiContext.js';
 import { READ_SCOPE } from '../mcp/config.js';
 import { PREVIEW_TOKEN_PREFIX, type PreviewSessionContext } from '../mcp/preview.js';
 import { resolveBrandGrants } from '../mcp/tools/authorization.js';

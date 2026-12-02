@@ -10,8 +10,8 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import prisma from '../src/lib/prisma.js';
-import { uploadFileToR2 } from '../src/lib/r2.js';
+import prisma from '../src/infra/prisma.js';
+import { uploadFileToR2 } from '../src/infra/r2.js';
 
 const SLUG = 'amanda-coelho';
 const arg = (n: string) => {

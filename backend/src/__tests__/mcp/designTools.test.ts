@@ -1,24 +1,24 @@
 // Ferramentas que fazem o AGENTE trabalhar (brief, salvar peça, listar, ler) e a política de clientes.
 // Tudo passa pelo transporte real (POST /mcp) com o OAuth completo do harness; só o banco é em memória.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type request from 'supertest';
-import { prismaMock } from '../client';
+import { prismaMock } from '../helpers/client';
 import { buildHarness, callTool, connect, mcpPost, type Harness } from './harness';
 
 // syncPostSlides fala com a tabela de slides; aqui interessa o que a ferramenta ENTREGA a ele.
-vi.mock('../../lib/postHelper', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../lib/postHelper')>();
+vi.mock('../../design/postHelper', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../design/postHelper')>();
   return { ...actual, syncPostSlides: vi.fn(async () => undefined) };
 });
-import { syncPostSlides } from '../../lib/postHelper';
+import { syncPostSlides } from '../../design/postHelper';
 
 // O histórico de versões tem teste próprio; aqui interessa QUANDO a ferramenta o aciona.
-vi.mock('../../lib/postVersions', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../lib/postVersions')>();
+vi.mock('../../design/postVersions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../design/postVersions')>();
   return { ...actual, snapshotPost: vi.fn(async () => ({ id: 'versao-1' })) };
 });
-import { snapshotPost } from '../../lib/postVersions';
+import { snapshotPost } from '../../design/postVersions';
 
 let h: Harness;
 

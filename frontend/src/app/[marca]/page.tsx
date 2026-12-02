@@ -4,9 +4,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ChevronRight, Images, Image as ImageIcon, MonitorPlay, Plus } from 'lucide-react';
-import NewCollabModal from '@/components/Collab/NewCollabModal';
+import NewCollabModal from '@/components/collab/NewCollabModal';
 import { useBrandPermissions } from '@/hooks/useBrandPermissions';
-import { api } from '@/lib/api';
+import { api } from '@/lib/api/client';
+import { fetchBrandCached } from '@/lib/brand/brandFetchCache';
 import {
   asList,
   collabKindLabel,
@@ -19,8 +20,7 @@ import {
   type LibraryAsset,
   type ProjectBrand,
   type ProjectProfileResponse,
-} from '@/lib/projectOverview';
-import { deferLoad } from '@/lib/deferLoad';
+} from '@/lib/brand/projectOverview';
 import styles from './project-overview.module.css';
 
 interface RecentPost {
@@ -66,46 +66,69 @@ export default function ProjectOverviewPage() {
   const [parentProfile, setParentProfile] = useState<ProjectProfileResponse | null>(null);
   const [collabOpen, setCollabOpen] = useState(false);
 
+  const applyOverview = useCallback(
+    async (
+      b: PromiseSettledResult<ProjectBrand>,
+      p: PromiseSettledResult<ProjectProfileResponse>,
+      a: PromiseSettledResult<unknown>,
+      all: PromiseSettledResult<unknown>,
+      rec: PromiseSettledResult<unknown>,
+      cancelled: () => boolean,
+    ) => {
+      if (cancelled()) return;
+      if (b.status === 'fulfilled') {
+        setBrand(b.value);
+        setLoadError('');
+      } else {
+        setLoadError(b.reason instanceof Error ? b.reason.message : 'Não foi possível carregar o projeto.');
+      }
+      setProfile(p.status === 'fulfilled' ? p.value : null);
+      setAssets(a.status === 'fulfilled' ? asList<LibraryAsset>(a.value) : null);
+      const all2 = all.status === 'fulfilled' ? asList<ProjectBrand>(all.value) : [];
+      setAllBrands(all2);
+      setRecent(rec.status === 'fulfilled' ? asList<RecentPost>(rec.value) : []);
+      // Desdobramento não tem ficha própria: o estado dele é o da base de onde herda.
+      const parentId = b.status === 'fulfilled' ? b.value.parentBrandId : null;
+      const parentBrand = parentId ? all2.find((x) => x.id === parentId) : undefined;
+      if (parentBrand) {
+        try {
+          const parentProf = await api.get<ProjectProfileResponse>(`/brands/${parentBrand.slug}/profile`);
+          if (!cancelled()) setParentProfile(parentProf);
+        } catch {
+          if (!cancelled()) setParentProfile(null);
+        }
+      } else {
+        setParentProfile(null);
+      }
+      if (!cancelled()) setLoading(false);
+    },
+    [],
+  );
+
   const load = useCallback(async () => {
-    // Cada bloco falha sozinho: um erro numa das consultas não derruba a página inteira.
     const [b, p, a, all, rec] = await Promise.allSettled([
-      api.get<ProjectBrand>(`/brands/${slug}`),
+      fetchBrandCached<ProjectBrand>(slug),
       api.get<ProjectProfileResponse>(`/brands/${slug}/profile`),
       api.get<unknown>(`/brands/${slug}/assets`),
       api.get<unknown>('/brands'),
       api.get<unknown>(`/brands/${slug}/posts?recent=6`),
     ]);
-    if (b.status === 'fulfilled') {
-      setBrand(b.value);
-      setLoadError('');
-    } else {
-      setLoadError(b.reason instanceof Error ? b.reason.message : 'Não foi possível carregar o projeto.');
-    }
-    setProfile(p.status === 'fulfilled' ? p.value : null);
-    setAssets(a.status === 'fulfilled' ? asList<LibraryAsset>(a.value) : null);
-    setAllBrands(all.status === 'fulfilled' ? asList<ProjectBrand>(all.value) : []);
-    setRecent(rec.status === 'fulfilled' ? asList<RecentPost>(rec.value) : []);
-    // Desdobramento não tem ficha própria: o estado dele é o da base de onde herda.
-    const all2 = all.status === 'fulfilled' ? asList<ProjectBrand>(all.value) : [];
-    const parentId = b.status === 'fulfilled' ? b.value.parentBrandId : null;
-    const parentBrand = parentId ? all2.find((x) => x.id === parentId) : undefined;
-    if (parentBrand) {
-      try {
-        setParentProfile(await api.get<ProjectProfileResponse>(`/brands/${parentBrand.slug}/profile`));
-      } catch {
-        setParentProfile(null);
-      }
-    } else {
-      setParentProfile(null);
-    }
-    setLoading(false);
-  }, [slug]);
+    await applyOverview(b, p, a, all, rec, () => false);
+  }, [slug, applyOverview]);
 
   useEffect(() => {
-    return deferLoad(() => {
-      void load();
-    });
-  }, [load]);
+    let cancelled = false;
+    Promise.allSettled([
+      fetchBrandCached<ProjectBrand>(slug),
+      api.get<ProjectProfileResponse>(`/brands/${slug}/profile`),
+      api.get<unknown>(`/brands/${slug}/assets`),
+      api.get<unknown>('/brands'),
+      api.get<unknown>(`/brands/${slug}/posts?recent=6`),
+    ]).then(([b, p, a, all, rec]) => applyOverview(b, p, a, all, rec, () => cancelled));
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, applyOverview]);
 
   if (loading) return <div className={styles.state}>Carregando projeto...</div>;
   if (!brand) {

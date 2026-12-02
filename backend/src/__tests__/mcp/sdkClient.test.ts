@@ -6,7 +6,7 @@
 //  2. OAuth COMPLETO conduzido pelo próprio SDK (descoberta via WWW-Authenticate →
 //     protected-resource → authorization-server, DCR, PKCE S256, resource, token, refresh).
 //     Só o "navegador" é simulado: o consentimento é um POST autenticado na nossa API.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';

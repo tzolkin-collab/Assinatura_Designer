@@ -47,7 +47,6 @@ model User {
   @@index([canvaOauthState])
   @@index([asanaOauthState])
   @@index([googleOauthState])
-  @@index([googleId])
 }
 
 enum BrandRole {
@@ -102,6 +101,7 @@ model Asset {
   folder   Folder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
 
   @@index([brandId])
+  @@index([brandId, createdAt])
   @@index([source])
   @@index([postId])
   @@index([folderId])
@@ -119,6 +119,7 @@ model Notification {
   createdAt DateTime @default(now())
 
   @@index([userId])
+  @@index([userId, read, createdAt])
 }
 
 model Brand {
@@ -268,8 +269,9 @@ model Post {
   generationRuns    GenerationRun[]
 
   @@index([brandId])
+  @@index([brandId, createdAt])
+  @@index([brandId, status])
   @@index([folderId])
-  @@index([publicSlug])
 }
 
 /// De onde veio o snapshot. `AI` é o que mais importa: guarda o estado ANTES de a
@@ -315,6 +317,7 @@ model Slide {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  @@unique([postId, position])
   @@index([postId])
   @@map("slides")
 }
@@ -335,6 +338,7 @@ model Folder {
   children Folder[] @relation("FolderHierarchy")
 
   @@index([brandId])
+  @@index([brandId, type])
 }
 
 model data_deletion_requests {
@@ -429,7 +433,6 @@ model AccessRequest {
 
   @@unique([userId, brandId])
   @@index([brandId])
-  @@index([userId])
 }
 
 // ----------------------------------------------------------------------
@@ -476,6 +479,7 @@ model GenerationRun {
 
   @@index([postId])
   @@index([brandId, startedAt])
+  @@index([sessionId])
 }
 
 model GenerationStep {

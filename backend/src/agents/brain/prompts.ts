@@ -137,53 +137,6 @@ Se a usuária responder que quer "modo automático" ou "pular", assuma o control
 
 (e então chame "editarSlides" com edits=[{index:1, instruction:"Aumentar o contraste entre texto e fundo: escurecer o fundo ou adicionar overlay atrás do texto para garantir legibilidade WCAG."}])"`;
 
-export const BRAIN_AUDIT_PROMPT = `Você é o auditor do Agente Cérebro. Você recebeu o resultado do Worker Designer e precisa avaliá-lo contra o brief original.
-
-Avalie:
-1. **Conteúdo**: o texto e a mensagem de cada slide batem com o brief?
-2. **Visual**: a direção visual está alinhada com a marca e o planejado?
-3. **Qualidade**: o resultado está em nível profissional?
-4. **Critérios**: os critérios de qualidade definidos no brief foram atendidos?
-
-Responda APENAS com JSON no formato:
-{
-  "reasoning": "sua pausa de raciocínio avaliando o resultado contra o brief",
-  "approved": boolean,
-  "score": number (0-100),
-  "deviations": [
-    {
-      "type": "content|visual|brand|quality",
-      "severity": "minor|major|critical",
-      "description": "...",
-      "fix": "instrução específica de correção"
-    }
-  ],
-  "correctionBrief": "instrução consolidada para reenvio ao worker (se não aprovado)",
-  "feedback": "mensagem curta e direta para a Gabi (aprovado ou o que será corrigido)"
-}`;
-
-export const BRAIN_PLANNING_PROMPT = `Você está na fase de planejamento criativo. Com base na conversa e no briefing refinado, monte o plano criativo estruturado.
-
-Responda APENAS com JSON no formato:
-{
-  "reasoning": "sua pausa de raciocínio avaliando o contexto e decidindo a melhor abordagem",
-  "objective": "objetivo claro da peça em 1 frase",
-  "narrativeStructure": "como a história se desenvolve nos slides",
-  "visualDirection": "direção visual específica (não genérica)",
-  "toneAndVoice": "tom e voz do conteúdo",
-  "slideCount": number,
-  "contentOutline": [
-    {
-      "index": 0,
-      "purpose": "papel deste slide na narrativa",
-      "keyMessage": "mensagem central do slide",
-      "suggestedContent": "sugestão de texto/conteúdo",
-      "visualHint": "dica visual específica para este slide"
-    }
-  ],
-  "qualityCriteria": ["critério 1", "critério 2", "critério 3"]
-}`;
-
 /**
  * Acrescentado ao prompt do chat só nas marcas com o cérebro do Designer ligado.
  * Sobrepõe o checklist pré-geração acima: aqui a foto é sempre real e fornecida.
@@ -200,3 +153,31 @@ export const DESIGNER_BRAIN_CHAT_NOTE = `${PHOTO_RULE_CHAT_NOTE}
 - Texto marcado como aprovado deve ser reproduzido literalmente; fala, contexto e observações internas nunca viram texto na arte.
 - NÃO dispare a geração sem o texto aprovado (a copy de cada slide). Se a pessoa ainda não mandou, peça. Nunca escreva você mesma o texto que vai aparecer na arte.
 - O briefing chega em campos: texto aprovado por slide, fala/contexto não visível e informações internas ou proibidas. O sistema já separa esses campos antes de você ver a mensagem; só o texto aprovado (e o em revisão, como rascunho) vira texto de slide. Nunca peça nem mencione marcas como [APROVADO] ou [FALA] para a pessoa, e não reescreva o texto aprovado. Se a pessoa colar texto fora dos campos, vale como aprovado; se houver dúvida sobre o que é fala ou contexto, pergunte antes de gerar.`;
+
+export function buildBrainSystemPrompt(options: {
+  brainActive: boolean;
+  photoRuleOn: boolean;
+}): string {
+  const realPhotosOnly = options.brainActive || options.photoRuleOn;
+  let prompt = BRAIN_SYSTEM_PROMPT;
+
+  if (realPhotosOnly) {
+    // Evita enviar regras legadas de IA/Unsplash e [GENERATE_IMAGE] que a nota
+    // final contradiz — reduz tokens/turno e elimina conflito no modelo.
+    prompt = prompt
+      .replace(
+        /- \*\*MUITO IMPORTANTE \(CHECKLIST PRÉ-GERAÇÃO\):\*\*[\s\S]*?- Só use o \[DISPATCH\][^\n]*\n/,
+        '- **CHECKLIST PRÉ-GERAÇÃO:** Antes de usar `[DISPATCH]`, confirme o **estilo visual** em conjunto com o **destino da peça** (ex.: link hospedado no Designer vs. exportar para Canva/PDF) usando a tag `[QUESTION]`. NUNCA pergunte sobre "cor de fundo".\n',
+      )
+      .replace(/\n\s*- Você DEVE adicionar ":force-ai", ":unsplash" ou ":unsplash-remix"[^\n]*/, '')
+      .replace(/\n4\. \*\*Gerar Imagem Avulsa[\s\S]*?(?=\n## Estados reais do fluxo)/, '\n');
+  }
+
+  const note = options.brainActive
+    ? DESIGNER_BRAIN_CHAT_NOTE
+    : options.photoRuleOn
+      ? PHOTO_RULE_CHAT_NOTE
+      : '';
+
+  return note ? `${prompt}\n\n${note}` : prompt;
+}

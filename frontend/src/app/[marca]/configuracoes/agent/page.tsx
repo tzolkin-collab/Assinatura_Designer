@@ -6,10 +6,9 @@ import { ArrowLeft, Save, Bot, Brain, Trash2, Plus } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
 import Button from '@/components/ui/Button';
 import Toast from '@/components/ui/Toast';
-import Card from '@/components/ui/Card';
 import styles from './agent.module.css';
-import { useState, useEffect, useCallback } from 'react';
-import { api } from '@/lib/api';
+import { useState, useEffect } from 'react';
+import { api } from '@/lib/api/client';
 
 interface BrandConfig {
   agentPrompt: string;
@@ -214,7 +213,7 @@ export default function AgentPage() {
                 <div className={styles.memoryList}>
                   {Object.entries(memory?.preferences || {}).length === 0 ? (
                     <div className={styles.emptyState}>
-                      Nenhuma regra aprendida ainda. Adicione manualmente ou diga no chat algo como "nunca use a logo preta".
+                      Nenhuma regra aprendida ainda. Adicione manualmente ou diga no chat algo como &ldquo;nunca use a logo preta&rdquo;.
                     </div>
                   ) : (
                     Object.entries(memory?.preferences || {}).map(([key, value]) => (

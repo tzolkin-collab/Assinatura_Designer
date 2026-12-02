@@ -2,6 +2,7 @@
 
 import { useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { API_BASE } from '@/lib/api/client';
 
 function CallbackHandler() {
   const router = useRouter();
@@ -12,10 +13,8 @@ function CallbackHandler() {
     const state = searchParams.get('state');
     const error = searchParams.get('error');
 
-    const backendUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
-    
-    // Constrói a URL de callback do backend
-    const redirectUrl = new URL(`${backendUrl}/api/google/callback`);
+    // Constrói a URL de callback do backend (API_BASE já inclui o prefixo /api)
+    const redirectUrl = new URL(`${API_BASE}/google/callback`);
     if (code) redirectUrl.searchParams.set('code', code);
     if (state) redirectUrl.searchParams.set('state', state);
     if (error) redirectUrl.searchParams.set('error', error);
@@ -28,12 +27,6 @@ function CallbackHandler() {
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'sans-serif', color: '#4b5563' }}>
       <div style={{ border: '4px solid #f3f3f3', borderTop: '4px solid #c2410c', borderRadius: '50%', width: '40px', height: '40px', animation: 'spin 1s linear infinite' }} />
       <p style={{ marginTop: '16px' }}>Conectando com o Google Drive...</p>
-      <style>{`
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-      `}</style>
     </div>
   );
 }
