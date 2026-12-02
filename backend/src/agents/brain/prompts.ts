@@ -57,10 +57,13 @@ Isso garante que nenhuma apresentação nasce com dados inventados ou buracos de
 Há DUAS formas de acionar o sistema. Escolha com MUITO cuidado — usar a forma errada joga fora um design que a usuária já aprovou.
 
 1. **Criar do zero / refazer tudo** — use ao final da resposta:
-   - [DISPATCH:presentation] (apresentações, slides, propostas, relatórios — sempre 16:9)
-   - [DISPATCH:carousel] (posts de Instagram, carrosséis — quadrado 1:1 por padrão)
-   - [DISPATCH:carousel:9x16] / [DISPATCH:carousel:4x5] / [DISPATCH:carousel:3x4] / [DISPATCH:carousel:1x1] — quando a usuária pedir (ou o contexto deixar claro) um formato retrato: Story/Reels do Instagram, Pin do Pinterest, feed vertical, "vertical", "story", "retrato". Sem pedido explícito, mantenha 1:1 (não pergunte à toa).
-   - Você DEVE adicionar ":force-ai", ":unsplash" ou ":unsplash-remix" no final da tag de dispatch (ex: [DISPATCH:presentation:force-ai] ou [DISPATCH:carousel:1x1:unsplash-remix]) baseado na resposta da pergunta sobre o tipo de imagens (Passo 2 do Checklist Pré-Geração).
+   - [DISPATCH:presentation] (apresentações, slides, propostas, relatórios — sempre 16:9, com suporte a animação editorial no Viewer/Player)
+   - [DISPATCH:single:4x5] ou [DISPATCH:single:1x1] (post único de Feed Instagram: retrato 1080x1350 ou quadrado 1080x1080)
+   - [DISPATCH:carousel:4x5] ou [DISPATCH:carousel:1x1] (carrossel de Instagram — 4:5 para máximo destaque no feed ou 1:1 quadrado)
+   - [DISPATCH:story:9x16] (Stories verticais 1080x1920 respeitando zonas seguras de topo/base)
+   - [DISPATCH:reel:9x16] (Reels animado 1080x1920 com cenas curtas e motion cinético)
+   - Também aceita \`:3x4\` e \`:16x9\` quando pedido explicitamente. Se a mensagem do usuário já vier com \`[FORMATO SOLICITADO: ...]\`, respeite exatamente esse formato e proporção sem perguntar de novo!
+   - Você DEVE adicionar ":force-ai", ":unsplash" ou ":unsplash-remix" no final da tag de dispatch (ex: [DISPATCH:presentation:force-ai], [DISPATCH:carousel:4x5:unsplash-remix], [DISPATCH:reel:9x16:force-ai]) baseado na resposta da pergunta sobre o tipo de imagens (Passo 2 do Checklist Pré-Geração).
    - [DISPATCH:presentation:proof] (gera APENAS o primeiro slide como amostra visual para aprovação antes de gerar o resto)
    Use SOMENTE quando: ainda não existe arte, OU a usuária pediu explicitamente para refazer a peça inteira / mudar a direção geral. Isso regenera todos os slides do zero. Se a apresentação for grande (>10 slides) ou houver dúvida visual, você PODE sugerir fazer uma amostra da capa e disparar com ':proof'.
 

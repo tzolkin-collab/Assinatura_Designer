@@ -2,6 +2,7 @@ import { renderProjectMemory, type BrandProfileData } from '../brand/brandProfil
 import { assembleDesignerBrain } from './assemble.js';
 import { renderTextBlocks } from './textStatus.js';
 import { PROJECT_MEMORY_SEEDS } from './seeds/index.js';
+import type { DesignFormat } from '../design/canvasSize.js';
 import type { CollabLayer, SectionId, TextBlock } from './types.js';
 
 /**
@@ -70,7 +71,7 @@ export interface PipelineBrainInput {
   fallbackMemory?: string;
   /** Blocos de texto com status. Só os de orientação (apoio, fala, contexto) entram aqui; o texto aprovado segue pelo planner. */
   textBlocks?: TextBlock[];
-  format: 'presentation' | 'carousel';
+  format: DesignFormat;
   aspectRatio?: string;
   /** Quantidade pedida no briefing, quando houver. */
   pageCount?: number;

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { resolveCanvasSize } from '../../agents/pipeline';
+import { resolvePostType, INSTAGRAM_SAFE_ZONES } from '../../design/canvasSize';
 
 describe('resolveCanvasSize', () => {
   it('apresentação sempre 16:9, ignorando qualquer aspectRatio pedido', () => {
@@ -20,5 +21,28 @@ describe('resolveCanvasSize', () => {
 
   it('aspectRatio desconhecido cai pro padrão 1:1 em vez de quebrar', () => {
     expect(resolveCanvasSize('carousel', 'algo-invalido')).toEqual({ width: 1080, height: 1080 });
+  });
+
+  it('single, story e reel aplicam seus defaults oficiais do Instagram', () => {
+    expect(resolveCanvasSize('single')).toEqual({ width: 1080, height: 1350 });
+    expect(resolveCanvasSize('single', '1:1')).toEqual({ width: 1080, height: 1080 });
+    expect(resolveCanvasSize('story')).toEqual({ width: 1080, height: 1920 });
+    expect(resolveCanvasSize('reel')).toEqual({ width: 1080, height: 1920 });
+  });
+});
+
+describe('resolvePostType e safe zones', () => {
+  it('mapeia formatos para PostType do banco corretamente', () => {
+    expect(resolvePostType('presentation')).toBe('PRESENTATION');
+    expect(resolvePostType('single')).toBe('SINGLE_IMAGE');
+    expect(resolvePostType('carousel')).toBe('CAROUSEL');
+    expect(resolvePostType('story')).toBe('CAROUSEL');
+    expect(resolvePostType('reel')).toBe('CAROUSEL');
+  });
+
+  it('expõe zonas seguras oficiais para Story, Reels e Feed 4:5', () => {
+    expect(INSTAGRAM_SAFE_ZONES.story.top).toBe(250);
+    expect(INSTAGRAM_SAFE_ZONES.reel.right).toBe(160);
+    expect(INSTAGRAM_SAFE_ZONES.feed4x5.gridCropTop).toBe(135);
   });
 });

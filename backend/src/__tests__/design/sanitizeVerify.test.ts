@@ -12,9 +12,11 @@ describe('sanitizeSlideHtml (verificação da correção)', () => {
     const out = sanitizeSlideHtml('<svg onload=alert(1)></svg><iframe srcdoc="<script>x</script>"></iframe>');
     expect(out).not.toMatch(/onload|iframe|script/i);
   });
-  it('preserva o design: estilos inline, SVG e imagem data:', () => {
-    const out = sanitizeSlideHtml('<div style="color:#fff"><svg><circle cx="5"/></svg><img src="data:image/png;base64,AAA"></div>');
+  it('preserva o design: estilos inline, SVG, data-motion, data-role e imagem data:', () => {
+    const out = sanitizeSlideHtml('<div style="color:#fff" data-motion="lead" data-role="headline"><svg><circle cx="5"/></svg><img src="data:image/png;base64,AAA"></div>');
     expect(out).toMatch(/style="color/);
+    expect(out).toContain('data-motion="lead"');
+    expect(out).toContain('data-role="headline"');
     expect(out).toMatch(/svg|circle/);
     expect(out).toMatch(/data:image\/png/);
   });

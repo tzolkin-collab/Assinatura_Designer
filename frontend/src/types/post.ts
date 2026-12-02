@@ -1,4 +1,5 @@
 import type { UsedBrandAsset } from './asset';
+import type { DeckMotionConfig } from '@/lib/motion/types';
 
 export type StudioAttachment = {
   name: string;
@@ -29,6 +30,7 @@ export type HtmlDesignPostContent = {
   /** Fontes próprias da marca (referências à biblioteca; ver lib/design/fontFamilies). */
   fontFaces?: unknown;
   slides: HtmlSlideContent[];
+  motion?: DeckMotionConfig;
   sessionId?: string;
   chatHistory?: StudioChatHistoryMessage[];
   reasoning?: string;
@@ -66,7 +68,11 @@ export type Post = {
   createdBy?: { id: string; name: string; email: string } | null;
   publicSlug?: string | null;
   publishedAt?: string | null;
-  hostingConfig?: { autoplay?: boolean; showCounter?: boolean } | null;
+  hostingConfig?: {
+    autoplay?: boolean;
+    showCounter?: boolean;
+    motion?: DeckMotionConfig;
+  } | null;
   /** Lista leve da Galeria (`view: 'gallery'`): `content` traz só a capa; o resto vem de GET /posts/:id. */
   light?: boolean;
   slideCount?: number;

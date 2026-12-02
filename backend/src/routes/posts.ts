@@ -48,6 +48,15 @@ const publishSchema = z.object({
   hostingConfig: z.object({
     autoplay: z.boolean().optional(),
     showCounter: z.boolean().optional(),
+    motion: z.object({
+      preset: z.enum(['none', 'editorial', 'kinetic', 'spring-fluid', 'minimal', 'cinematic']).optional(),
+      transition: z.enum(['none', 'fade', 'slide', 'zoom', 'wipe', 'deck-spring']).optional(),
+      speed: z.enum(['slow', 'normal', 'fast']).optional(),
+      slideDurationSec: z.number().min(1).max(30).optional(),
+      enableGestures: z.boolean().optional(),
+      enableParallax: z.boolean().optional(),
+      enableSvgDraw: z.boolean().optional(),
+    }).optional(),
   }).optional().default({}),
 });
 const chatToggleSchema = z.object({ enabled: z.boolean() });

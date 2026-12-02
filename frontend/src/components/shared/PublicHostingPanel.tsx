@@ -2,6 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, Globe } from 'lucide-react';
+import {
+  MOTION_PRESETS,
+  MOTION_PRESET_IDS,
+  SLIDE_TRANSITION_TYPES,
+  type DeckMotionConfig,
+  type MotionPresetId,
+  type SlideTransitionType,
+} from '@/lib/motion';
 import styles from './PublicHostingPanel.module.css';
 
 interface PublicHostingBodyProps {
@@ -10,6 +18,8 @@ interface PublicHostingBodyProps {
   showCounter: boolean;
   onAutoplayChange: (value: boolean) => void;
   onShowCounterChange: (value: boolean) => void;
+  motion?: DeckMotionConfig;
+  onMotionChange?: (value: DeckMotionConfig) => void;
   publishing: boolean;
   error: string | null;
   onPublish: () => void | Promise<void>;
@@ -24,6 +34,8 @@ function PublicHostingBody({
   showCounter,
   onAutoplayChange,
   onShowCounterChange,
+  motion,
+  onMotionChange,
   publishing,
   error,
   onPublish,
@@ -147,6 +159,34 @@ function PublicHostingBody({
         />
         Avançar automaticamente (autoplay)
       </label>
+      {motion && onMotionChange && (
+        <div className={styles.motionBox}>
+          <label className={styles.motionField}>
+            <span>Animação dos slides</span>
+            <select
+              value={motion.preset}
+              onChange={(e) => onMotionChange({ ...motion, preset: e.target.value as MotionPresetId })}
+            >
+              {MOTION_PRESET_IDS.map((id) => (
+                <option key={id} value={id}>{MOTION_PRESETS[id].label}</option>
+              ))}
+            </select>
+          </label>
+          <label className={styles.motionField}>
+            <span>Transição</span>
+            <select
+              value={motion.transition}
+              onChange={(e) => onMotionChange({ ...motion, transition: e.target.value as SlideTransitionType })}
+            >
+              {SLIDE_TRANSITION_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t === 'none' ? 'Nenhuma' : t === 'fade' ? 'Fade' : t === 'slide' ? 'Deslizar' : t === 'zoom' ? 'Zoom' : t === 'wipe' ? 'Cortina' : 'Deck Mola'}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       {error && <p className={styles.error}>{error}</p>}
       <div className={inline ? undefined : styles.actions}>
         {!inline && onClose && (

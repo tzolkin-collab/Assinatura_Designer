@@ -31,7 +31,7 @@ import { editHtmlSlide, generateHtmlDesignBatched, type HtmlDesignSlide } from '
 import { deriveDeckName } from '../design/deckName.js';
 import { onlyProvidedAssets } from '../designerBrain/index.js';
 import { normalizeEmptyPhotoSlots } from '../design/photoSlot.js';
-import { resolveCanvasSize } from '../design/canvasSize.js';
+import { resolveCanvasSize, resolvePostType, type DesignFormat } from '../design/canvasSize.js';
 import { autoFrameSlidePhotos } from '../design/photoFraming.js';
 import { resolveFontRefs, toDataUriFaces } from '../brand/customFonts.js';
 import { syncPostSlides } from '../design/postHelper.js';
@@ -146,7 +146,7 @@ export async function attachRunToPost(
 export interface PipelineParams {
   sessionId: string;
   brief: string;
-  format: 'presentation' | 'carousel';
+  format: DesignFormat;
   /** Identidade do Post, gerada no ENFILEIRAMENTO (queue.ts). Antes nascia
    *  dentro do run: um retry do job (crash/restart no meio) criava um post
    *  DUPLICADO e deixava o anterior zumbi em GENERATING. Com o id no job, o
@@ -546,7 +546,7 @@ async function runPipelineInner(
           // o usuário tinha de ir arrastá-lo na galeria — na prática, deck gerado era
           // deck perdido. `null` = raiz, que segue sendo o default.
           folderId: session.folderId ?? null,
-          type: format === 'presentation' ? 'PRESENTATION' : 'CAROUSEL',
+          type: resolvePostType(format),
           status: 'GENERATING',
           content: {
             kind: 'html-design',
@@ -1226,8 +1226,20 @@ ${aviso}
   try {
     // currentPages[0] é o envelope html-design; persistimos ele + histórico de chat.
     const envelope = (currentPages[0] ?? {}) as unknown as Record<string, unknown>;
+    const defaultReelMotion = format === 'reel' && !envelope.motion
+      ? {
+          preset: 'kinetic',
+          transition: 'deck-spring',
+          speed: 'fast',
+          slideDurationSec: 3.5,
+          enableGestures: true,
+          enableParallax: true,
+          enableSvgDraw: true,
+        }
+      : undefined;
     const postContent = {
       ...envelope,
+      ...(defaultReelMotion ? { motion: defaultReelMotion } : {}),
       sessionId,
       chatHistory: session.messages
         .filter((m) => m.role === 'user' || m.role === 'assistant' || m.role === 'system')

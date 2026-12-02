@@ -381,3 +381,150 @@
   color: rgba(255, 255, 255, 0.6);
   font-size: 14px;
 }
+
+.remotionWrap {
+  position: absolute;
+  inset: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edgeNavBtn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(11, 11, 12, 0.55);
+  color: rgba(255, 255, 255, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 180ms ease, background 160ms ease;
+  backdrop-filter: blur(8px);
+}
+
+.stage:hover .edgeNavBtn,
+.edgeNavBtn:focus-visible {
+  opacity: 1;
+}
+
+.edgeNavBtn:hover {
+  background: rgba(234, 88, 12, 0.9);
+  border-color: rgba(234, 88, 12, 0.9);
+  color: #fff;
+}
+
+.edgeNavPrev {
+  left: 14px;
+}
+
+.edgeNavNext {
+  right: 14px;
+}
+
+.cornerBtnActive {
+  background: rgba(234, 88, 12, 0.85);
+  border-color: rgba(234, 88, 12, 0.95);
+  color: #fff;
+}
+
+.motionPopHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.motionReplayBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.motionSelectRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+.motionLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.motionSelect {
+  width: 100%;
+  padding: 5px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0f0f11;
+  color: #fff;
+  font-size: 11.5px;
+}
+
+.motionSpeedRow {
+  display: flex;
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.motionSpeedBtn {
+  flex: 1;
+  padding: 5px 4px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.motionSpeedBtnOn {
+  background: var(--color-brand-fill);
+  color: #fff;
+  font-weight: 600;
+}
+
+.motionActionBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.motionActionBtnOn {
+  background: var(--color-brand-fill);
+  border-color: var(--color-brand-fill);
+}
+
+.spinIcon {
+  animation: spin 1s linear infinite;
+}

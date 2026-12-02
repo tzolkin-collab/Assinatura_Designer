@@ -19,6 +19,10 @@ const AiSpendBadge = dynamic(() => import('@/components/ai-usage/AiSpendBadge'),
 import { ChatMessageRow } from '@/components/studio/ChatMessageRow';
 import SlideThumb from '@/components/design-document/SlideThumb';
 import BriefingPanel from '@/components/studio/BriefingPanel';
+import CreativeFormatBar, {
+  formatDirectiveForPreset,
+  type CreativeFormatPresetId,
+} from '@/components/studio/CreativeFormatBar';
 import { composeBriefing, EMPTY_BRIEFING, isBriefingEmpty, type Briefing } from '@/lib/studio/briefing';
 import BrandBundlePanel from '@/components/studio/BrandBundlePanel';
 import { useFabricaWs } from '@/hooks/useStudioWs';
@@ -152,6 +156,7 @@ export default function FabricaPage() {
 
   // Input state
   const [input, setInput] = useState('');
+  const [creativeFormat, setCreativeFormat] = useState<CreativeFormatPresetId>('auto');
   const [briefing, setBriefing] = useState<Briefing>(EMPTY_BRIEFING);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachErro, setAttachErro] = useState<string | null>(null);
@@ -327,6 +332,10 @@ export default function FabricaPage() {
     }
 
     let fullMessage = composeBriefing(text, briefing);
+    const directive = formatDirectiveForPreset(creativeFormat);
+    if (directive && !fullMessage.includes('[FORMATO SOLICITADO:')) {
+      fullMessage = fullMessage ? `${directive}\n\n${fullMessage}` : directive;
+    }
     if (asanaContext.length > 0) {
       fullMessage += `\n\n[Contexto Externo]\n${asanaContext.join('\n\n')}`;
     }
@@ -337,12 +346,13 @@ export default function FabricaPage() {
 
     sendMessage(fullMessage, outboundAttachments.length > 0 ? outboundAttachments : undefined);
     setInput('');
+    setCreativeFormat('auto');
     setBriefing(EMPTY_BRIEFING);
     aplicarAnexos([]);
     setAttachErro(null);
     setAsanaAttachments([]);
     setAsanaContext([]);
-  }, [input, briefing, busy, asanaContext, asanaAttachments, attachments, aplicarAnexos, sendMessage, postId, router, marca]);
+  }, [input, creativeFormat, briefing, busy, asanaContext, asanaAttachments, attachments, aplicarAnexos, sendMessage, postId, router, marca]);
 
   // Ocupado + Enter: vira uma orientação (lista "Orientações" acima do campo), não
   // uma mensagem — é o gesto "Aconselhar" da especificação.
@@ -805,6 +815,11 @@ export default function FabricaPage() {
           )}
 
           <div className={s.inputWrap}>
+            <CreativeFormatBar
+              value={creativeFormat}
+              onChange={setCreativeFormat}
+              disabled={busy || !canGenerate}
+            />
             {/* Slash command menu */}
             {showSlash && filteredSlash.length > 0 && (
               <div className={s.slashMenu} role="listbox">
@@ -988,9 +1003,11 @@ export default function FabricaPage() {
           <ArtifactPanel
             design={currentDesign[0]}
             postId={postId}
+            brandName={brandName || marca}
             slideIndex={safeSlide}
             slideCount={slideCount}
             gerando={workerStatus === 'running'}
+            onSlideChange={setPreviewSlide}
             onSlideCodeSaved={applySlideLocal}
           >
           <div className={s.previewContent}>

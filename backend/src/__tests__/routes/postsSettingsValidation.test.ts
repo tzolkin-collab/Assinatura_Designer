@@ -47,6 +47,35 @@ describe('posts/settings — validação de corpo (zod)', () => {
     });
   });
 
+  describe('POST /api/posts/:id/publish — validação de hostingConfig.motion', () => {
+    it('400 quando hostingConfig.motion traz preset inválido', async () => {
+      const res = await auth(
+        request(app)
+          .post('/api/posts/post-1/publish')
+          .send({ hostingConfig: { motion: { preset: 'maluco' } } }),
+      );
+      expect(res.status).toBe(400);
+      expect(prismaMock.post.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('aceita hostingConfig.motion válido e consulta o post para publicar', async () => {
+      prismaMock.post.findFirst.mockResolvedValue(null);
+      const res = await auth(
+        request(app)
+          .post('/api/posts/post-1/publish')
+          .send({
+            hostingConfig: {
+              autoplay: true,
+              showCounter: true,
+              motion: { preset: 'editorial', transition: 'deck-spring', speed: 'fast', slideDurationSec: 4 },
+            },
+          }),
+      );
+      expect(res.status).toBe(404);
+      expect(prismaMock.post.findFirst).toHaveBeenCalled();
+    });
+  });
+
   describe('rotas de referências (pesquisa de concorrentes removida)', () => {
     it.each([
       ['get', '/api/settings/minha-marca/referencias'],

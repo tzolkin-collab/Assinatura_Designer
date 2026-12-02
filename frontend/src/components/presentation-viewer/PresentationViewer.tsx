@@ -13,9 +13,26 @@
 // clicável parece "chrome de app" mesmo em tela cheia; um menu discreto no
 // canto some no fundo escuro quando não está em uso.
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Check, Copy, MessageCircle, Maximize, Maximize2, Minimize, Pause, Play, Send, Share2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  Check, ChevronLeft, ChevronRight, Clapperboard, Copy, Film, Loader2,
+  Maximize, Maximize2, MessageCircle, Minimize, Pause, Play, RotateCcw, Send, Share2, Sparkles, X,
+} from 'lucide-react';
 import type { HtmlDesignPostContent } from '@/lib/design/content';
+import {
+  DEFAULT_INSTAGRAM_REEL_MOTION,
+  DEFAULT_PRESENTATION_MOTION,
+  MOTION_PRESETS,
+  MOTION_PRESET_IDS,
+  MotionStage,
+  SLIDE_TRANSITION_TYPES,
+  exportAnimatedDeckToWebm,
+  normalizeMotionConfig,
+  type DeckMotionConfig,
+  type MotionPresetId,
+  type MotionSpeed,
+  type SlideTransitionType,
+} from '@/lib/motion';
 import {
   fetchPresentationChat,
   submitPresentationQuestion,
@@ -27,9 +44,21 @@ import { API_BASE, getApiErrorMessage } from '@/lib/api/client';
 import dynamic from 'next/dynamic';
 import styles from './PresentationViewer.module.css';
 
-const HtmlSlideRenderer = dynamic(() => import('@/components/design-document/HtmlSlideRenderer'), { ssr: false });
+const RemotionDeckPlayer = dynamic(
+  () => import('@/lib/motion/engines/remotionStudio').then((mod) => mod.RemotionDeckPlayer),
+  { ssr: false },
+);
 
 const AUTOPLAY_INTERVAL_MS = 6000;
+
+const TRANSITION_LABELS: Record<SlideTransitionType, string> = {
+  none: 'Corte',
+  fade: 'Fade',
+  slide: 'Slide',
+  zoom: 'Zoom',
+  wipe: 'Wipe',
+  'deck-spring': 'Mola',
+};
 
 const emptySubscribe = () => () => {};
 const getWindowHref = () => window.location.href;
@@ -116,13 +145,40 @@ export default function PresentationViewer({
 
   useCloseOnOutsideClick(qrExpanded, setQrExpanded);
 
+  // ── Motion / Vídeo Remotion ───────────────────────────────────────────────
+  const defaultFallbackMotion = content.format === 'reel'
+    ? DEFAULT_INSTAGRAM_REEL_MOTION
+    : DEFAULT_PRESENTATION_MOTION;
+  const baseMotion = useMemo(
+    () => normalizeMotionConfig(hostingConfig.motion ?? content.motion, defaultFallbackMotion),
+    [hostingConfig.motion, content.motion, defaultFallbackMotion],
+  );
+  const [motionOverride, setMotionOverride] = useState<DeckMotionConfig | null>(null);
+  const effectiveMotion = motionOverride ?? baseMotion;
+  const [motionPanelOpen, setMotionPanelOpen] = useState(false);
+  const [videoMode, setVideoMode] = useState(false);
+  const [replayKey, setReplayKey] = useState(0);
+  const [exportingVideo, setExportingVideo] = useState(false);
+  const motionWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!motionPanelOpen) return;
+    function onPointerDown(e: PointerEvent) {
+      if (motionWrapRef.current && !motionWrapRef.current.contains(e.target as Node)) {
+        setMotionPanelOpen(false);
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [motionPanelOpen]);
+
   // ── Chat de perguntas da plateia — efêmero, opt-in pelo palestrante. Some da
   // interface da plateia inteiramente quando desligado (nunca um campo vazio
   // "esperando" pra ninguém usar). ─────────────────────────────────────────────
   const [chatEnabled, setChatEnabled] = useState(!!chatEnabledInitial);
   const [chatMessages, setChatMessages] = useState<PresentationChatMessage[]>([]);
   const [chatPanelOpen, setChatPanelOpen] = useState(false);
-  const menuVisible = zoneHover || shareOpen || chatPanelOpen;
+  const menuVisible = zoneHover || shareOpen || chatPanelOpen || motionPanelOpen;
   const [seenCount, setSeenCount] = useState(0);
   const [togglingChat, setTogglingChat] = useState(false);
   const [questionText, setQuestionText] = useState('');
@@ -264,14 +320,15 @@ export default function PresentationViewer({
 
   // Autoplay: para sozinho no último slide (não faz loop — evitar surpresa numa
   // apresentação institucional que "recomeça sozinha" sem avisar).
+  const autoplayMs = Math.max(1500, Math.round((effectiveMotion.slideDurationSec || 6) * 1000)) || AUTOPLAY_INTERVAL_MS;
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || videoMode) return;
     const t = setTimeout(() => {
       if (safeIndex >= slideCount - 1) setPlaying(false);
       else next();
-    }, safeIndex >= slideCount - 1 ? 0 : AUTOPLAY_INTERVAL_MS);
+    }, safeIndex >= slideCount - 1 ? 0 : autoplayMs);
     return () => clearTimeout(t);
-  }, [playing, safeIndex, slideCount, next]);
+  }, [playing, videoMode, safeIndex, slideCount, next, autoplayMs]);
 
   function toggleFullscreen() {
     if (!document.fullscreenElement) {
@@ -297,18 +354,75 @@ export default function PresentationViewer({
 
   const showChatIcon = isOwner || chatEnabled;
 
+  const handleExportVideo = async () => {
+    if (!postId || exportingVideo) return;
+    setExportingVideo(true);
+    try {
+      await exportAnimatedDeckToWebm({
+        postId,
+        content,
+        motion: effectiveMotion,
+        fileNameBase: name ?? undefined,
+      });
+    } catch {
+      // Silencioso no palco ao vivo; export completo com detalhe fica no Editor.
+    } finally {
+      setExportingVideo(false);
+    }
+  };
+
   return (
     <div className={styles.root} ref={rootRef} tabIndex={-1}>
       <div className={styles.stage}>
-        <HtmlSlideRenderer content={content} activeSlide={safeIndex} hideNav />
-        {/* Slide é um iframe estático (sem interação própria nesta fatia) — sem
-            este captador de clique, um clique no slide move o foco do teclado
-            PRA DENTRO do iframe (documento separado), e o keydown de navegação
-            do viewer para de chegar no window pai. */}
-        <div
-          className={styles.clickCatcher}
-          onClick={() => rootRef.current?.focus()}
-        />
+        {videoMode ? (
+          <div className={styles.remotionWrap}>
+            <RemotionDeckPlayer
+              content={content}
+              motion={effectiveMotion}
+              brandName={name ?? undefined}
+              autoPlay
+              loop
+            />
+          </div>
+        ) : (
+          <MotionStage
+            content={content}
+            activeSlide={safeIndex}
+            motionConfig={effectiveMotion}
+            onNext={next}
+            onPrev={prev}
+            replayKey={replayKey}
+            showCounter={hostingConfig.showCounter !== false}
+            showProgressBar
+            onStageClick={() => rootRef.current?.focus()}
+          />
+        )}
+
+        {/* Setas discretas nas bordas para navegação rápida com mouse */}
+        {!videoMode && slideCount > 1 && (
+          <>
+            {safeIndex > 0 && (
+              <button
+                type="button"
+                className={[styles.edgeNavBtn, styles.edgeNavPrev].join(' ')}
+                onClick={(e) => { e.stopPropagation(); prev(); rootRef.current?.focus(); }}
+                aria-label="Slide anterior"
+              >
+                <ChevronLeft size={18} />
+              </button>
+            )}
+            {safeIndex < slideCount - 1 && (
+              <button
+                type="button"
+                className={[styles.edgeNavBtn, styles.edgeNavNext].join(' ')}
+                onClick={(e) => { e.stopPropagation(); next(); rootRef.current?.focus(); }}
+                aria-label="Próximo slide"
+              >
+                <ChevronRight size={18} />
+              </button>
+            )}
+          </>
+        )}
 
         {/* Zona de hover — invisível, só existe pra detectar "mouse perto da
             borda esquerda" numa faixa mais larga que o menu em si (senão fica
@@ -340,6 +454,95 @@ export default function PresentationViewer({
           >
             {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
           </button>
+
+          <div className={styles.cornerItemWrap} ref={motionWrapRef}>
+            <button
+              type="button"
+              className={[styles.cornerBtn, (motionPanelOpen || videoMode) ? styles.cornerBtnActive : ''].join(' ')}
+              onClick={() => setMotionPanelOpen((o) => !o)}
+              aria-label="Animação e vídeo"
+              title="Animação e vídeo"
+            >
+              <Sparkles size={16} />
+            </button>
+
+            {motionPanelOpen && (
+              <div className={styles.sidePopover}>
+                <div className={styles.motionPopHeader}>
+                  <span className={styles.sidePopoverTitle}>Animação ao vivo</span>
+                  <button
+                    type="button"
+                    className={styles.motionReplayBtn}
+                    onClick={() => setReplayKey((k) => k + 1)}
+                    title="Reproduzir entrada deste slide"
+                  >
+                    <RotateCcw size={12} /> Replay
+                  </button>
+                </div>
+
+                <div className={styles.motionSelectRow}>
+                  <label className={styles.motionLabel}>
+                    Estilo
+                    <select
+                      className={styles.motionSelect}
+                      value={effectiveMotion.preset}
+                      onChange={(e) => setMotionOverride({ ...effectiveMotion, preset: e.target.value as MotionPresetId })}
+                    >
+                      {MOTION_PRESET_IDS.map((id) => (
+                        <option key={id} value={id}>{MOTION_PRESETS[id].label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={styles.motionLabel}>
+                    Transição
+                    <select
+                      className={styles.motionSelect}
+                      value={effectiveMotion.transition}
+                      onChange={(e) => setMotionOverride({ ...effectiveMotion, transition: e.target.value as SlideTransitionType })}
+                    >
+                      {SLIDE_TRANSITION_TYPES.map((t) => (
+                        <option key={t} value={t}>{TRANSITION_LABELS[t]}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className={styles.motionSpeedRow}>
+                  {(['slow', 'normal', 'fast'] as MotionSpeed[]).map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      className={[styles.motionSpeedBtn, effectiveMotion.speed === spd ? styles.motionSpeedBtnOn : ''].join(' ')}
+                      onClick={() => setMotionOverride({ ...effectiveMotion, speed: spd })}
+                    >
+                      {spd === 'slow' ? 'Lenta' : spd === 'normal' ? 'Normal' : 'Rápida'}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  className={[styles.motionActionBtn, videoMode ? styles.motionActionBtnOn : ''].join(' ')}
+                  onClick={() => setVideoMode((v) => !v)}
+                >
+                  <Clapperboard size={13} />
+                  {videoMode ? 'Voltar para slides interativos' : 'Assistir no Player Remotion'}
+                </button>
+
+                {isOwner && postId && (
+                  <button
+                    type="button"
+                    className={styles.motionActionBtn}
+                    onClick={() => void handleExportVideo()}
+                    disabled={exportingVideo}
+                  >
+                    {exportingVideo ? <Loader2 size={13} className={styles.spinIcon} /> : <Film size={13} />}
+                    {exportingVideo ? 'Exportando vídeo…' : 'Baixar Vídeo (WebM)'}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {isOwner && (
             <div className={styles.cornerItemWrap} ref={shareWrapRef}>

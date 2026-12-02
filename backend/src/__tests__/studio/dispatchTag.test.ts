@@ -46,6 +46,33 @@ describe('parseDispatchTag', () => {
   it('token de terceiro segmento fora da lista suportada: a tag inteira não bate (fail-safe — nunca despacha com dado inválido)', () => {
     expect(parseDispatchTag('[DISPATCH:carousel:9x99]')).toBeNull();
   });
+
+  it('reconhece novos formatos de criativos Instagram (single, story, reel)', () => {
+    expect(parseDispatchTag('[DISPATCH:single:4x5]')).toEqual({
+      format: 'single',
+      isProof: false,
+      aspectRatio: '4:5',
+      imagePreference: undefined,
+    });
+    expect(parseDispatchTag('[DISPATCH:single:1x1:force-ai]')).toEqual({
+      format: 'single',
+      isProof: false,
+      aspectRatio: '1:1',
+      imagePreference: 'force-ai',
+    });
+    expect(parseDispatchTag('[DISPATCH:story:9x16]')).toEqual({
+      format: 'story',
+      isProof: false,
+      aspectRatio: '9:16',
+      imagePreference: undefined,
+    });
+    expect(parseDispatchTag('[DISPATCH:reel:9x16:unsplash-remix]')).toEqual({
+      format: 'reel',
+      isProof: false,
+      aspectRatio: '9:16',
+      imagePreference: 'unsplash-remix',
+    });
+  });
 });
 
 describe('stripDispatchTag', () => {

@@ -6,6 +6,8 @@ import { JSDOM } from 'jsdom';
 import { pipelineAdviceBlock } from '../studio/adviceText.js';
 import { REAL_PHOTO_RULE_PROMPT } from '../designerBrain/prompts.js';
 import { fontFaceCss, type FontFaceCss, type FontFaceRef } from '../brand/customFonts.js';
+import type { DeckMotionSpec } from './types.js';
+import type { DesignFormat } from './canvasSize.js';
 import { isRecord } from '../infra/utils.js';
 import { logger } from '../infra/logger.js';
 
@@ -19,17 +21,18 @@ export interface HtmlDesignContent {
   version: 1;
   width: number;
   height: number;
-  format: 'single' | 'carousel' | 'story' | 'presentation';
+  format: DesignFormat;
   fonts: string[];
   /** Fontes próprias da marca usadas no deck (referências; os bytes vêm da biblioteca). */
   fontFaces?: FontFaceRef[];
   slides: HtmlDesignSlide[];
+  motion?: DeckMotionSpec;
   reasoning?: string;
 }
 
 export interface GenerateHtmlDesignInput {
   prompt: string;
-  format: 'single' | 'carousel' | 'story' | 'presentation';
+  format: DesignFormat;
   width: number;
   height: number;
   slideCount: number;
@@ -218,6 +221,18 @@ export function validateHtmlDesign(value: unknown, expect: { width: number; heig
   if (slides.length === 0) throw new HtmlDesignValidationError('slides sem html');
 
   const fonts = normalizeFontFamilies(root.fonts);
+  const defaultReelMotion: DeckMotionSpec | undefined = expect.format === 'reel'
+    ? {
+        preset: 'kinetic',
+        transition: 'deck-spring',
+        speed: 'fast',
+        slideDurationSec: 3.5,
+        enableGestures: true,
+        enableParallax: true,
+        enableSvgDraw: true,
+      }
+    : undefined;
+  const motion = isRecord(root.motion) ? (root.motion as DeckMotionSpec) : defaultReelMotion;
 
   return {
     kind: 'html-design',
@@ -227,6 +242,7 @@ export function validateHtmlDesign(value: unknown, expect: { width: number; heig
     format: (expect.format as HtmlDesignContent['format']) ?? 'carousel',
     fonts: fonts.length ? fonts : ['Inter'],
     slides,
+    ...(motion ? { motion } : {}),
     reasoning: typeof root.reasoning === 'string' ? root.reasoning : undefined,
   };
 }
@@ -356,7 +372,35 @@ function isProviderOrFatalError(err: unknown): boolean {
 // devolvido junto no lote 1, não de "olhar N exemplos" — reduzir o lote não
 // compromete a coesão visual entre slides.
 function resolveBatchSize(format: GenerateHtmlDesignInput['format']): number {
-  return format === 'carousel' ? 1 : 3;
+  return format === 'presentation' ? 3 : 1;
+}
+
+function instagramFormatRules(format: DesignFormat, width: number, height: number): string {
+  if (format === 'single') {
+    const cropHint = height > width
+      ? `\n- Retrato Feed 4:5 (${width}x${height}): mantenha título e elemento focal dentro da faixa central (${width}x${width}) para não cortar na grade quadrada do perfil.`
+      : '';
+    return `\nFORMATO CRIATIVO INSTAGRAM — POST ÚNICO (${width}x${height}):
+- Peça autocontida de alto impacto visual e leitura imediata no feed.${cropHint}`;
+  }
+  if (format === 'carousel') {
+    return `\nFORMATO CRIATIVO INSTAGRAM — CARROSSEL (${width}x${height}):
+- Slide 1 é o gancho de parada no feed; últimos slides fecham com síntese/CTA claro.
+- Crie continuidade visual entre lâminas (filete, ritmo tipográfico ou elemento de passagem), variando a composição.`;
+  }
+  if (format === 'story') {
+    return `\nFORMATO CRIATIVO INSTAGRAM — STORY VERTICAL (${width}x${height}):
+- ZONA SEGURA OBRIGATÓRIA: não coloque texto nem elementos essenciais nos primeiros 250px do topo (avatar/barras) nem nos últimos 340px da base (caixa de resposta).
+- Composição limpa, leitura em 2-3 segundos, foco em um ponto principal por tela.`;
+  }
+  if (format === 'reel') {
+    return `\nFORMATO CRIATIVO INSTAGRAM — REELS ANIMADO (${width}x${height}):
+- Cenas curtas e cinéticas (máximo 8-12 palavras por cena, tipografia gigante e contraste forte).
+- ZONA SEGURA OBRIGATÓRIA DE REELS: reserve livre os primeiros 250px do topo, os últimos 380px da base (legenda/áudio) e os 160px da borda direita (botões de curtir/comentar).
+- Anote explicitamente data-motion="lead" no título principal, data-motion="support" em subtítulos/bullets, data-motion="media" em fotos e data-motion="svg-draw" em gráficos/ícones SVG.`;
+  }
+  return `\nAPRESENTAÇÃO ANIMADA (${width}x${height}):
+- Anote os elementos principais com data-motion="lead|support|media|svg-draw|decoration|static" para que o motor de animação sincronize a entrada de forma editorial (sem JS).`;
 }
 
 // A "base" imutável que NÃO pode derivar entre os lotes: paleta/fontes da marca
@@ -498,6 +542,8 @@ ${logoBackgroundRule(Boolean(input.brand.logoVariants?.length), Boolean(input.br
 - SLIDE SEM IMAGEM É UM RESULTADO VÁLIDO, e é o caso MAIS COMUM: numa apresentação boa, a maioria dos slides não tem foto. Layouts como list-3-columns, process-flow e comparison vivem de tipografia, forma e cor. Se nenhuma imagem foi fornecida, resolva com um COMPONENTE ESTRUTURAL da lista abaixo — não com espaço vazio e não com enchimento. NUNCA tape um vazio com logo ampliado, ícone repetido ou imagem de outro slide.
 - PREENCHA O QUADRO. O componente escolhido deve ocupar a largura útil do slide. Um bloco de conteúdo espremido em 60% da largura, com o restante vazio, é ERRO de composição — ou o componente cresce, ou a tipografia cresce, ou o layout muda.
 - Marque editáveis com data-editable="true" e data-role="headline|subtitle|body|cta|image".
+- Marque papel de movimento declarativo com data-motion="lead|support|media|svg-draw|counter|decoration|static" (NUNCA escreva <script> para animar — o player anima declarativamente via CSS/Motion).
+${instagramFormatRules(input.format, input.width, input.height)}
 - NUNCA invente dado factual da empresa que não foi fornecido acima (telefone, e-mail, endereço, site, CNPJ, nome de produto específico, texto institucional de rodapé). Use SOMENTE o nome da marca, o logo e o que estiver em Diretrizes/Instruções do agente. Se o layout pedir uma info de contato que não veio nesses campos, prefira um CTA genérico ("Fale conosco", "Saiba mais", "Acesse o link na bio") a inventar um número ou endereço que pareça real.
 
 DESENHO VETORIAL: para diagrama geométrico (círculos que se cruzam, gráfico de barras, linha do

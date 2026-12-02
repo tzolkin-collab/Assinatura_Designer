@@ -9,10 +9,12 @@ import type { Prisma } from '@prisma/client';
 import prisma from '../infra/prisma.js';
 import { createError } from '../middleware/errorHandler.js';
 import { clearChat } from './presentationChat.js';
+import type { DeckMotionSpec } from '../design/types.js';
 
 export interface HostingConfig {
   autoplay?: boolean;
   showCounter?: boolean;
+  motion?: DeckMotionSpec;
 }
 
 const MAX_SLUG_ATTEMPTS = 5;

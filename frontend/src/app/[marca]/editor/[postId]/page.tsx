@@ -11,12 +11,13 @@
 // posts migrados para html-design em 2026-07-18) foram removidos — o histórico
 // vive no git e nos PostVersions.
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Crosshair, Download, History, ImagePlus,
-  Loader2, MessageSquareText, Presentation, RotateCcw, Sparkles, X,
+  ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Clock, Crosshair, Download,
+  Film, History, ImagePlus, Loader2, MessageSquareText, Play, Presentation, RotateCcw, Smartphone, Sparkles, X,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { api, getApiErrorMessage } from '@/lib/api/client';
 import Button from '@/components/ui/Button';
 import styles from './editorPost.module.css';
@@ -25,16 +26,41 @@ import SlideThumb from '@/components/design-document/SlideThumb';
 import SlideCodeEditor, { type SlideCode } from '@/components/design-document/SlideCodeEditor';
 import PhotoSlotsPanel from '@/components/design-document/PhotoSlotsPanel';
 import GenerationCostChip from '@/components/generation-cost/GenerationCostChip';
+import MotionPanel from '@/components/motion/MotionPanel';
 import { baixarSlide, exportarDeck, type DeckFileFormat } from '@/lib/design/deckFile';
+import type { HtmlDesignPostContent } from '@/types';
+import {
+  DEFAULT_INSTAGRAM_REEL_MOTION,
+  DEFAULT_PRESENTATION_MOTION,
+  MotionStage,
+  exportAnimatedDeckToWebm,
+  normalizeMotionConfig,
+  type DeckMotionConfig,
+} from '@/lib/motion';
+
+const InstagramPreviewFrame = dynamic(
+  () => import('@/components/instagram/InstagramPreviewFrame'),
+  { ssr: false },
+);
+
+const RemotionDeckPlayer = dynamic(
+  () => import('@/lib/motion/engines/remotionStudio').then((mod) => mod.RemotionDeckPlayer),
+  { ssr: false },
+);
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
 interface HtmlContent {
   kind: 'html-design';
+  version?: number;
   width?: number;
   height?: number;
+  format?: string;
   fonts?: string[];
+  fontFaces?: unknown;
+  motion?: DeckMotionConfig;
   slides: SlideCode[];
+  [key: string]: unknown;
 }
 
 interface Post {
@@ -74,7 +100,8 @@ function formatDate(iso: string): string {
   }
 }
 
-type Painel = 'ia' | 'fotos' | 'codigo' | 'versoes';
+type Painel = 'ia' | 'fotos' | 'animacao' | 'codigo' | 'versoes';
+type StageMode = 'palco' | 'animado' | 'instagram' | 'video';
 
 const TIPO_LABEL: Record<string, string> = {
   PRESENTATION: 'Apresentação',
@@ -107,6 +134,11 @@ export default function EditorPage() {
 
   const [activeSlide, setActiveSlide] = useState(0);
   const [painel, setPainel] = useState<Painel>('ia');
+  const [stageMode, setStageMode] = useState<StageMode>('palco');
+  const [motionDraft, setMotionDraft] = useState<DeckMotionConfig>(DEFAULT_PRESENTATION_MOTION);
+  const [motionReplayKey, setMotionReplayKey] = useState(0);
+  const [savingMotion, setSavingMotion] = useState(false);
+  const [motionSaved, setMotionSaved] = useState(false);
 
   // IA (mesmo endpoint do chat da Fábrica: editHtmlSlide sanitizado no servidor)
   const [instrucao, setInstrucao] = useState('');
@@ -156,6 +188,8 @@ export default function EditorPage() {
       setPost(p);
       if (isHtmlContent(p.content)) {
         setContent(p.content);
+        const fallback = p.content.format === 'reel' ? DEFAULT_INSTAGRAM_REEL_MOTION : DEFAULT_PRESENTATION_MOTION;
+        setMotionDraft(normalizeMotionConfig(p.content.motion, fallback));
         setFormatoLegado(false);
       } else {
         setContent(null);
@@ -181,6 +215,8 @@ export default function EditorPage() {
         setErro(null);
         if (isHtmlContent(p.content)) {
           setContent(p.content);
+          const fallback = p.content.format === 'reel' ? DEFAULT_INSTAGRAM_REEL_MOTION : DEFAULT_PRESENTATION_MOTION;
+          setMotionDraft(normalizeMotionConfig(p.content.motion, fallback));
           setFormatoLegado(false);
         } else {
           setContent(null);
@@ -314,6 +350,70 @@ export default function EditorPage() {
     }
   }, [postId, slideCount]);
 
+  const normalizedContent = useMemo<HtmlDesignPostContent | null>(() => {
+    if (!content) return null;
+    return {
+      ...(content as Record<string, unknown>),
+      kind: 'html-design',
+      version: 1,
+      width: canvasW,
+      height: canvasH,
+      fonts: content.fonts ?? ['Inter'],
+      slides: content.slides,
+      motion: motionDraft,
+    };
+  }, [content, canvasW, canvasH, motionDraft]);
+
+  const isInstagramCreative = Boolean(
+    content && (
+      content.format === 'single'
+      || content.format === 'carousel'
+      || content.format === 'story'
+      || content.format === 'reel'
+      || post?.type === 'CAROUSEL'
+      || post?.type === 'SINGLE_IMAGE'
+      || canvasW <= canvasH
+    ),
+  );
+
+  const postName = post?.name ?? undefined;
+  const baixarVideoWebm = useCallback(async () => {
+    if (!normalizedContent) return;
+    setMenuBaixar(false);
+    setExportando({ formato: 'webm', done: 0, total: slideCount });
+    try {
+      await exportAnimatedDeckToWebm({
+        postId,
+        content: normalizedContent,
+        motion: motionDraft,
+        fileNameBase: postName,
+        onProgress: (p) => setExportando({ formato: 'webm', done: p.done, total: p.total || slideCount }),
+      });
+    } catch (e) {
+      setErro(getApiErrorMessage(e, 'Não consegui exportar o vídeo animado.'));
+    } finally {
+      setExportando(null);
+    }
+  }, [normalizedContent, postId, motionDraft, postName, slideCount]);
+
+  const salvarAnimacao = useCallback(async (nextMotion: DeckMotionConfig) => {
+    if (!content) return;
+    setSavingMotion(true);
+    setErro(null);
+    try {
+      const updatedContent: HtmlContent = { ...content, motion: nextMotion };
+      await api.put(`/posts/${postId}`, { content: updatedContent });
+      setContent(updatedContent);
+      setMotionDraft(nextMotion);
+      setMotionSaved(true);
+      setTimeout(() => setMotionSaved(false), 2000);
+    } catch (e) {
+      setErro(getApiErrorMessage(e, 'Não consegui salvar a configuração de animação.'));
+    } finally {
+      setSavingMotion(false);
+    }
+  }, [content, postId]);
+
   // ── Render ──────────────────────────────────────────────────────────────────
 
   if (carregando) {
@@ -384,10 +484,14 @@ export default function EditorPage() {
             </button>
             {menuBaixar && (
               <div className={styles.menu} role="menu">
+                <button type="button" role="menuitem" onClick={() => void baixarVideoWebm()} className={styles.menuItem}>
+                  Vídeo Animado (WebM)
+                  <small>Renderiza slides + motion no navegador</small>
+                </button>
                 {([
+                  ['zip', isInstagramCreative ? 'Pack Instagram (PNGs em ordem)' : 'ZIP com PNGs', 'Imagens em alta'],
                   ['pptx', 'PPTX editável', 'Visual fiel + textos editáveis'],
                   ['pdf', 'PDF do deck', 'Uma página por slide'],
-                  ['zip', 'ZIP com PNGs', 'Imagens em alta'],
                 ] as Array<[DeckFileFormat, string, string]>).map(([f, label, hint]) => (
                   <button key={f} type="button" role="menuitem" onClick={() => void baixarDeck(f)} className={styles.menuItem}>
                     {label}
@@ -412,19 +516,63 @@ export default function EditorPage() {
       <div className={[styles.body, slideCount > 1 ? '' : styles.bodySolo].join(' ')}>
         <section className={styles.stage} aria-label="Palco de edição do slide">
           <div className={styles.stageBar}>
-            <button
-              type="button"
-              onClick={() => setInspecionando(v => !v)}
-              title="Clique em um elemento do slide para mirar a edição de IA nele"
-              aria-pressed={inspecionando}
-              className={[styles.btn, inspecionando ? styles.btnActive : ''].join(' ')}
-            >
-              <Crosshair size={14} /> {inspecionando ? 'Clique em um elemento do slide…' : 'Selecionar elemento'}
-            </button>
-            {alvo && !inspecionando && (
+            <div className={styles.stageModes} role="group" aria-label="Modo de visualização do palco">
+              <button
+                type="button"
+                className={[styles.stageModeBtn, stageMode === 'palco' ? styles.stageModeBtnOn : ''].join(' ')}
+                onClick={() => setStageMode('palco')}
+              >
+                Palco
+              </button>
+              <button
+                type="button"
+                className={[styles.stageModeBtn, stageMode === 'animado' ? styles.stageModeBtnOn : ''].join(' ')}
+                onClick={() => { setStageMode('animado'); setInspecionando(false); }}
+              >
+                <Play size={12} /> Animado
+              </button>
+              {isInstagramCreative && (
+                <button
+                  type="button"
+                  className={[styles.stageModeBtn, stageMode === 'instagram' ? styles.stageModeBtnOn : ''].join(' ')}
+                  onClick={() => { setStageMode('instagram'); setInspecionando(false); }}
+                >
+                  <Smartphone size={12} /> Instagram
+                </button>
+              )}
+              <button
+                type="button"
+                className={[styles.stageModeBtn, stageMode === 'video' ? styles.stageModeBtnOn : ''].join(' ')}
+                onClick={() => { setStageMode('video'); setInspecionando(false); }}
+              >
+                <Clapperboard size={12} /> Vídeo
+              </button>
+            </div>
+
+            {stageMode === 'palco' && (
+              <button
+                type="button"
+                onClick={() => setInspecionando(v => !v)}
+                title="Clique em um elemento do slide para mirar a edição de IA nele"
+                aria-pressed={inspecionando}
+                className={[styles.btn, inspecionando ? styles.btnActive : ''].join(' ')}
+              >
+                <Crosshair size={14} /> {inspecionando ? 'Clique em um elemento do slide…' : 'Selecionar elemento'}
+              </button>
+            )}
+            {stageMode === 'animado' && (
+              <button
+                type="button"
+                onClick={() => setMotionReplayKey((k) => k + 1)}
+                className={styles.btn}
+              >
+                <RotateCcw size={14} /> Replay entrada
+              </button>
+            )}
+            {alvo && !inspecionando && stageMode === 'palco' && (
               <span className={styles.target}>alvo: <code className={styles.code}>{alvo.identifier}</code></span>
             )}
-            {slideCount > 1 && (
+            {slideCount > 1 && stageMode !== 'video' && (
               <div className={styles.pager} role="group" aria-label="Navegar entre slides">
                 <button type="button" className={styles.iconBtn} onClick={() => irPara(safeSlide - 1)} disabled={safeSlide === 0} aria-label="Slide anterior">
                   <ChevronLeft size={16} />
@@ -438,12 +586,51 @@ export default function EditorPage() {
           </div>
 
           <div className={styles.canvasArea}>
-            <div
-              className={[styles.canvas, inspecionando ? styles.canvasInspecting : ''].join(' ')}
-              style={{ aspectRatio: `${canvasW} / ${canvasH}`, ['--ar' as string]: canvasW / canvasH }}
-            >
-              <HtmlSlideRenderer content={content} activeSlide={safeSlide} onSlideChange={selectSlide} hideNav inspectorMode={inspecionando} />
-            </div>
+            {stageMode === 'instagram' && normalizedContent ? (
+              <InstagramPreviewFrame
+                content={normalizedContent}
+                brandName={marca}
+                activeSlide={safeSlide}
+                onSlideChange={selectSlide}
+                motion={motionDraft}
+              />
+            ) : stageMode === 'video' && normalizedContent ? (
+              <div
+                className={styles.canvas}
+                style={{ aspectRatio: `${canvasW} / ${canvasH}`, ['--ar' as string]: canvasW / canvasH, background: '#0b0b0c' }}
+              >
+                <RemotionDeckPlayer
+                  content={normalizedContent}
+                  motion={motionDraft}
+                  brandName={marca}
+                  autoPlay
+                  loop
+                />
+              </div>
+            ) : stageMode === 'animado' && normalizedContent ? (
+              <div
+                className={styles.canvas}
+                style={{ aspectRatio: `${canvasW} / ${canvasH}`, ['--ar' as string]: canvasW / canvasH, background: '#0b0b0c' }}
+              >
+                <MotionStage
+                  content={normalizedContent}
+                  activeSlide={safeSlide}
+                  motionConfig={motionDraft}
+                  onNext={() => irPara(safeSlide + 1)}
+                  onPrev={() => irPara(safeSlide - 1)}
+                  replayKey={motionReplayKey}
+                  showCounter
+                  showProgressBar
+                />
+              </div>
+            ) : (
+              <div
+                className={[styles.canvas, inspecionando ? styles.canvasInspecting : ''].join(' ')}
+                style={{ aspectRatio: `${canvasW} / ${canvasH}`, ['--ar' as string]: canvasW / canvasH }}
+              >
+                <HtmlSlideRenderer content={content} activeSlide={safeSlide} onSlideChange={selectSlide} hideNav inspectorMode={inspecionando} />
+              </div>
+            )}
           </div>
         </section>
 
@@ -469,6 +656,7 @@ export default function EditorPage() {
           <div className={styles.tabs} role="tablist">
             {aba('ia', 'Editar', Sparkles)}
             {aba('fotos', espacosDeFoto > 0 ? `Fotos (${espacosDeFoto})` : 'Fotos', ImagePlus)}
+            {aba('animacao', 'Animação', Film)}
             {aba('codigo', 'Código', MessageSquareText)}
             {aba('versoes', 'Versões', History)}
           </div>
@@ -558,6 +746,27 @@ export default function EditorPage() {
                   setInstrucao('Adicione ao lado do texto uma área de foto vazia (data-photo-slot), sem alterar nenhum texto do slide.');
                   setPainel('ia');
                 }}
+              />
+            )}
+
+            {painel === 'animacao' && normalizedContent && (
+              <MotionPanel
+                postId={postId}
+                content={normalizedContent}
+                value={motionDraft}
+                onChange={(next) => {
+                  setMotionDraft(next);
+                  if (stageMode === 'palco') setStageMode('animado');
+                }}
+                onReplay={() => {
+                  if (stageMode !== 'animado') setStageMode('animado');
+                  setMotionReplayKey((k) => k + 1);
+                }}
+                onOpenVideoPlayer={() => setStageMode('video')}
+                onSave={salvarAnimacao}
+                saving={savingMotion}
+                savedFlag={motionSaved}
+                fileNameBase={post?.name ?? undefined}
               />
             )}
 

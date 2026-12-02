@@ -39,6 +39,7 @@ import { runPlanner, type SlideSkeletonItem } from '../planner/index.js';
 import { parseRequestedSlideCount } from '../pipeline.js';
 import { extractBracketedJson, stripBracketedJson, mapDeviationsToEdits } from '../../studio/tagExtract.js';
 import { parseDispatchTag, stripDispatchTag, type ParsedDispatchTag } from '../../studio/dispatchTag.js';
+import type { DesignFormat } from '../../design/canvasSize.js';
 import { brainTools, executeSkill } from './skills.js';
 import { generatePhotoBuffer } from '../../media/imageResolver.js';
 
@@ -250,7 +251,7 @@ const APROVAR_ROTEIRO_LABEL = 'Aprovar roteiro e gerar';
 async function planAndAskApproval(
   sessionId: string,
   session: NonNullable<Awaited<ReturnType<typeof getSession>>>,
-  format: 'presentation' | 'carousel',
+  format: DesignFormat,
   fullBrief: string,
   sourceCopy: string,
   aspectRatio?: string,

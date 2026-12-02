@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { fontFaceCss, parseFontRefs, remoteFontHrefs } from '@/lib/design/fontFamilies';
 import { API_BASE } from '@/lib/api/client';
+import { buildSlideMotionCss } from '@/lib/motion/cssGenerator';
+import type { DeckMotionConfig } from '@/lib/motion/types';
 
 export interface HtmlSlide {
   html: string;
@@ -27,6 +29,10 @@ export interface HtmlSlideRendererProps {
   mode?: 'contain' | 'cover';
   className?: string;
   inspectorMode?: boolean;
+  /** Configuração declarativa de motion; ativa apenas quando `motionPlayback === 'play'`. */
+  motion?: DeckMotionConfig | null;
+  motionPlayback?: 'play' | 'static';
+  replayKey?: number;
 }
 
 function isHtmlDesign(value: unknown): value is HtmlDesignContentLike {
@@ -43,7 +49,15 @@ function sanitize(s: string): string {
     .replace(/javascript:/gi, '');
 }
 
-function buildSlideDoc(slide: HtmlSlide, fonts: string[], width: number, height: number, inspectorMode?: boolean, fontFaces?: unknown): string {
+function buildSlideDoc(
+  slide: HtmlSlide,
+  fonts: string[],
+  width: number,
+  height: number,
+  inspectorMode?: boolean,
+  fontFaces?: unknown,
+  motionCss = '',
+): string {
   const css = sanitize(slide.css ?? '');
   const html = sanitize(slide.html ?? '');
   const ownFaces = parseFontRefs(fontFaces);
@@ -118,7 +132,7 @@ function buildSlideDoc(slide: HtmlSlide, fonts: string[], width: number, height:
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 ${remoteFontHrefs(fonts, ownFaces).map((href) => `<link href="${href}" rel="stylesheet">`).join('\n')}
-<style>${fontFaceCss(ownFaces, API_BASE)}*{margin:0;padding:0;box-sizing:border-box;}html,body{width:${width}px;height:${height}px;overflow:hidden;}.slide-root{width:${width}px;height:${height}px;position:relative;overflow:hidden;}${css}</style>
+<style>${fontFaceCss(ownFaces, API_BASE)}*{margin:0;padding:0;box-sizing:border-box;}html,body{width:${width}px;height:${height}px;overflow:hidden;}.slide-root{width:${width}px;height:${height}px;position:relative;overflow:hidden;}${css}${motionCss ? `\n${motionCss}` : ''}</style>
 </head><body><div class="slide-root">${html}</div>${inspectorScript}</body></html>`;
 }
 
@@ -130,6 +144,9 @@ export default function HtmlSlideRenderer({
   mode = 'contain',
   className,
   inspectorMode,
+  motion,
+  motionPlayback = 'static',
+  replayKey = 0,
 }: HtmlSlideRendererProps) {
   const outerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
@@ -160,8 +177,11 @@ export default function HtmlSlideRenderer({
 
   const srcDoc = useMemo(() => {
     if (!valid || !slides[activeIdx]) return '';
-    return buildSlideDoc(slides[activeIdx], content.fonts, width, height, inspectorMode, content.fontFaces);
-  }, [valid, slides, activeIdx, content, width, height, inspectorMode]);
+    const motionCss = motion && motionPlayback === 'play' && motion.preset !== 'none'
+      ? buildSlideMotionCss(motion, activeIdx)
+      : '';
+    return buildSlideDoc(slides[activeIdx], content.fonts, width, height, inspectorMode, content.fontFaces, motionCss);
+  }, [valid, slides, activeIdx, content, width, height, inspectorMode, motion, motionPlayback]);
 
   if (!valid) {
     return <div className={className} style={{ display: 'grid', placeItems: 'center', color: '#888', fontSize: 12 }}>Design inválido</div>;
@@ -200,6 +220,7 @@ export default function HtmlSlideRenderer({
       >
         {scale > 0 && (
           <iframe
+            key={motionPlayback === 'play' ? `${activeIdx}-${replayKey}` : undefined}
             title={`Slide ${activeIdx + 1}`}
             sandbox={inspectorMode ? "allow-scripts allow-same-origin" : ""}
             srcDoc={srcDoc}

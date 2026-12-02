@@ -3,6 +3,7 @@ import { getGeminiClient } from '../../ai/geminiClient.js';
 import { stripCodeFences } from '../../infra/jsonHelper.js';
 import { generateWithRetry } from '../../ai/geminiRetry.js';
 import { logger } from '../../infra/logger.js';
+import type { DesignFormat } from '../../design/canvasSize.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -58,7 +59,7 @@ export interface PlannerOutput {
   narrativeArc: string;
   visualDirection: string;
   toneAndVoice: string;
-  format: 'presentation' | 'carousel';
+  format: DesignFormat;
   dimensions: { width: number; height: number };
   colors: string[];
   fonts: string[];
@@ -83,6 +84,7 @@ function parseSkeletonArray(raw: string): SlideSkeletonItem[] {
 
 // Garante os "bookends" estruturais que os prompts prometem: primeiro slide é
 // capa, último é encerramento — independente do que o modelo devolveu.
+// Para peça única (1 item), mantém o item como capa/peça principal sem forçar closing.
 function enforceBookends(items: SlideSkeletonItem[]): SlideSkeletonItem[] {
   if (items.length === 0) return items;
   items[0] = { ...items[0]!, layout_type: 'title-hero' };
@@ -124,7 +126,7 @@ function buildCopyBlock(sourceCopy: string | undefined): { schemaExtra: string; 
 export async function runPlanner(params: {
   brief: string;
   brandContext: string;
-  format: 'presentation' | 'carousel';
+  format: DesignFormat;
   // Contagem alvo explícita (ex.: extraída do brief). Sem ela, o modelo escolhe
   // dentro da faixa heurística (comportamento antigo).
   targetSlideCount?: number;
@@ -132,8 +134,9 @@ export async function runPlanner(params: {
    *  este texto verbatim pelos slides em vez de inventar conteúdo. */
   sourceCopy?: string;
 }): Promise<SlideSkeletonItem[]> {
-  const target = params.targetSlideCount
-    ? Math.max(1, Math.min(MAX_SLIDES, Math.floor(params.targetSlideCount)))
+  const effectiveTarget = params.format === 'single' ? 1 : params.targetSlideCount;
+  const target = effectiveTarget
+    ? Math.max(1, Math.min(MAX_SLIDES, Math.floor(effectiveTarget)))
     : undefined;
 
   // Decks grandes: planeja em chunks para não truncar o JSON.
@@ -141,11 +144,22 @@ export async function runPlanner(params: {
     return runPlannerChunked(params, target);
   }
 
+  const defaultRangeRule =
+    params.format === 'single'
+      ? 'Gere EXATAMENTE 1 arte única (order = 1).'
+      : params.format === 'story'
+        ? 'Para Story do Instagram, planeje de 3 a 5 telas verticais rápidas e diretas.'
+        : params.format === 'reel'
+          ? 'Para Reels animado do Instagram, planeje de 4 a 6 cenas curtas e dinâmicas.'
+          : params.format === 'carousel'
+            ? 'Para carrossel do Instagram, planeje de 5 a 7 lâminas (capa gancho, desenvolvimento e CTA final).'
+            : 'Para apresentações, planeje de 6 a 10 slides.';
+
   const countRule = target
     ? `Gere EXATAMENTE ${target} slides (order de 1 a ${target}).`
     : params.sourceCopy?.trim()
     ? `Escolha a quantidade de slides que a COPY pedir naturalmente (sem espremer nem esticar), até ${PLAN_CHUNK}.`
-    : `Para o formato carrossel, planeje de 4 a 6 slides. Para apresentações, de 6 a 10 slides.`;
+    : defaultRangeRule;
 
   const copyBlock = buildCopyBlock(params.sourceCopy);
 
@@ -202,7 +216,7 @@ function normalizeToCount(items: SlideSkeletonItem[], target: number): SlideSkel
 
 // ── Planejamento em chunks (decks grandes) ──────────────────────────────────────
 async function runPlannerChunked(
-  params: { brief: string; brandContext: string; format: 'presentation' | 'carousel'; sourceCopy?: string },
+  params: { brief: string; brandContext: string; format: DesignFormat; sourceCopy?: string },
   target: number,
 ): Promise<SlideSkeletonItem[]> {
   const items: SlideSkeletonItem[] = [];

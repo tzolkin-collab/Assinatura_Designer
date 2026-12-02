@@ -4,10 +4,12 @@
 // aceite de convite (frontend/src/app/convite/[token]/page.tsx).
 
 import { api } from '../api/client';
+import type { DeckMotionConfig } from '@/lib/motion/types';
 
 export interface HostingConfig {
   autoplay?: boolean;
   showCounter?: boolean;
+  motion?: Partial<DeckMotionConfig>;
 }
 
 export interface PublishResult {

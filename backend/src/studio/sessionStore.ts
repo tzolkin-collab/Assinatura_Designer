@@ -9,6 +9,7 @@ import {
   sessionMsgsKey,
 } from '../infra/redis.js';
 import { sleep } from '../infra/utils.js';
+import type { DesignFormat } from '../design/canvasSize.js';
 import type { FabricaQuestion, ReviewMode, SessionPhase, WorkerStatus } from './sessionState.js';
 
 export type ChatRole = 'user' | 'assistant' | 'system';
@@ -61,7 +62,7 @@ export interface FabricaSession {
    * para não acoplar o Redis aos agents.
    */
   pendingPlan?: {
-    format: 'presentation' | 'carousel';
+    format: DesignFormat;
     /** Proporção pedida pro Design (1:1 default) — apresentação ignora, sempre 16:9. */
     aspectRatio?: string;
     skeleton: Array<{ title: string; goal: string; layout_type: string; order: number; copy?: string }>;
@@ -80,7 +81,7 @@ export interface FabricaSession {
    * pausa aguardando o usuário aprovar o estilo visual antes de continuar.
    */
   pendingStyleProof?: {
-    format: 'presentation' | 'carousel';
+    format: DesignFormat;
     aspectRatio?: string;
     postId: string;
     skeleton: Array<{ title: string; goal: string; layout_type: string; order: number; copy?: string }>;
@@ -95,7 +96,7 @@ export interface FabricaSession {
    * (mesmo shape que SlideSkeletonItem, com imageUrl/svgMarkup quando aplicável).
    */
   pendingImageCandidates?: {
-    format: 'presentation' | 'carousel';
+    format: DesignFormat;
     aspectRatio?: string;
     postId: string;
     enrichedSkeleton: Array<{
@@ -118,7 +119,7 @@ export interface FabricaSession {
    * pedido para retomar exatamente igual quando ela responder (sem passar pelo LLM).
    */
   pendingPhotoRule?: {
-    format: 'presentation' | 'carousel';
+    format: DesignFormat;
     isProof: boolean;
     aspectRatio?: string;
     imagePreference?: 'force-ai' | 'unsplash' | 'unsplash-remix';

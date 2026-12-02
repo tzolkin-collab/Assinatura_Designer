@@ -3,7 +3,8 @@
 import styles from './ArtifactPanel.module.css';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, ChevronDown, Code2, Copy, Download, Eye, Loader2, ExternalLink, Globe } from 'lucide-react';
+import { Check, ChevronDown, Clapperboard, Code2, Copy, Download, Eye, Loader2, ExternalLink, Globe, Smartphone } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { baixarIrJson, baixarSlide, exportarDeck, type DeckFileFormat } from '@/lib/design/deckFile';
 import { api, getApiErrorMessage } from '@/lib/api/client';
 import { exportPostToCanva } from '@/lib/api/canvaExport';
@@ -12,22 +13,42 @@ import { PublicHostingModal } from '@/components/shared/PublicHostingPanel';
 import SlideCodeEditor, { type SlideCode } from '@/components/design-document/SlideCodeEditor';
 import { entregarOuConfirmarRascunho, readFinalGate } from '@/lib/design/finalGate';
 import GenerationCostChip from '@/components/generation-cost/GenerationCostChip';
+import { isHtmlDesignContent } from '@/lib/design/content';
+import {
+  DEFAULT_INSTAGRAM_REEL_MOTION,
+  DEFAULT_PRESENTATION_MOTION,
+  exportAnimatedDeckToWebm,
+  normalizeMotionConfig,
+  type DeckMotionConfig,
+} from '@/lib/motion';
+
+const InstagramPreviewFrame = dynamic(
+  () => import('@/components/instagram/InstagramPreviewFrame'),
+  { ssr: false },
+);
+
+const RemotionDeckPlayer = dynamic(
+  () => import('@/lib/motion/engines/remotionStudio').then((mod) => mod.RemotionDeckPlayer),
+  { ssr: false },
+);
 
 interface ArtifactPanelProps {
   /** Envelope do design (ir-design/html-design). `undefined` = nada gerado ainda. */
   design?: unknown;
   /** Existe assim que o primeiro slide é persistido — antes do fim da geração. */
   postId?: string;
+  brandName?: string;
   slideIndex: number;
   slideCount: number;
   gerando: boolean;
+  onSlideChange?: (index: number) => void;
   /** Persistiu a edição de código de um slide (aba Fonte) — atualize o preview. */
   onSlideCodeSaved?: (slideIndex: number, slide: SlideCode) => void;
   /** O preview que já existia (renderer + navegação + thumbs). */
   children: ReactNode;
 }
 
-type Aba = 'preview' | 'fonte';
+type Aba = 'preview' | 'instagram' | 'video' | 'fonte';
 
 /** A fonte do slide em foco — é o que o usuário vê na aba Fonte. */
 function fonteDoSlide(design: unknown, index: number): { raw: unknown; texto: string } {
@@ -57,9 +78,11 @@ function fonteDoSlide(design: unknown, index: number): { raw: unknown; texto: st
 export function ArtifactPanel({
   design,
   postId,
+  brandName,
   slideIndex,
   slideCount,
   gerando,
+  onSlideChange,
   onSlideCodeSaved,
   children,
 }: ArtifactPanelProps) {
@@ -67,7 +90,7 @@ export function ArtifactPanel({
   const [menuAberto, setMenuAberto] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [job, setJob] = useState<{ formato: DeckFileFormat; done: number; total: number } | null>(null);
+  const [job, setJob] = useState<{ formato: DeckFileFormat | 'webm'; done: number; total: number } | null>(null);
 
   const [canvaDesignId, setCanvaDesignId] = useState<string | null>(null);
   const [canvaDesignName, setCanvaDesignName] = useState<string | null>(null);
@@ -85,6 +108,7 @@ export function ArtifactPanel({
   const [publicSlug, setPublicSlug] = useState<string | null>(null);
   const [hostAutoplay, setHostAutoplay] = useState(false);
   const [hostShowCounter, setHostShowCounter] = useState(true);
+  const [hostMotion, setHostMotion] = useState<DeckMotionConfig>(DEFAULT_PRESENTATION_MOTION);
   const [publishing, setPublishing] = useState(false);
   const [hostErro, setHostErro] = useState<string | null>(null);
 
@@ -104,7 +128,7 @@ export function ArtifactPanel({
     setHostErro(null);
     try {
       const result = await entregarOuConfirmarRascunho((confirmar) =>
-        publishPost(postId, { autoplay: hostAutoplay, showCounter: hostShowCounter }, confirmar),
+        publishPost(postId, { autoplay: hostAutoplay, showCounter: hostShowCounter, motion: hostMotion }, confirmar),
       );
       if (result) setPublicSlug(result.publicSlug);
     } catch (err) {
@@ -128,6 +152,11 @@ export function ArtifactPanel({
     }
   };
 
+  const designRef = useRef(design);
+  useEffect(() => {
+    designRef.current = design;
+  }, [design]);
+
   useEffect(() => {
     if (!postId) return;
     let cancelled = false;
@@ -144,6 +173,12 @@ export function ArtifactPanel({
         const hc = data.hostingConfig ?? {};
         setHostAutoplay(Boolean(hc.autoplay));
         setHostShowCounter(hc.showCounter !== false);
+        const curDesign = designRef.current;
+        const contentFallback = isHtmlDesignContent(curDesign) && curDesign.format === 'reel'
+          ? DEFAULT_INSTAGRAM_REEL_MOTION
+          : DEFAULT_PRESENTATION_MOTION;
+        const designMotion = isHtmlDesignContent(curDesign) ? curDesign.motion : undefined;
+        setHostMotion(normalizeMotionConfig(hc.motion ?? designMotion, contentFallback));
       })
       .catch((err) => {
         console.warn('[ArtifactPanel] Erro ao carregar status do Canva:', err);
@@ -206,6 +241,11 @@ export function ArtifactPanel({
         const hc = data.hostingConfig ?? {};
         setHostAutoplay(Boolean(hc.autoplay));
         setHostShowCounter(hc.showCounter !== false);
+        const contentFallback = isHtmlDesignContent(design) && design.format === 'reel'
+          ? DEFAULT_INSTAGRAM_REEL_MOTION
+          : DEFAULT_PRESENTATION_MOTION;
+        const designMotion = isHtmlDesignContent(design) ? design.motion : undefined;
+        setHostMotion(normalizeMotionConfig(hc.motion ?? designMotion, contentFallback));
       }
     } catch (err) {
       setErro(getApiErrorMessage(err, 'Falha ao exportar para o Canva.'));
@@ -282,13 +322,44 @@ export function ArtifactPanel({
     </button>
   );
 
+  const htmlDesign = isHtmlDesignContent(design) ? design : null;
+  const isInstagramCreative = Boolean(
+    htmlDesign && (
+      htmlDesign.format === 'single'
+      || htmlDesign.format === 'carousel'
+      || htmlDesign.format === 'story'
+      || htmlDesign.format === 'reel'
+      || (htmlDesign.width > 0 && htmlDesign.height > 0 && htmlDesign.width <= htmlDesign.height)
+    ),
+  );
+
+  const baixarVideoWebm = useCallback(
+    () =>
+      comErro(async () => {
+        if (!postId || !htmlDesign) return;
+        setJob({ formato: 'webm', done: 0, total: slideCount });
+        try {
+          await exportAnimatedDeckToWebm({
+            postId,
+            content: htmlDesign,
+            motion: hostMotion,
+            fileNameBase: brandName,
+            onProgress: (p) => setJob({ formato: 'webm', done: p.done, total: p.total || slideCount }),
+          });
+        } finally {
+          setJob(null);
+        }
+      }),
+    [comErro, postId, htmlDesign, slideCount, hostMotion, brandName],
+  );
+
   const botaoAba = (id: Aba, label: string, Icone: typeof Eye) => (
     <button
       type="button"
       role="tab"
       aria-selected={aba === id}
       onClick={() => setAba(id)}
-      disabled={id === 'fonte' && !temArtefato}
+      disabled={(id === 'fonte' || id === 'video' || id === 'instagram') && !temArtefato}
       className={[styles.tab, aba === id ? styles.tabActive : ''].join(' ')}
     >
       <Icone size={14} /> {label}
@@ -304,6 +375,8 @@ export function ArtifactPanel({
       <div className={styles.toolbar}>
         <div className={styles.tabs} role="tablist">
           {botaoAba('preview', 'Preview', Eye)}
+          {isInstagramCreative && botaoAba('instagram', 'Instagram', Smartphone)}
+          {htmlDesign && botaoAba('video', 'Vídeo', Clapperboard)}
           {botaoAba('fonte', 'Fonte', Code2)}
         </div>
 
@@ -336,9 +409,14 @@ export function ArtifactPanel({
 
             {menuAberto && (
               <div className={styles.menu} role="menu">
+                {htmlDesign && itemMenu('Vídeo Animado (WebM)', 'Renderiza slides animados em vídeo no navegador', () => void baixarVideoWebm())}
+                {itemMenu(
+                  isInstagramCreative ? 'Pack Instagram (PNGs em ordem)' : 'ZIP com os PNGs',
+                  `${slideCount} imagem${slideCount > 1 ? 'ns' : ''} em alta`,
+                  () => void baixarDeck('zip'),
+                )}
                 {itemMenu('PPTX editável', 'Texto, formas e imagens editáveis (PowerPoint/Canva)', () => void baixarDeck('pptx'))}
                 {itemMenu('PDF do deck', 'Uma página por slide, texto de verdade', () => void baixarDeck('pdf'))}
-                {itemMenu('ZIP com os PNGs', `${slideCount} imagem${slideCount > 1 ? 'ns' : ''} em alta`, () => void baixarDeck('zip'))}
                 <div className={styles.menuRule} />
                 {itemMenu('PNG deste slide', `Slide ${slideIndex + 1}`, () =>
                   void comErro(() => baixarSlide(postId!, slideIndex, 'png')),
@@ -447,6 +525,26 @@ export function ArtifactPanel({
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative' }}>
         {aba === 'preview' ? (
           children
+        ) : aba === 'instagram' && htmlDesign ? (
+          <div style={{ position: 'absolute', inset: 0, overflow: 'auto', padding: '12px' }}>
+            <InstagramPreviewFrame
+              content={htmlDesign}
+              brandName={brandName}
+              activeSlide={slideIndex}
+              onSlideChange={onSlideChange}
+              motion={hostMotion}
+            />
+          </div>
+        ) : aba === 'video' && htmlDesign ? (
+          <div style={{ position: 'absolute', inset: 0, padding: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0b0b0c' }}>
+            <RemotionDeckPlayer
+              content={htmlDesign}
+              motion={hostMotion}
+              brandName={brandName}
+              autoPlay
+              loop
+            />
+          </div>
         ) : slideEditavel && postId && onSlideCodeSaved ? (
           // html-design com deck persistido: o código é EDITÁVEL — a mesma
           // primitiva que a IA usa (arquivo html/css do slide), sanitizada no
@@ -501,6 +599,8 @@ export function ArtifactPanel({
           showCounter={hostShowCounter}
           onAutoplayChange={setHostAutoplay}
           onShowCounterChange={setHostShowCounter}
+          motion={hostMotion}
+          onMotionChange={setHostMotion}
           publishing={publishing}
           error={hostErro}
           onPublish={handlePublish}
