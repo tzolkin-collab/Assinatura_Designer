@@ -41,7 +41,8 @@ function isHtmlDesign(value: unknown): value is HtmlDesignContentLike {
   return Array.isArray(v.slides) && typeof v.width === 'number' && typeof v.height === 'number';
 }
 
-function sanitize(s: string): string {
+/** Tira script, handlers on*, iframe/object/embed/link/meta e `javascript:` do HTML/CSS gerado. */
+export function sanitize(s: string): string {
   return String(s)
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<\/?(?:iframe|object|embed|link|meta)[^>]*>/gi, '')

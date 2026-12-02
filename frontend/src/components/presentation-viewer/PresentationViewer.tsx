@@ -43,6 +43,8 @@ import {
 import { API_BASE, getApiErrorMessage } from '@/lib/api/client';
 import dynamic from 'next/dynamic';
 import styles from './PresentationViewer.module.css';
+import LiveDeckPlayer, { type LiveDeckHandle } from '@/components/live-deck/LiveDeckPlayer';
+import { normalizeLiveDeck } from '@/lib/live-deck/spec';
 
 const RemotionDeckPlayer = dynamic(
   () => import('@/lib/motion/engines/remotionStudio').then((mod) => mod.RemotionDeckPlayer),
@@ -286,8 +288,22 @@ export default function PresentationViewer({
     setIndex(Math.min(Math.max(i, 0), Math.max(0, slideCount - 1)));
   }, [slideCount]);
 
-  const next = useCallback(() => goTo(safeIndex + 1), [goTo, safeIndex]);
-  const prev = useCallback(() => goTo(safeIndex - 1), [goTo, safeIndex]);
+  // Peça com roteiro de movimento (`content.live`) apresenta no player ao vivo: ele tem builds por
+  // clique e transições entre slides, então avançar/voltar passa a ser comando para ele.
+  const liveDeck = useMemo(
+    () => normalizeLiveDeck((content as unknown as Record<string, unknown>).live, slideCount),
+    [content, slideCount],
+  );
+  const liveRef = useRef<LiveDeckHandle>(null);
+  const usingLive = !!liveDeck && !videoMode;
+  const next = useCallback(
+    () => (usingLive ? liveRef.current?.next() : goTo(safeIndex + 1)),
+    [usingLive, goTo, safeIndex],
+  );
+  const prev = useCallback(
+    () => (usingLive ? liveRef.current?.prev() : goTo(safeIndex - 1)),
+    [usingLive, goTo, safeIndex],
+  );
 
   // Foco inicial no container: sem isto, o primeiro Tab/clique tende a focar o
   // iframe do slide (documento separado) e os atalhos de teclado abaixo nunca
@@ -384,6 +400,15 @@ export default function PresentationViewer({
               loop
             />
           </div>
+        ) : liveDeck ? (
+          <LiveDeckPlayer
+            ref={liveRef}
+            source={content}
+            live={liveDeck}
+            title={name ?? undefined}
+            onState={(st) => setIndex(st.slide - 1)}
+            onFullscreen={toggleFullscreen}
+          />
         ) : (
           <MotionStage
             content={content}

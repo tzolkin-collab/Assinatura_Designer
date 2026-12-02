@@ -192,6 +192,18 @@ describe('save_presentation', () => {
     expect(r.structuredContent!.versionId).toBe('versao-1');
   });
 
+  it('refazer o deck mantém o roteiro ao vivo (set_live_motion) e avisa para conferir', async () => {
+    const flow = await writer();
+    const postId = '11111111-1111-4111-8111-111111111111';
+    const live = { version: 1, slides: [{ enter: [{ fx: 'lines', target: 'h1' }] }] };
+    prismaMock.post.findFirst.mockResolvedValueOnce({ id: postId, content: { mcp: { userId: 'user-1' }, live } } as never);
+    const r = result(
+      await mcpPost(h.app, flow.accessToken, callTool('save_presentation', { brandSlug: 'marca-a', postId, slides: [slide('Oi')] })),
+    );
+    expect((prismaMock.post.update.mock.calls[0]![0] as any).data.content.live).toEqual(live);
+    expect(r.content[0]!.text).toContain('roteiro ao vivo da peça foi mantido');
+  });
+
   it('B3: peça nova não gera versão', async () => {
     const flow = await writer();
     const r = result(await mcpPost(h.app, flow.accessToken, callTool('save_presentation', { brandSlug: 'marca-a', slides: [slide('Oi')] })));

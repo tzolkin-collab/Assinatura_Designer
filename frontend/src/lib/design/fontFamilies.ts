@@ -64,14 +64,18 @@ export function parseFontRefs(raw: unknown): FontFaceRef[] {
   return out.slice(0, MAX_FONT_REFS);
 }
 
-export function fontFaceCss(refs: FontFaceRef[], apiBase: string): string {
+/**
+ * `srcFor` troca a URL do arquivo (ex.: data: já baixado pela página, para um iframe de origem
+ * opaca que não consegue buscar a fonte sozinho). Sem ele, a rota pública da API.
+ */
+export function fontFaceCss(refs: FontFaceRef[], apiBase: string, srcFor?: (ref: FontFaceRef) => string | undefined): string {
   return refs
     .map((r) => ({ ...r, family: r.family.replace(/[^\w ]/g, '').trim() }))
     .filter((r) => r.family)
     .map((r) => {
       const weight = r.weight && WEIGHT_RE.test(r.weight) ? r.weight : '100 900';
       const style = r.style === 'italic' ? 'italic' : 'normal';
-      return `@font-face{font-family:"${r.family}";src:url("${apiBase}/public/fonts/${r.assetId}") format("${r.format}");font-weight:${weight};font-style:${style};font-display:block;}`;
+      return `@font-face{font-family:"${r.family}";src:url("${srcFor?.(r) ?? `${apiBase}/public/fonts/${r.assetId}`}") format("${r.format}");font-weight:${weight};font-style:${style};font-display:block;}`;
     })
     .join('\n');
 }

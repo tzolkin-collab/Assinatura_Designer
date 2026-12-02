@@ -2,12 +2,17 @@ import type { NextConfig } from "next";
 
 const isProd = process.env.NODE_ENV === 'production';
 
+// Em dev o backend serve fontes, imagens e vídeos da marca em http://localhost:4000. Sem
+// liberar o localhost, os slides (iframes srcdoc herdam esta política) caem na fonte reserva.
+const devHosts = isProd ? '' : ' http://localhost:* http://127.0.0.1:*';
+
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "img-src 'self' data: blob: https:",
-  "font-src 'self' data: https://fonts.gstatic.com https:",
+  `img-src 'self' data: blob: https:${devHosts}`,
+  `font-src 'self' data: https://fonts.gstatic.com https:${devHosts}`,
+  `media-src 'self' data: blob: https:${devHosts}`,
   "connect-src 'self' https: wss: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*",
   "frame-src 'self' blob: data:",
   "frame-ancestors 'self'",

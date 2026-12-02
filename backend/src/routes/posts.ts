@@ -38,6 +38,7 @@ const exportFileSchema = z.object({
   confirmarRascunho: z.boolean().optional(),
 });
 const createVersionSchema = z.object({ label: z.string().optional() });
+const duplicateSchema = z.object({ name: z.string().trim().min(1).max(255).optional() });
 const exportCanvaSchema = z.object({
   slideIndex: z.number().int().nonnegative().optional(),
   mode: z.enum(['png', 'pptx']).optional(),
@@ -567,6 +568,58 @@ postsRouter.post('/:id/versions', async (req: AuthRequest, res: Response, next: 
     }
 
     res.status(201).json({ data: version });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/posts/:id/duplicate - cria uma peça nova com o mesmo conteúdo e os mesmos slides.
+//
+// A cópia nasce despublicada e sem vínculo com o Canva. Não leva `content.mcp`: o agente que
+// criou a original não vira dono da cópia. Leva `content.finalGate`: a trava de rascunho vale
+// para o mesmo texto, e copiar não pode ser um jeito de escapar dela.
+postsRouter.post('/:id/duplicate', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const { name } = parseBody(duplicateSchema, req.body ?? {});
+
+    const post = await prisma.post.findFirst({
+      where: { id, brand: brandMemberFilter(req.user?.userId, EDITORS) },
+      include: { slides: { orderBy: { position: 'asc' } } },
+    });
+    if (!post) throw createError(404, 'Post not found');
+    if (post.status === 'GENERATING') throw createError(409, 'A peça ainda está sendo gerada. Espere terminar para duplicar.');
+
+    let content = post.content;
+    if (content && typeof content === 'object' && !Array.isArray(content)) {
+      const { mcp: _mcp, ...rest } = content as Record<string, unknown>;
+      content = rest as Prisma.JsonObject;
+    }
+
+    const copy = await prisma.post.create({
+      data: {
+        name: name ?? `${post.name?.trim() || 'Sem título'} (cópia)`.slice(0, 255),
+        type: post.type,
+        status: post.status,
+        content: (content ?? undefined) as Prisma.InputJsonValue | undefined,
+        previewUrl: post.previewUrl,
+        brandId: post.brandId,
+        folderId: post.folderId,
+        createdById: req.user?.userId ?? null,
+        hostingConfig: (post.hostingConfig ?? undefined) as Prisma.InputJsonValue | undefined,
+        slides: {
+          create: post.slides.map((s) => ({
+            contentJson: s.contentJson as Prisma.InputJsonValue,
+            htmlRender: s.htmlRender,
+            position: s.position,
+            metadata: (s.metadata ?? undefined) as Prisma.InputJsonValue | undefined,
+          })),
+        },
+      },
+      select: { id: true, name: true, brandId: true },
+    });
+
+    res.status(201).json({ data: copy });
   } catch (error) {
     next(error);
   }

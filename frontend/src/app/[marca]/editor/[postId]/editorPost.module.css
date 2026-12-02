@@ -739,3 +739,31 @@
     border-left: 1px solid var(--color-border);
   }
 }
+
+/* Apresentação ao vivo: ocupa a janela inteira por cima do editor. */
+.aoVivo {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: #000;
+}
+.aoVivoFechar {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s ease-out;
+}
+.aoVivo:hover .aoVivoFechar,
+.aoVivoFechar:focus-visible {
+  opacity: 1;
+}

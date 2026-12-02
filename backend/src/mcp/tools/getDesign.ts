@@ -27,6 +27,8 @@ const outputSchema = {
   fonts: z.array(z.string()),
   editorUrl: z.string().nullable(),
   editableViaAgent: z.boolean(),
+  /** Roteiro da apresentação ao vivo (set_live_motion), só com includeSource. */
+  live: z.object({ version: z.number(), slides: z.array(z.record(z.unknown())) }).passthrough().nullable().optional(),
   slides: z.array(
     z.object({
       index: z.number(),
@@ -67,7 +69,15 @@ export const getDesignTool: McpToolDefinition<typeof inputSchema, typeof outputS
     });
     if (!post) throw new ToolUserError('Peça não encontrada nesta marca.', 'post_not_found');
 
-    const content = (post.content ?? {}) as { width?: number; height?: number; fonts?: string[]; mcp?: { userId?: string } };
+    const content = (post.content ?? {}) as {
+      width?: number;
+      height?: number;
+      fonts?: string[];
+      mcp?: { userId?: string };
+      live?: { version?: unknown; slides?: unknown };
+    };
+    const live =
+      content.live && Array.isArray(content.live.slides) ? (content.live as { version: number; slides: Record<string, unknown>[] }) : null;
     const slides = post.slides.map((s) => {
       const cj = (s.contentJson ?? {}) as { html?: string; css?: string };
       const html = typeof cj.html === 'string' ? cj.html : '';
@@ -94,6 +104,7 @@ export const getDesignTool: McpToolDefinition<typeof inputSchema, typeof outputS
         (ctx.canEditAll &&
           ROLES_FOR_SCOPE[WRITE_SCOPE].includes(brand.role) &&
           (post.type === 'PRESENTATION' || post.type === 'CAROUSEL')),
+      ...(args.includeSource ? { live } : {}),
       slides,
     };
     const text = [
@@ -104,6 +115,9 @@ export const getDesignTool: McpToolDefinition<typeof inputSchema, typeof outputS
         : ctx.canEditAll
           ? 'Somente leitura: não é apresentação/carrossel, ou o papel do usuário nesta marca não permite editar.'
           : 'Somente leitura para esta conexão (ela só atualiza peças que criou).',
+      live
+        ? 'Tem roteiro de apresentação ao vivo (set_live_motion)' + (args.includeSource ? ': veja `live`.' : '; leia com includeSource.')
+        : 'Sem roteiro de apresentação ao vivo (set_live_motion cria).',
       ...slides.map((s) => `Slide ${s.index}: ${s.text || '(vazio)'}`),
     ].join('\n');
     return { text, structured };

@@ -111,6 +111,7 @@ export const savePresentationTool: McpToolDefinition<typeof inputSchema, typeof 
     if (args.postId) {
       existing = await loadMutableDesign(ctx, args.postId);
     }
+    const keptLive = (existing?.content as { live?: unknown } | null | undefined)?.live;
 
     // ── Validação e sanitização (a mesma do pipeline) ────────────────────────────────────────────
     let validated;
@@ -180,6 +181,8 @@ export const savePresentationTool: McpToolDefinition<typeof inputSchema, typeof 
       ...stored,
       // Procedência: quem criou (para a atualização e para o usuário saber que veio de um agente).
       mcp: { userId: ctx.userId, clientId: ctx.clientId, familyId: ctx.familyId, savedAt: new Date().toISOString() },
+      // O roteiro ao vivo (set_live_motion) não vem neste corpo: refazer o deck não pode apagá-lo calado.
+      ...(keptLive ? { live: keptLive } : {}),
     };
 
     // Peça com divergência de texto não é entrega: fica em rascunho até uma chamada limpa.
@@ -241,6 +244,9 @@ export const savePresentationTool: McpToolDefinition<typeof inputSchema, typeof 
           : `Texto: ${issues.length} divergência(s). Corrija e chame save_presentation de novo com este postId.\n${summarizeIssues(issues)}`
         : '',
       ...warnings.map((w) => `Aviso: ${w}`),
+      keptLive
+        ? 'O roteiro ao vivo da peça foi mantido. Se mudou classes ou a ordem dos slides, grave de novo com set_live_motion (ele aponta seletor que não acha nada).'
+        : '',
     ]
       .filter(Boolean)
       .join('\n');

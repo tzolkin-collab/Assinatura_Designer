@@ -14,7 +14,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Clock, Crosshair, Download,
+  ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Clock, Copy, Crosshair, Download,
   Film, History, ImagePlus, Loader2, MessageSquareText, Play, Presentation, RotateCcw, Smartphone, Sparkles, X,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
@@ -27,6 +27,8 @@ import SlideCodeEditor, { type SlideCode } from '@/components/design-document/Sl
 import PhotoSlotsPanel from '@/components/design-document/PhotoSlotsPanel';
 import GenerationCostChip from '@/components/generation-cost/GenerationCostChip';
 import MotionPanel from '@/components/motion/MotionPanel';
+import LiveDeckPlayer from '@/components/live-deck/LiveDeckPlayer';
+import { normalizeLiveDeck } from '@/lib/live-deck/spec';
 import { baixarSlide, exportarDeck, type DeckFileFormat } from '@/lib/design/deckFile';
 import type { HtmlDesignPostContent } from '@/types';
 import {
@@ -183,6 +185,7 @@ export default function EditorPage() {
 
   // Downloads
   const [exportando, setExportando] = useState<{ formato: string; done: number; total: number } | null>(null);
+  const [duplicando, setDuplicando] = useState(false);
   const [menuBaixar, setMenuBaixar] = useState(false);
 
   const carregar = useCallback(async () => {
@@ -419,6 +422,43 @@ export default function EditorPage() {
     }
   }, [content, postId]);
 
+  // Apresentação ao vivo: só existe quando a peça tem roteiro de movimento (`content.live`).
+  const liveDeck = useMemo(
+    () => normalizeLiveDeck((content as Record<string, unknown> | null)?.live, slideCount),
+    [content, slideCount],
+  );
+  const [aoVivo, setAoVivo] = useState(false);
+  const aoVivoRef = useRef<HTMLDivElement>(null);
+  const fecharAoVivo = useCallback(() => {
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    setAoVivo(false);
+  }, []);
+  const telaCheiaAoVivo = useCallback(() => {
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    else aoVivoRef.current?.requestFullscreen?.().catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!aoVivo) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') fecharAoVivo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [aoVivo, fecharAoVivo]);
+
+  // Cria uma peça nova com o mesmo conteúdo e abre ela. A original fica como está.
+  const duplicar = useCallback(async () => {
+    setDuplicando(true);
+    setErro(null);
+    try {
+      const copia = await api.post<{ id: string }>(`/posts/${postId}/duplicate`, {});
+      router.push(`/${marca}/editor/${copia.id}`);
+    } catch (e) {
+      setErro(getApiErrorMessage(e, 'Não consegui duplicar a peça.'));
+      setDuplicando(false);
+    }
+  }, [postId, marca, router]);
+
   // ── Render ──────────────────────────────────────────────────────────────────
 
   if (carregando) {
@@ -474,6 +514,25 @@ export default function EditorPage() {
 
         <div className={styles.actions}>
           <GenerationCostChip postId={postId} refreshKey={custoKey} />
+          {liveDeck && (
+            <button
+              type="button"
+              onClick={() => setAoVivo(true)}
+              className={styles.btn}
+              title="Apresenta com o movimento coreografado desta peça. Clique ou → avança, ← volta, F tela cheia, Esc sai."
+            >
+              <Presentation size={14} /> Ao vivo
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void duplicar()}
+            disabled={duplicando}
+            className={styles.btn}
+            title="Cria uma cópia desta peça e abre a cópia. A original não muda."
+          >
+            {duplicando ? <Loader2 size={14} className="animate-spin" /> : <Copy size={14} />} Duplicar
+          </button>
           <div className={styles.menuWrap}>
             <button
               type="button"
@@ -823,6 +882,23 @@ export default function EditorPage() {
           </div>
         </div>
       </div>
+
+      {aoVivo && liveDeck && normalizedContent && (
+        <div ref={aoVivoRef} className={styles.aoVivo} role="dialog" aria-label="Apresentação ao vivo">
+          <LiveDeckPlayer
+            source={normalizedContent}
+            live={liveDeck}
+            start={activeSlide + 1}
+            title={tituloPost}
+            onEscape={fecharAoVivo}
+            onFullscreen={telaCheiaAoVivo}
+            onState={(s) => setActiveSlide(s.slide - 1)}
+          />
+          <button type="button" onClick={fecharAoVivo} className={styles.aoVivoFechar} aria-label="Sair da apresentação ao vivo">
+            <X size={18} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

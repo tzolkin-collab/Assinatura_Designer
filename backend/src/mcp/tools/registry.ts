@@ -113,7 +113,8 @@ async function runTool(tool: AnyTool, args: Record<string, unknown>, extra: Extr
     }
 
     const output = await (tool as McpToolDefinition).handler(ctx, args as never);
-    return { content: [{ type: 'text', text: output.text }], structuredContent: output.structured };
+    const images = (output.images ?? []).map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }));
+    return { content: [{ type: 'text' as const, text: output.text }, ...images], structuredContent: output.structured };
   } catch (error) {
     if (error instanceof ToolUserError) {
       errorCode = error.code;
