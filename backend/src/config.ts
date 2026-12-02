@@ -7,13 +7,17 @@ const backendDir = path.resolve(__dirname, '..');
 const repoRootDir = path.resolve(backendDir, '..');
 
 // Carrega .env.local e .env do backend primeiro, depois o .env da raiz (ex.: root=dev) sem sobrescrever.
-const envPaths = new Set([
-  path.resolve(process.cwd(), '.env.local'),
-  path.resolve(process.cwd(), '.env'),
-  path.resolve(backendDir, '.env.local'),
-  path.resolve(backendDir, '.env'),
-  path.resolve(repoRootDir, '.env'),
-]);
+// Nos testes (Vitest) nenhum .env é lido: a suíte não pode depender dos segredos locais nem
+// herdar MCP_ENABLED/DATABASE_URL de produção da máquina de quem roda.
+const envPaths = process.env.VITEST
+  ? new Set<string>()
+  : new Set([
+      path.resolve(process.cwd(), '.env.local'),
+      path.resolve(process.cwd(), '.env'),
+      path.resolve(backendDir, '.env.local'),
+      path.resolve(backendDir, '.env'),
+      path.resolve(repoRootDir, '.env'),
+    ]);
 for (const envPath of envPaths) {
   if (fs.existsSync(envPath)) {
     dotenv.config({ path: envPath });

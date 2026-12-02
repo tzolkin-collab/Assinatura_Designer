@@ -20,30 +20,25 @@ export function getDevAutoLoginEmail(env: Env = process.env): string | null {
   return null;
 }
 
-export async function ensureDevRootUser(email: string) {
-  const user = await prisma.user.upsert({
+const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+/**
+ * O auto-login só atende a própria máquina. O backend de desenvolvimento escuta em todas as
+ * interfaces e aceita qualquer origem no CORS, então sem esta trava qualquer pessoa na mesma
+ * rede pegaria um token de quem está logado no dev.
+ */
+export function isLoopbackAddress(address: string | undefined): boolean {
+  return Boolean(address && LOOPBACK_ADDRESSES.has(address));
+}
+
+/**
+ * Só lê: devolve a conta que já existe com esse e-mail, com o papel que ela já tem.
+ * O backend local aponta para o banco de produção, então o auto-login não cria usuário
+ * nem promove ninguém a ADMIN/OWNER — isso fica para a tela de Equipe, de propósito.
+ */
+export async function findDevUser(email: string) {
+  return prisma.user.findUnique({
     where: { email },
-    update: { role: 'ADMIN' },
-    create: { email, name: 'Root Dev', role: 'ADMIN' },
     select: { id: true, email: true, name: true, role: true },
   });
-
-  const brands = await prisma.brand.findMany({ select: { id: true } });
-  if (brands.length > 0) {
-    await prisma.brandMember.createMany({
-      data: brands.map((brand) => ({
-        userId: user.id,
-        brandId: brand.id,
-        role: 'OWNER' as const,
-      })),
-      skipDuplicates: true,
-    });
-  }
-
-  await prisma.brandMember.updateMany({
-    where: { userId: user.id, role: { not: 'OWNER' } },
-    data: { role: 'OWNER' },
-  });
-
-  return user;
 }

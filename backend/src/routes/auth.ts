@@ -9,7 +9,7 @@ import { rateLimit } from '../middleware/rateLimit.js';
 import { ensureInternalTeamMemberships } from '../auth/internalTeam.js';
 import { hashInviteToken } from '../auth/invites.js';
 import { isRootAdminLogin, rootAdminDbEmail, verifyRootAdminPassword } from '../auth/rootAdmin.js';
-import { ensureDevRootUser, getDevAutoLoginEmail } from '../auth/devAutoLogin.js';
+import { findDevUser, getDevAutoLoginEmail, isLoopbackAddress } from '../auth/devAutoLogin.js';
 import { z } from 'zod';
 import { parseBody } from '../infra/validate.js';
 import { encryptToken } from '../infra/tokenCrypto.js';
@@ -388,11 +388,6 @@ authRouter.get('/google/callback', async (req: Request, res: Response, next: Nex
       }
     }
 
-    if (getDevAutoLoginEmail() === normalizedEmail) {
-      const devUser = await ensureDevRootUser(normalizedEmail);
-      user = { ...user, ...devUser };
-    }
-
     const token = signAuthToken({ userId: user.id, role: user.role });
 
     // Limpa o cookie de estado
@@ -406,16 +401,21 @@ authRouter.get('/google/callback', async (req: Request, res: Response, next: Nex
   }
 });
 
-// Auto-login exclusivo de desenvolvimento (NODE_ENV=development + DEV_AUTO_LOGIN_EMAIL no .env).
-// Em qualquer outro ambiente devolve 404.
-authRouter.post('/dev-login', async (_req: Request, res: Response, next: NextFunction) => {
+// Auto-login exclusivo de desenvolvimento (NODE_ENV=development + DEV_AUTO_LOGIN_EMAIL ou root=dev).
+// Em qualquer outro ambiente, ou vindo de outra máquina, devolve 404. Só loga uma conta que já
+// existe, com o papel que ela já tem (ver auth/devAutoLogin.ts).
+authRouter.post('/dev-login', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const devEmail = getDevAutoLoginEmail();
-    if (!devEmail) {
+    // socket.remoteAddress, não req.ip: com trust proxy, req.ip vem do X-Forwarded-For.
+    if (!devEmail || !isLoopbackAddress(req.socket.remoteAddress)) {
       throw createError(404, 'Not found');
     }
 
-    const user = await ensureDevRootUser(devEmail);
+    const user = await findDevUser(devEmail);
+    if (!user) {
+      throw createError(404, `Auto-login: nenhuma conta com o e-mail ${devEmail}. Entre uma vez pelo login normal.`);
+    }
     const token = signAuthToken({ userId: user.id, role: user.role });
     res.json({ data: { user, token } });
   } catch (error) {

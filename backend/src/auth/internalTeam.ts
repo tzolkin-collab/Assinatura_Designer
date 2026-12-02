@@ -13,7 +13,6 @@
 import prisma from '../infra/prisma.js';
 import { logger } from '../infra/logger.js';
 import { rootAdminDbEmail } from './rootAdmin.js';
-import { getDevAutoLoginEmail } from './devAutoLogin.js';
 
 export async function ensureInternalTeamMemberships(): Promise<void> {
   // O login root (lib/rootAdmin.ts) fica fora da regra: não vira membro de marca nenhuma.
@@ -37,16 +36,5 @@ export async function ensureInternalTeamMemberships(): Promise<void> {
   if (missing.length > 0) {
     await prisma.brandMember.createMany({ data: missing, skipDuplicates: true });
     logger.info('Equipe interna sincronizada: memberships criadas', { criadas: missing.length });
-  }
-
-  const devEmail = getDevAutoLoginEmail();
-  if (devEmail) {
-    const devUser = await prisma.user.findUnique({ where: { email: devEmail }, select: { id: true } });
-    if (devUser) {
-      await prisma.brandMember.updateMany({
-        where: { userId: devUser.id, role: { not: 'OWNER' } },
-        data: { role: 'OWNER' },
-      });
-    }
   }
 }
