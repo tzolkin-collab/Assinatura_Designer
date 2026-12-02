@@ -33,8 +33,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-.env.jules
-backend/.env.local
+
+# Segredos: nenhum .env entra no git, em qualquer pasta (só os .env.example)
+.env
+.env.*
+!.env.example
 
 # Insumos e saidas de teste locais (fontes comerciais: nunca commitar)
 insumos-amanda/
