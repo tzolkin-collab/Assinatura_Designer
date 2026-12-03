@@ -24,8 +24,10 @@ import {
 // nome, UM ícone e UM endereço.
 //
 // Desenho (dez/2026): o menu tem três blocos e nada mais.
-//   1. Sempre visível: Galeria de projetos. Com projeto aberto: Visão geral, Criar, Materiais,
-//      Publicadas. Os rótulos vêm dos mockups da Gabriela (doc do Cérebro, §1.1.1 e §1.1.2).
+//   1. Com projeto aberto: Visão geral, Criar, Materiais, Publicadas. Os rótulos vêm dos mockups
+//      da Gabriela (doc do Cérebro, §1.1.2). A galeria de projetos NÃO é item de menu: o app abre
+//      direto no último projeto e a troca é pelo seletor do topo, que também leva à lista completa
+//      (decisão do Gustavo em 02/12/2026: com poucos projetos, uma tela só de lista era um passo a mais).
 //   2. Projeto: o que define a identidade e alimenta a IA (Cérebro, Identidade visual, Fotos e
 //      arquivos). Os nomes seguem o documento da Gabriela ("CÉREBRO DE IA DO SISTEMA DESIGNER", §1.1):
 //      a unidade é o PROJETO, não a marca, e a biblioteca se chama "Fotos e arquivos".
@@ -39,9 +41,9 @@ export interface NavDef {
   href: string;
 }
 
-/** Páginas que não dependem de marca. */
+/** Lista de projetos: aparece dentro do seletor do topo, não como item do menu. */
 export const GLOBAL_NAV: NavDef[] = [
-  { label: 'Galeria de projetos', icon: LayoutGrid, href: '/galeria' },
+  { label: 'Todos os projetos', icon: LayoutGrid, href: '/galeria' },
 ];
 
 /** Rodapé do menu: vale com ou sem marca aberta. */

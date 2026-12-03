@@ -7,13 +7,14 @@
 Oi, Gabi! Reorganizei o Designer seguindo o seu documento do Cérebro e os prints que você desenhou. Antes de te pedir para testar, quero te contar o que mudou e tirar cinco dúvidas rápidas.
 
 **O que ficou como você desenhou**
-- Tudo organizado por projeto: Galeria de projetos, e dentro de cada um Visão geral, Criar, Cérebro da IA, Identidade visual e Fotos e arquivos.
+- Tudo organizado por projeto: dentro de cada um, Visão geral, Criar, Cérebro da IA, Identidade visual e Fotos e arquivos. O Designer já abre no último projeto em que você trabalhou, e você troca de projeto por um seletor no topo do menu.
 - Menos botões: equipe, gastos e configurações ficaram numa tela só, separada.
 - Na Visão geral dá para abrir "Nova apresentação" e "Nova imagem" direto, e os materiais recentes aparecem com a capa.
 - Projeto novo nasce privado: só entra quem criou ou quem for convidado.
 
 **O que ficou diferente do seu documento**
 - As peças são montadas com texto editável, e não como imagem gerada pelo Nano Banana. Foi o jeito de garantir o texto exatamente como aprovado e a edição depois no Canva.
+- Não há uma tela inicial de galeria de projetos como no seu print: com poucos projetos, ela virava um passo a mais. A lista completa continua acessível pelo seletor.
 - O bloco "Referências" ainda não existe, e o aviso de conflito entre versões de texto não foi feito.
 - E-book A4 não existe ainda.
 

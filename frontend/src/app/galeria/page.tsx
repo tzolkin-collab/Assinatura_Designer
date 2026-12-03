@@ -201,7 +201,7 @@ export default function GaleriaPage() {
   return (
     <div>
       <PageHeader
-        title="Galeria de projetos"
+        title="Projetos"
         description="Cada projeto tem a sua identidade; os desdobramentos herdam a do projeto-base."
         actions={
           <Link href="/onboarding">

@@ -172,6 +172,14 @@ select {
      menor que o texto ao redor. */
 }
 
+/* Caixa de seleção, opção e barra deslizante no preto do sistema, não no azul do navegador. */
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'],
+progress {
+  accent-color: var(--color-text);
+}
+
 ul,
 ol {
   list-style: none;

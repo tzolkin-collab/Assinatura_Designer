@@ -38,7 +38,7 @@ function LoginContent() {
         if (isSafeRedirectPath(redirectTo) && !redirectTo.includes('\\')) {
           router.replace(redirectTo);
         } else {
-          router.replace('/galeria');
+          router.replace('/');
         }
       })
       .catch(() => {
@@ -75,7 +75,7 @@ function LoginContent() {
       if (isSafeRedirectPath(redirectTo) && !redirectTo.includes('\\')) {
         router.push(redirectTo);
       } else {
-        router.push('/galeria');
+        router.push('/');
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Falha ao autenticar.';

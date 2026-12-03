@@ -34,7 +34,7 @@ Vale para `frontend/`. A regra geral: a interface é preto e branco e a única c
 
 ## Navegação
 
-- Menu lateral: seletor de marca no topo, Galeria de projetos sempre visível, depois Visão geral, Criar, Materiais e Publicadas, depois "Projeto" (Cérebro da IA, Identidade visual, Fotos e arquivos), e no rodapé Configurações e Documentação.
+- Menu lateral: seletor de marca no topo, Visão geral, Criar, Materiais e Publicadas (a lista de projetos fica dentro do seletor; o app abre no último projeto), depois "Projeto" (Cérebro da IA, Identidade visual, Fotos e arquivos), e no rodapé Configurações e Documentação.
 - Configurações é uma tela só (`components/settings/SettingsShell.tsx`): "Conta" e "Projeto aberto" na navegação lateral. Seção nova entra em `ACCOUNT_SETTINGS` ou `BRAND_SETTINGS`, nunca como página solta com "Voltar".
 - Item novo de menu só com página própria; `routes.test.ts` confere isso.
 

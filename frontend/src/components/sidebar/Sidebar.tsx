@@ -140,6 +140,12 @@ function BrandSwitcher({ marca, meta }: { marca: string | null; meta: { name: st
             ))}
           </div>
           <div className={styles.switcherFooter}>
+            {GLOBAL_NAV.map((item) => (
+              <Link key={item.href} href={item.href} role="menuitem" className={styles.switcherItem}>
+                <item.icon size={16} aria-hidden="true" />
+                <span className={styles.switcherItemName}>{item.label}</span>
+              </Link>
+            ))}
             <Link href="/onboarding" role="menuitem" className={styles.switcherItem}>
               <Plus size={16} aria-hidden="true" />
               <span className={styles.switcherItemName}>Novo projeto</span>
@@ -213,12 +219,6 @@ export default function Sidebar() {
         </div>
 
         <nav className={styles.nav} aria-label="Navegação principal">
-          {/* A galeria de projetos fica sempre à mão, com ou sem projeto aberto (mockup da Gabriela). */}
-          <div className={styles.navSection}>
-            {GLOBAL_NAV.map((item) => (
-              <NavLink key={item.href} item={item} pathname={pathname} />
-            ))}
-          </div>
           {marca && (
             <>
               <div className={styles.navSection}>
