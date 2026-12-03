@@ -72,11 +72,23 @@ describe('montagem em camadas', () => {
       'project',
       'collab',
       'mode',
+      'narrative',
       'photo-rule',
       'assets',
       'briefing',
       'review',
     ]);
+  });
+
+  it('as regras de narrativa do §8 entram literais, só em apresentação', () => {
+    const deck = assembleDesignerBrain({ project: AMANDA, creation: presentation() });
+    expect(deck.prompt).toContain('A IA deve começar pela função de cada slide, e só depois escolher o layout.');
+    expect(deck.prompt).toContain('Fechamento precisa ser intencional e forte; não terminar apenas porque acabaram os textos.');
+    const image = assembleDesignerBrain({
+      project: AMANDA,
+      creation: { ...presentation(), mode: 'single-image', aspectRatio: '4:5' },
+    });
+    expect(image.sections.some((s) => s.id === 'narrative')).toBe(false);
   });
 
   it('o prompt final começa pelo global e termina pela revisão', () => {

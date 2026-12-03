@@ -3,6 +3,7 @@ import {
   GLOBAL_BRAIN_PROMPT,
   MODE_EBOOK_A4_PROMPT,
   MODE_PRESENTATION_PROMPT,
+  PRESENTATION_NARRATIVE_RULES_PROMPT,
   MODE_SINGLE_IMAGE_PROMPT,
   REAL_PHOTO_RULE_PROMPT,
 } from './prompts.js';
@@ -123,6 +124,10 @@ export function assembleDesignerBrain(input: AssembleInput): AssembledBrain {
   sections.push({ id: 'project', text: project.memory });
   if (collab) sections.push({ id: 'collab', text: renderCollab(collab) });
   sections.push({ id: 'mode', text: MODE_PROMPTS[creation.mode] });
+  // §8 — só apresentações: a função de cada slide vem antes do layout.
+  if (creation.mode === 'presentation') {
+    sections.push({ id: 'narrative', text: PRESENTATION_NARRATIVE_RULES_PROMPT });
+  }
 
   // §5.1 — anexada automaticamente a todo pedido com fotografia ou área fotográfica.
   const allAssets = [
