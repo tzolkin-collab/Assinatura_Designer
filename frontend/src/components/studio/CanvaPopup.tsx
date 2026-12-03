@@ -30,6 +30,8 @@ interface Props {
    *  O popup espera a Promise: mostra o spinner NO card clicado e só fecha
    *  sozinho se der certo — erro fica visível pro usuário tentar de novo. */
   onSelectDesign?: (design: CanvaDesign) => Promise<void> | void;
+  /** Opção de quem abriu o popup, mostrada acima da grade (ex.: "importar como referência"). */
+  note?: React.ReactNode;
 }
 
 function formatUpdated(unixSeconds: number | undefined): string {
@@ -38,7 +40,7 @@ function formatUpdated(unixSeconds: number | undefined): string {
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 }
 
-export function CanvaPopup({ onClose, onInject, onSelectDesign }: Props) {
+export function CanvaPopup({ onClose, onInject, onSelectDesign, note }: Props) {
   const [status, setStatus] = useState<'loading' | 'connected' | 'disconnected' | 'error'>('loading');
   const [designs, setDesigns] = useState<CanvaDesign[]>([]);
   const [loadingDesigns, setLoadingDesigns] = useState(false);
@@ -188,6 +190,7 @@ export function CanvaPopup({ onClose, onInject, onSelectDesign }: Props) {
           </div>
         ) : (
           <>
+            {note}
             <p className={styles.sectionLabel}>
               {onSelectDesign ? 'Selecione um design para importar' : 'Selecione um design para contexto'}
             </p>
