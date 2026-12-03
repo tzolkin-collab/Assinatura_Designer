@@ -24,7 +24,7 @@ import CreativeFormatBar, {
   formatDirectiveForPreset,
   type CreativeFormatPresetId,
 } from '@/components/studio/CreativeFormatBar';
-import { composeBriefing, EMPTY_BRIEFING, isBriefingEmpty, type Briefing } from '@/lib/studio/briefing';
+import { briefingModeForPreset, composeBriefing, EMPTY_BRIEFING, isBriefingEmpty, type Briefing } from '@/lib/studio/briefing';
 import BrandBundlePanel from '@/components/studio/BrandBundlePanel';
 import { useFabricaWs } from '@/hooks/useStudioWs';
 import { fetchBrandCached } from '@/lib/brand/brandFetchCache';
@@ -337,7 +337,7 @@ export default function FabricaPage() {
       return;
     }
 
-    let fullMessage = composeBriefing(text, briefing);
+    let fullMessage = composeBriefing(text, briefing, briefingModeForPreset(creativeFormat));
     const directive = formatDirectiveForPreset(creativeFormat);
     if (directive && !fullMessage.includes('[FORMATO SOLICITADO:')) {
       fullMessage = fullMessage ? `${directive}\n\n${fullMessage}` : directive;
@@ -856,7 +856,7 @@ export default function FabricaPage() {
                 na raiz e só era achado caçando na galeria. */}
               <FolderPicker marca={marca} sessionId={sessionId} disabled={busy || !canGenerate} />
 
-              <BriefingPanel value={briefing} onChange={setBriefing} disabled={busy || !canGenerate} />
+              <BriefingPanel value={briefing} onChange={setBriefing} disabled={busy || !canGenerate} mode={briefingModeForPreset(creativeFormat)} />
             </div>
 
             <div className={`${s.inputBar} ${!canGenerate ? s.inputBarDisabled : ''}`}>

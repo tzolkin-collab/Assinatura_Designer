@@ -175,12 +175,21 @@ export async function syncPostSlides(postId: string, content: unknown): Promise<
       const htmlRenderValue = htmlDoc ? htmlDoc : existing?.htmlRender ?? null;
 
       if (existing) {
+        const metadataValue = slideContent.metadata !== undefined ? slideContent.metadata : existing.metadata;
+        // Linha idêntica não vai ao banco: num deck grande, mexer num slide não regrava os outros.
+        if (
+          existing.htmlRender === htmlRenderValue &&
+          sameJson(existing.contentJson, slideContent) &&
+          sameJson(existing.metadata, metadataValue)
+        ) {
+          continue;
+        }
         await tx.slide.update({
           where: { id: existing.id },
           data: {
             contentJson: slideContent as Prisma.InputJsonValue,
             htmlRender: htmlRenderValue,
-            metadata: (slideContent.metadata !== undefined ? slideContent.metadata : existing.metadata) as Prisma.InputJsonValue,
+            metadata: metadataValue as Prisma.InputJsonValue,
           },
         });
       } else {
@@ -205,5 +214,31 @@ export async function syncPostSlides(postId: string, content: unknown): Promise<
         where: { id: { in: slidesToDelete } },
       });
     }
-  });
+  }, slideSyncTransactionOptions(slides.length));
+}
+
+/**
+ * O padrão do Prisma para transação interativa é 5 s. Duplicar, mover ou excluir um slide desloca
+ * todos os seguintes: num deck de 18 slides, com o banco em outra rede, isso passou de 5 s e a
+ * operação inteira era desfeita com erro 500. O teto cresce com o deck e para em 2 minutos.
+ */
+export function slideSyncTransactionOptions(slideCount: number): { maxWait: number; timeout: number } {
+  const perSlideMs = 1_500;
+  return { maxWait: 10_000, timeout: Math.min(120_000, Math.max(20_000, slideCount * perSlideMs)) };
+}
+
+/** Igualdade de JSON que ignora a ordem das chaves (o `jsonb` do Postgres devolve em outra ordem). */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => sameJson(v, b[i]));
+  }
+  const ra = a as Record<string, unknown>;
+  const rb = b as Record<string, unknown>;
+  // `undefined` não existe em JSON: chave com undefined é chave ausente.
+  const ka = Object.keys(ra).filter((k) => ra[k] !== undefined);
+  const kb = Object.keys(rb).filter((k) => rb[k] !== undefined);
+  return ka.length === kb.length && ka.every((k) => k in rb && sameJson(ra[k], rb[k]));
 }

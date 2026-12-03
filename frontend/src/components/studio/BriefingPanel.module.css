@@ -80,3 +80,57 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.fieldWide {
+  grid-column: 1 / -1;
+}
+
+.input {
+  height: 34px;
+  padding: 0 var(--space-2);
+  font: inherit;
+  font-size: 13px;
+  color: var(--color-text);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--color-border-hover);
+}
+
+.input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.areaShort {
+  min-height: 56px;
+}
+
+@media (max-width: 640px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* O formulário completo é longo: rola dentro do painel em vez de empurrar o campo de mensagem para fora da tela. */
+.body {
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+}

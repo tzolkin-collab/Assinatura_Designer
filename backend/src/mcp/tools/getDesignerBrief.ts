@@ -15,7 +15,7 @@ import {
   loadReferenceImages,
 } from '../../designerBrain/libraryReferences.js';
 import { describeLegacyConflict, legacyContextOf, reviewLegacyNotes } from '../../brand/legacyConflicts.js';
-import { PHOTO_SLOT_RULE, brainTextRule, describeLogoVariant, logoBackgroundRule } from '../../design/htmlDesign.js';
+import { PHOTO_SLOT_RULE, brainTextRule, describeLogoVariant, ebookFormatRules, logoBackgroundRule } from '../../design/htmlDesign.js';
 import { READ_SCOPE } from '../config.js';
 import { DESIGNER_WORKFLOW_CHECKLIST, HTML_OUTPUT_CONTRACT } from './htmlContract.js';
 import type { McpToolDefinition } from './types.js';
@@ -36,13 +36,13 @@ const inputSchema = {
     .max(100)
     .describe('Slug da marca, exatamente como devolvido por list_brands.'),
   format: z
-    .enum(['presentation', 'carousel'])
+    .enum(['presentation', 'carousel', 'ebook'])
     .default('presentation')
-    .describe('"presentation" (16:9, slides) ou "carousel" (peças sociais; use aspectRatio).'),
+    .describe('"presentation" (16:9, slides), "carousel" (peças sociais; use aspectRatio) ou "ebook" (e-book / material A4 vertical, para ler e imprimir).'),
   aspectRatio: z
     .enum(['1:1', '4:5', '3:4', '9:16', '16:9'])
     .optional()
-    .describe('Só para carousel. Padrão 1:1. Apresentação é sempre 16:9.'),
+    .describe('Só para carousel. Padrão 1:1. Apresentação é sempre 16:9 e e-book é sempre A4.'),
   pageCount: z.number().int().min(1).max(60).optional().describe('Quantidade de slides pedida, quando fechada.'),
   referenceImages: z
     .number()
@@ -62,6 +62,7 @@ const outputSchema = {
   pending: z.array(z.string()),
   warnings: z.array(z.string()),
   htmlContract: z.string(),
+  formatRule: z.string(),
   textRule: z.string(),
   photoSlotRule: z.string(),
   checklist: z.array(z.string()),
@@ -108,7 +109,9 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
     const grant = ctx.brand!;
     const format = args.format ?? 'presentation';
     const canvas = resolveCanvasSize(format, args.aspectRatio);
-    const aspectRatio = format === 'presentation' ? '16:9' : (args.aspectRatio ?? '1:1');
+    const aspectRatio = format === 'presentation' ? '16:9' : format === 'ebook' ? 'A4' : (args.aspectRatio ?? '1:1');
+    // Em A4 as regras de página (margem em mm, corpo em pt, sem movimento) prevalecem sobre as de slide.
+    const formatRule = format === 'ebook' ? ebookFormatRules(canvas.width, canvas.height).trim() : '';
 
     const [brand, layers] = await Promise.all([resolveBrandContext(grant.slug), loadBrainLayers(grant.slug)]);
     const profile = layers?.projectProfile ?? null;
@@ -188,6 +191,7 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
       pending,
       warnings,
       htmlContract: HTML_OUTPUT_CONTRACT,
+      formatRule,
       textRule: brainTextRule(hasLogo),
       photoSlotRule: PHOTO_SLOT_RULE,
       checklist: [...DESIGNER_WORKFLOW_CHECKLIST],
@@ -222,6 +226,7 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
       '=== ' + HTML_OUTPUT_CONTRACT.split('\n')[0]!.replace(/:$/, '') + ' ===',
       HTML_OUTPUT_CONTRACT.split('\n').slice(1).join('\n'),
       '',
+      formatRule ? `=== PÁGINA A4 ===\n${formatRule}\n` : '',
       `Paleta: ${structured.palette.length ? structured.palette.join(', ') : '(nenhuma definida)'}`,
       own.length
         ? `Fontes PRÓPRIAS (já embutidas; use font-family exatamente assim): ${own

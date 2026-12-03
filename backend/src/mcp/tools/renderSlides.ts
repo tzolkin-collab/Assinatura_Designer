@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { z } from 'zod';
 import { scanAndShoot } from '../../export/htmlRaster.js';
+import { QA_SCRIPT } from '../../design/measuredQa.js';
 import { mergeSlidesIntoPost } from '../../design/postHelper.js';
 import { resolveRenderableDeckWithFonts } from '../../design/renderableDeck.js';
 import prisma from '../../infra/prisma.js';
@@ -12,64 +13,7 @@ export const MAX_SLIDES_PER_CALL = 6;
 /** Largura da imagem que o agente vê. Dá para ler um rótulo de 22px num slide de 1920. */
 const VIEW_WIDTH = 1024;
 
-/**
- * Conferência OBJETIVA, medida no Chromium depois do layout e das fontes. Roda na página do slide.
- * Só aponta o que dá para medir sem opinião: texto fora do canvas, texto cortado pela caixa, texto
- * sobre texto e letra pequena demais. Composição e gosto ficam com o checklist visual.
- */
-export const QA_SCRIPT = String.raw`(() => {
-  const W = window.innerWidth, H = window.innerHeight;
-  const root = document.querySelector('.slide-root') || document.body;
-  const minFont = Math.round(Math.min(W, H) * 0.0167);
-  const issues = [];
-  const snip = (el) => (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60);
-  const px = (n) => Math.round(n);
-  const own = [...root.querySelectorAll('*')].filter((el) => {
-    if (el.closest('svg') && el.tagName.toLowerCase() !== 'text') return false;
-    const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
-    return [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
-  });
-  const boxes = [];
-  for (const el of own) {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const r = range.getBoundingClientRect();
-    if (!r.width || !r.height) continue;
-    const text = snip(el);
-    // Parte VISÍVEL do texto: o que sobra depois de cada caixa que recorta (overflow) e do canvas.
-    const vis = { left: Math.max(r.left, 0), top: Math.max(r.top, 0), right: Math.min(r.right, W), bottom: Math.min(r.bottom, H) };
-    let cut = false;
-    if (r.left < -1 || r.top < -1 || r.right > W + 1 || r.bottom > H + 1) {
-      issues.push({ kind: 'fora_do_canvas', text, detail: 'texto em x ' + px(r.left) + '..' + px(r.right) + ', y ' + px(r.top) + '..' + px(r.bottom) + ' (canvas ' + W + 'x' + H + ')' });
-      cut = true;
-    }
-    for (let a = el; a && a !== document.body; a = a.parentElement) {
-      const cs = getComputedStyle(a);
-      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
-      const ar = a.getBoundingClientRect();
-      if (!cut && (r.left < ar.left - 1 || r.right > ar.right + 1 || r.top < ar.top - 1 || r.bottom > ar.bottom + 1)) {
-        issues.push({ kind: 'texto_cortado', text, detail: 'o texto passa ' + px(Math.max(ar.left - r.left, r.right - ar.right, ar.top - r.top, r.bottom - ar.bottom)) + 'px da caixa que o recorta' });
-        cut = true;
-      }
-      vis.left = Math.max(vis.left, ar.left); vis.top = Math.max(vis.top, ar.top);
-      vis.right = Math.min(vis.right, ar.right); vis.bottom = Math.min(vis.bottom, ar.bottom);
-    }
-    const size = parseFloat(getComputedStyle(el).fontSize);
-    if (size && size < minFont) issues.push({ kind: 'letra_pequena', text, detail: px(size) + 'px; o mínimo legível neste canvas é ' + minFont + 'px' });
-    if (vis.right > vis.left && vis.bottom > vis.top) boxes.push({ el, r: vis, text });
-  }
-  for (let i = 0; i < boxes.length; i++) {
-    for (let j = i + 1; j < boxes.length; j++) {
-      const a = boxes[i], b = boxes[j];
-      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
-      const ix = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
-      const iy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
-      if (ix > 4 && iy > 4) issues.push({ kind: 'texto_sobreposto', text: a.text + ' × ' + b.text, detail: px(ix) + 'x' + px(iy) + 'px em comum' });
-    }
-  }
-  return issues.slice(0, 20);
-})()`;
+export { QA_SCRIPT };
 
 /** O que o agente responde OLHANDO a imagem. É a parte que o código não mede. */
 export const VISUAL_CHECKLIST: readonly string[] = [

@@ -2,44 +2,69 @@
 
 import { useId, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { filledFields, type Briefing } from '@/lib/studio/briefing';
+import {
+  APPROVED_LABEL,
+  DETAIL_FIELDS,
+  INTERNAL_LABEL,
+  filledFields,
+  totalFields,
+  type Briefing,
+  type BriefingMode,
+} from '@/lib/studio/briefing';
 import s from './BriefingPanel.module.css';
 
 interface Props {
   value: Briefing;
   onChange: (next: Briefing) => void;
   disabled?: boolean;
+  /** Tipo de peça: decide quais campos do template do §12 aparecem. */
+  mode?: BriefingMode;
 }
 
-const FIELDS: ReadonlyArray<{ key: keyof Briefing; label: string; hint: string; placeholder: string }> = [
-  {
-    key: 'approved',
-    label: 'Texto aprovado por slide',
-    hint: 'Aparece na arte, palavra por palavra.',
-    placeholder: 'Slide 1: título e texto exatos\nSlide 2: ...',
-  },
-  {
-    key: 'context',
-    label: 'Fala / contexto não visível',
-    hint: 'Orienta a IA, mas nunca aparece na arte.',
-    placeholder: 'Roteiro de fala, cenário, público, tom...',
-  },
-  {
-    key: 'internal',
-    label: 'Informações internas ou proibidas',
-    hint: 'Não entra na arte nem na orientação da IA.',
-    placeholder: 'O que não pode aparecer nem ser citado...',
-  },
-];
+const MODE_TITLE: Record<BriefingMode, string> = {
+  presentation: 'Briefing da apresentação',
+  image: 'Briefing da imagem',
+  ebook: 'Briefing do e-book A4',
+};
+
+const APPROVED_PLACEHOLDER: Record<BriefingMode, string> = {
+  presentation: 'Slide 1: título e texto exatos\nSlide 2: ...',
+  image: 'O texto exato da peça',
+  ebook: 'Página 1: título e texto exatos\nPágina 2: ...',
+};
 
 /**
  * Briefing da peça em campos: o status do texto é o campo em que ele foi escrito. Quem monta a mensagem
- * para o backend é `composeBriefing`; aqui a pessoa só preenche.
+ * para o backend é `composeBriefing`; aqui a pessoa só preenche. Os campos curtos são os do template
+ * dela para o tipo de peça escolhido.
  */
-export default function BriefingPanel({ value, onChange, disabled }: Props) {
+export default function BriefingPanel({ value, onChange, disabled, mode = 'presentation' }: Props) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
-  const filled = filledFields(value);
+  const filled = filledFields(value, mode);
+  const details = value.details ?? {};
+  const setDetail = (key: string, text: string) => onChange({ ...value, details: { ...details, [key]: text } });
+
+  const longFields: ReadonlyArray<{ key: 'approved' | 'context' | 'internal'; label: string; hint: string; placeholder: string }> = [
+    {
+      key: 'approved',
+      label: APPROVED_LABEL[mode],
+      hint: 'Aparece na arte, palavra por palavra.',
+      placeholder: APPROVED_PLACEHOLDER[mode],
+    },
+    {
+      key: 'context',
+      label: 'Fala / contexto não visível',
+      hint: 'Orienta a IA, mas nunca aparece na arte.',
+      placeholder: 'Roteiro de fala, cenário, tom...',
+    },
+    {
+      key: 'internal',
+      label: INTERNAL_LABEL[mode],
+      hint: 'Não entra na arte nem na orientação da IA.',
+      placeholder: 'O que não pode aparecer nem ser citado...',
+    },
+  ];
 
   return (
     <section className={s.root} aria-label="Briefing da peça">
@@ -51,12 +76,39 @@ export default function BriefingPanel({ value, onChange, disabled }: Props) {
         aria-controls={panelId}
       >
         <span>Briefing</span>
-        {filled > 0 && <span className={s.headCount}>{filled}/{FIELDS.length}</span>}
+        {filled > 0 && <span className={s.headCount}>{filled}/{totalFields(mode)}</span>}
         {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
       </button>
       {open && (
         <div className={s.body} id={panelId}>
-          {FIELDS.map((f) => (
+          <p className={s.title}>{MODE_TITLE[mode]}</p>
+          <div className={s.grid}>
+            {DETAIL_FIELDS[mode].map((f) => (
+              <label key={f.key} className={`${s.field} ${f.long ? s.fieldWide : ''}`}>
+                <span className={s.label}>{f.label}</span>
+                {f.hint && <span className={s.hint}>{f.hint}</span>}
+                {f.long ? (
+                  <textarea
+                    className={`${s.area} ${s.areaShort}`}
+                    value={details[f.key] ?? ''}
+                    onChange={(e) => setDetail(f.key, e.target.value)}
+                    placeholder={f.placeholder}
+                    disabled={disabled}
+                  />
+                ) : (
+                  <input
+                    type="text"
+                    className={s.input}
+                    value={details[f.key] ?? ''}
+                    onChange={(e) => setDetail(f.key, e.target.value)}
+                    placeholder={f.placeholder}
+                    disabled={disabled}
+                  />
+                )}
+              </label>
+            ))}
+          </div>
+          {longFields.map((f) => (
             <label key={f.key} className={s.field}>
               <span className={s.label}>{f.label}</span>
               <span className={s.hint}>{f.hint}</span>

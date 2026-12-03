@@ -10,6 +10,7 @@ import {
   correctTextDivergences,
   fontSubstitutionNotice,
   computeFinalGate,
+  formatTextConflict,
   extractOverflowSlides,
   hasApprovedText,
   isBrainOnWithoutProfile,
@@ -29,7 +30,9 @@ import { runHtmlReviewer } from './reviewer/index.js';
 import type { ReviewResult } from './reviewer/index.js';
 import { editHtmlSlide, generateHtmlDesignBatched, type HtmlDesignSlide } from '../design/htmlDesign.js';
 import { deriveDeckName } from '../design/deckName.js';
+import { measureDeck, measuredSummary, measuredToDeviations } from '../design/measuredQa.js';
 import { onlyProvidedAssets } from '../designerBrain/index.js';
+import { resolveIdentitySource } from '../designerBrain/identitySource.js';
 import { normalizeEmptyPhotoSlots } from '../design/photoSlot.js';
 import { resolveCanvasSize, resolvePostType, type DesignFormat } from '../design/canvasSize.js';
 import { autoFrameSlidePhotos } from '../design/photoFraming.js';
@@ -328,6 +331,8 @@ async function runPipelineInner(
   }
   const savedProfile = layers?.projectProfile ?? null;
   const designerBrainOn = layers !== null || isBrainOnWithoutProfile(session.brandSlug);
+  // Fonte única da identidade: com a ficha preenchida, cores e fontes vêm dela (o cadastro só completa o que falta).
+  const identity = resolveIdentitySource({ colors: brand.colors, primaryFonts: brand.primaryFonts }, savedProfile, designerBrainOn);
   // Regra de foto real (Cérebro de IA §5): estrutural, vale para todo projeto. Ligada pelo cérebro OU
   // pela pessoa, que a ativa/confirma no chat antes de gerar; não depende de o projeto ter ficha.
   const photoRuleOn = designerBrainOn || session.photoRule === 'on';
@@ -644,7 +649,7 @@ async function runPipelineInner(
         brandSlug: brand.slug,
         libraryBrandIds: brand.libraryBrandIds,
         brandName: brand.name,
-        brandColors: brand.colors,
+        brandColors: identity.colors,
         width,
         height,
         skeleton,
@@ -797,8 +802,8 @@ async function runPipelineInner(
           slideCount: batchSkeleton.length,
           brand: {
             name: brand.name,
-            colors: brand.colors,
-            primaryFonts: brand.primaryFonts,
+            colors: identity.colors,
+            primaryFonts: identity.primaryFonts,
             ownFonts,
             guidelines: brand.guidelines,
             agentPrompt: brand.agentPrompt,
@@ -958,8 +963,8 @@ async function runPipelineInner(
               instruction,
               brand: {
                 name: brand.name,
-                colors: brand.colors,
-                primaryFonts: brand.primaryFonts,
+                colors: identity.colors,
+                primaryFonts: identity.primaryFonts,
                 ownFonts,
                 guidelines: brand.guidelines ?? undefined,
                 // Com o cérebro ligado as camadas já estão no contexto; ele é a memória do projeto.
@@ -1095,6 +1100,22 @@ async function runPipelineInner(
           reviewResult = { approved: true, score: 75, deviations: [], feedback: 'Revisão automática indisponível', correctionInstructions: undefined };
         }
 
+        // Conferência medida: o revisor vê uma amostra e dá uma nota; isto mede TODOS os slides no
+        // render (texto fora do slide, cortado, encostado, letra pequena). Não muda o veredito, para
+        // um falso alarme não reprovar a peça: soma os pontos à análise e avisa a pessoa.
+        try {
+          const medidos = measuredToDeviations(await measureDeck(design));
+          if (medidos.length > 0) {
+            reviewResult = { ...reviewResult, deviations: [...(reviewResult.deviations ?? []), ...medidos] };
+            if (reviewResult.approved) {
+              const linhas = medidos.map((d) => `- Slide ${d.slideIndex + 1}: ${d.description}`).join('\n');
+              ws.token(sessionId, `\n\n${measuredSummary(medidos)}\n${linhas}\n`);
+            }
+          }
+        } catch (measureErr) {
+          logger.warn('Conferência medida falhou; segue sem ela', { error: (measureErr as Error).message });
+        }
+
         // O que o laço de correção não conseguiu resolver vira desvio do mesmo formato do reviewer:
         // aparece na análise do chat, deixa o deck como "precisa de revisão" e alimenta o ajuste
         // cirúrgico quando a pessoa recusa. Um veredito só: se o texto reprova, o "peça aprovada"
@@ -1157,6 +1178,7 @@ async function runPipelineInner(
         const linhas = [
           fora.length > 0 ? `**Texto da peça:** ${fora.join('; ')} e não ${guidance + withheld > 1 ? 'aparecem' : 'aparece'} na arte.` : '',
           copy.hasInReview ? '**Texto em revisão:** há texto marcado como "em revisão" na peça. Ela está diagramada como rascunho e não deve ser tratada como final até a aprovação.' : '',
+          ...copy.conflicts.map((c) => `**Conflito de versões:** ${formatTextConflict(c)}`),
         ].filter(Boolean);
         if (linhas.length > 0) ws.token(sessionId, `\n\n${linhas.join('\n\n')}\n`);
       }
@@ -1277,6 +1299,7 @@ ${aviso}
       const overflowSlides = extractOverflowSlides(reviewResult?.deviations);
       const gate = computeFinalGate({
         hasInReview: copy?.hasInReview ?? false,
+        textConflicts: (copy?.conflicts ?? []).map(formatTextConflict),
         requestedCount,
         generatedCount: Array.isArray(envelope.slides) ? envelope.slides.length : slideCount,
         fontNotice: fontNoticeText,

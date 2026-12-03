@@ -1,4 +1,6 @@
-export function formatPostType(type: string): string {
+/** `format` é o `content.format` da peça: o e-book A4 tem o tipo de apresentação no banco. */
+export function formatPostType(type: string, format?: unknown): string {
+  if (format === 'ebook') return 'E-book A4';
   switch (type) {
     case 'CAROUSEL':
       return 'Carrossel';

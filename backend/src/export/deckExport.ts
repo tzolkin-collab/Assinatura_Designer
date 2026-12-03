@@ -29,6 +29,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
+import { A4_MM, isPrintFormat } from '../design/canvasSize.js';
 import prisma from '../infra/prisma.js';
 import { mergeSlidesIntoPost } from '../design/postHelper.js';
 import { deckFontFaces, resolveRenderableDeckWithFonts, type RenderableDeck } from '../design/renderableDeck.js';
@@ -98,14 +99,28 @@ async function carregarDeck(postId: string): Promise<{ deck: RenderableDeck; tit
   return { deck, titulo, content };
 }
 
-async function exportarPdf(deck: RenderableDeck, onProgress?: OnDeckProgress): Promise<Buffer> {
+/** A4 em pontos de PDF (1 pt = 1/72 pol.): 210 x 297 mm. */
+export const A4_PT = { width: (A4_MM.width / 25.4) * 72, height: (A4_MM.height / 25.4) * 72 } as const;
+
+/**
+ * `paginaA4`: o e-book sai com a página do PDF em A4 de verdade (210 x 297 mm), e não no tamanho do
+ * canvas em pixels, que a 96 dpi daria uma folha de 328 mm. Quem imprime ou manda para a gráfica não
+ * precisa escalar nada. A página do slide é EMBUTIDA como vetor: o texto continua texto.
+ */
+export async function exportarPdf(deck: RenderableDeck, onProgress?: OnDeckProgress, paginaA4 = false): Promise<Buffer> {
   const documento = await PDFDocument.create();
 
   for (let i = 0; i < deck.count; i++) {
     const pdfDoSlide = await renderHtmlToPdf(deck.docAt(i), { width: deck.width, height: deck.height });
-    const origem = await PDFDocument.load(pdfDoSlide);
-    const [pagina] = await documento.copyPages(origem, [0]);
-    documento.addPage(pagina!);
+    if (paginaA4) {
+      const [embutida] = await documento.embedPdf(pdfDoSlide, [0]);
+      const pagina = documento.addPage([A4_PT.width, A4_PT.height]);
+      pagina.drawPage(embutida!, { x: 0, y: 0, width: A4_PT.width, height: A4_PT.height });
+    } else {
+      const origem = await PDFDocument.load(pdfDoSlide);
+      const [pagina] = await documento.copyPages(origem, [0]);
+      documento.addPage(pagina!);
+    }
 
     await onProgress?.(i + 1, deck.count);
   }
@@ -211,7 +226,7 @@ export async function runDeckExport(
 
   let buffer: Buffer;
   if (format === 'pdf') {
-    buffer = await exportarPdf(deck, onProgress);
+    buffer = await exportarPdf(deck, onProgress, isPrintFormat((content as { format?: unknown } | null)?.format));
   } else {
     // PPTX editável: scan de DOM → elementos nativos (texto continua texto).
     const docs = Array.from({ length: deck.count }, (_, i) => deck.docAt(i));

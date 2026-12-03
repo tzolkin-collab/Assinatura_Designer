@@ -153,7 +153,9 @@ export async function runPlanner(params: {
           ? 'Para Reels animado do Instagram, planeje de 4 a 6 cenas curtas e dinâmicas.'
           : params.format === 'carousel'
             ? 'Para carrossel do Instagram, planeje de 5 a 7 lâminas (capa gancho, desenvolvimento e CTA final).'
-            : 'Para apresentações, planeje de 6 a 10 slides.';
+            : params.format === 'ebook'
+              ? 'Para e-book / material A4, planeje de 6 a 12 PÁGINAS de publicação editorial: capa, abertura de seção, páginas de conteúdo, citações/destaques, exercícios ou tabelas quando o conteúdo pedir, e fechamento. Cada item do array é uma página A4 vertical, e uma página comporta mais texto que um slide.'
+              : 'Para apresentações, planeje de 6 a 10 slides.';
 
   const countRule = target
     ? `Gere EXATAMENTE ${target} slides (order de 1 a ${target}).`
@@ -170,7 +172,7 @@ Retorne estritamente um array JSON de slides seguindo exatamente este schema:
 Array<{
   title: string;       // título sugerido/tema do slide
   goal: string;        // objetivo de conteúdo do slide (o que o slide deve transmitir de forma textual)
-  layout_type: string; // sugestão de layout (ex: title-hero, content-split, metrics, quote, closing)
+  layout_type: string; // sugestão de layout (ex: title-hero, content-split, metrics, quote, closing${params.format === 'ebook' ? '; em e-book: cover, section-opener, content-page, pull-quote, exercise, table, closing' : ''})
   order: number;       // índice sequencial do slide, começando do 1
   imageHint?: string;  // SÓ quando o layout pede uma imagem/foto/ilustração real (não gradiente/forma geométrica): descreva o que ela deve mostrar${copyBlock.schemaExtra}
 }>

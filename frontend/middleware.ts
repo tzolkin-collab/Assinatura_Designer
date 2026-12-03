@@ -37,6 +37,9 @@ export function middleware(request: NextRequest) {
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api') ||
     pathname.startsWith('/icons') ||
+    // Player da apresentação animada: arquivos estáticos sem dado nenhum. O link público (sem login) e
+    // o servidor que gera o MP4 precisam baixá-los sem cookie.
+    pathname.startsWith('/live-deck/') ||
     pathname === '/manifest.json' ||
     pathname === '/favicon.ico'
   ) {

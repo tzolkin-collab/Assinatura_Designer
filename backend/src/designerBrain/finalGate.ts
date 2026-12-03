@@ -15,6 +15,8 @@ export interface FinalGate {
 export interface FinalGateInput {
   /** Há bloco de texto marcado como "em revisão". */
   hasInReview: boolean;
+  /** Conflitos entre versões do texto, já em frase pronta (§2). */
+  textConflicts?: string[];
   /** Quantidade fechada no briefing, quando houver. */
   requestedCount?: number;
   /** Quantos slides saíram. */
@@ -55,6 +57,7 @@ export function computeFinalGate(input: FinalGateInput): FinalGate {
   if (input.hasInReview) {
     blocking.push('Há texto marcado como "em revisão": a peça está como rascunho até o texto ser aprovado.');
   }
+  for (const c of input.textConflicts ?? []) blocking.push(c);
   if (input.requestedCount !== undefined && input.requestedCount !== input.generatedCount) {
     // Só nota: a contagem vem de uma leitura do briefing e pode errar; barrar a entrega por ela seria injusto.
     notes.push(`A quantidade pedida era ${input.requestedCount} e saíram ${input.generatedCount} slides: confira.`);

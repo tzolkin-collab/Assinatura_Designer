@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { resolveBrandContext } from '../../brand/brandContext.js';
-import { resolveCanvasSize } from '../../design/canvasSize.js';
+import { resolveCanvasSize, resolvePostType } from '../../design/canvasSize.js';
 import { resolveFontRefs, type FontFaceRef } from '../../brand/customFonts.js';
 import { checkApprovedText, loadBrainLayers, textIssuesToDeviations } from '../../designerBrain/index.js';
 import { HtmlDesignValidationError, normalizeFontFamilies, validateHtmlDesign } from '../../design/htmlDesign.js';
@@ -33,7 +33,10 @@ const slideSchema = z.object({
 const inputSchema = {
   brandSlug: z.string().trim().min(1).max(100).describe('Slug da marca, de list_brands.'),
   name: z.string().trim().min(1).max(255).optional().describe('Nome da peça. Padrão: o primeiro título aprovado.'),
-  format: z.enum(['presentation', 'carousel']).default('presentation'),
+  format: z
+    .enum(['presentation', 'carousel', 'ebook'])
+    .default('presentation')
+    .describe('"ebook" salva um e-book / material A4 vertical (1240x1754): cada item de slides é uma página.'),
   aspectRatio: z.enum(['1:1', '4:5', '3:4', '9:16', '16:9']).optional().describe('Só carousel. Padrão 1:1.'),
   slides: z.array(slideSchema).min(1).max(MAX_SLIDES),
   fonts: z
@@ -210,7 +213,7 @@ export const savePresentationTool: McpToolDefinition<typeof inputSchema, typeof 
           id: postId,
           brandId: grant.id,
           name,
-          type: format === 'presentation' ? 'PRESENTATION' : 'CAROUSEL',
+          type: resolvePostType(format),
           status,
           createdById: ctx.userId,
           content: content as unknown as Prisma.InputJsonValue,

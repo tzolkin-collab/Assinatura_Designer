@@ -1,7 +1,15 @@
 // Dimensões do canvas por formato. Antes viviam dentro do pipeline; o conector MCP precisa delas sem
 // importar o pipeline inteiro (Gemini, filas, Puppeteer).
 
-export type DesignFormat = 'presentation' | 'carousel' | 'single' | 'story' | 'reel';
+export type DesignFormat = 'presentation' | 'carousel' | 'single' | 'story' | 'reel' | 'ebook';
+
+/**
+ * E-book / material A4 (briefing da Gabriela, §7.3): página A4 vertical, 210 x 297 mm.
+ * 1240 x 1754 px é A4 a 150 dpi: largura próxima da dos outros formatos, para o raster e o
+ * editor trabalharem na mesma ordem de grandeza, e proporção exata para o PDF sair em A4.
+ */
+export const EBOOK_A4_CANVAS = { width: 1240, height: 1754 } as const;
+export const A4_MM = { width: 210, height: 297 } as const;
 
 // Antes todo Design nascia 1080x1080 fixo — Stories/Reels/Pins pedem retrato e nunca havia como pedir
 // isso. Apresentação continua sempre 16:9 (aspectRatio é ignorado pra ela). Dimensões em múltiplos de
@@ -29,6 +37,8 @@ export function resolveCanvasSize(
   aspectRatio?: string,
 ): { width: number; height: number } {
   if (format === 'presentation') return { width: 1920, height: 1080 };
+  // A4 é A4: a proporção não é escolha de quem pede.
+  if (format === 'ebook') return { ...EBOOK_A4_CANVAS };
   const defaultRatio =
     format === 'story' || format === 'reel'
       ? '9:16'
@@ -40,11 +50,18 @@ export function resolveCanvasSize(
 }
 
 export function resolvePostType(format: DesignFormat): 'PRESENTATION' | 'SINGLE_IMAGE' | 'CAROUSEL' {
-  if (format === 'presentation') return 'PRESENTATION';
+  // O e-book é um documento de várias páginas, como a apresentação: mesmo tipo no banco (sem
+  // migration). O que o distingue é `content.format === 'ebook'` e o canvas A4.
+  if (format === 'presentation' || format === 'ebook') return 'PRESENTATION';
   if (format === 'single') return 'SINGLE_IMAGE';
   return 'CAROUSEL';
 }
 
 export function isInstagramFormat(format: DesignFormat): boolean {
-  return format !== 'presentation';
+  return format !== 'presentation' && format !== 'ebook';
+}
+
+/** Tela (movimento, zonas seguras de rede social) ou papel (leitura, impressão)? */
+export function isPrintFormat(format: unknown): boolean {
+  return format === 'ebook';
 }

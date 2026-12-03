@@ -143,7 +143,10 @@ postsRouter.post('/:id/edit-slide', async (req: AuthRequest, res: Response, next
     const model = config.models.artist;
     // As mesmas regras da geração (Cérebro em camadas, fontes próprias), não só o cadastro antigo.
     // O Cérebro só distingue apresentação de imagem avulsa (carrossel, story e reel são lâminas avulsas).
-    const formato: DesignFormat = String(post.type).toUpperCase() === 'PRESENTATION' ? 'presentation' : 'single';
+    // O e-book A4 tem o mesmo tipo de apresentação no banco; o que o distingue é o formato do conteúdo.
+    const formato: DesignFormat = (content as { format?: unknown }).format === 'ebook'
+      ? 'ebook'
+      : String(post.type).toUpperCase() === 'PRESENTATION' ? 'presentation' : 'single';
     const regras = await resolveSlideEditBrand(brand, formato);
 
     const edited = await editHtmlSlide(
