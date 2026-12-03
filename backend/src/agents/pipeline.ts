@@ -42,6 +42,7 @@ import { researchBrand, type VisualRef } from '../studio/brandResearch.js';
 import { resolveSlideImages, resolveImageCandidateDecisions, type AmbiguousImageCandidate, type ResolvedSlideImage } from '../media/imageResolver.js';
 import { buildSlidesHtmlBlob, detectAssetUrlsInHtml, mergeUsedAssetUrls } from '../media/assetUsage.js';
 import { humanizeGeminiError } from '../ai/geminiRetry.js';
+import { artistModelFor, type ArtistChoice } from '../ai/artistModel.js';
 import { extractJsonObject } from '../infra/jsonHelper.js';
 import { getGeminiClient } from '../ai/geminiClient.js';
 import { r2KeyFromUrl } from '../infra/r2.js';
@@ -150,6 +151,11 @@ export interface PipelineParams {
   sessionId: string;
   /** A pessoa ativou a IA nativa na mensagem que pediu esta geração. Preenchido no enfileiramento. */
   nativeAi?: boolean;
+  /**
+   * Opção de modelo da arte desta peça ('padrao' | 'alternativo'), decidida no enfileiramento
+   * (queue.ts). Ausente = o modelo de sempre.
+   */
+  artistChoice?: ArtistChoice;
   brief: string;
   format: DesignFormat;
   /** Identidade do Post, gerada no ENFILEIRAMENTO (queue.ts). Antes nascia
@@ -726,7 +732,7 @@ async function runPipelineInner(
     ws.progress(sessionId, 30, 'Gerando design...');
 
     try {
-      const preferredModel = config.models.artist;
+      const preferredModel = artistModelFor(params.artistChoice);
 
       // Persistência do preview parcial no Redis, COM THROTTLE. O transporte ao
       // vivo é por deltas WS (design:slide), mas quem sai e volta no meio da
@@ -1230,7 +1236,7 @@ ${aviso}
       logger.error('Erro na geração de design', {
         postId,
         slideCount,
-        model: config.models.artist,
+        model: artistModelFor(params.artistChoice),
         error: (err as Error).message,
         stack: (err as Error).stack,
       });

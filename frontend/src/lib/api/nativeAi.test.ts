@@ -1,5 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
-import { confirmNativeAi, formatNativeAiCost, nativeAiFeatureOf, registerNativeAiAsk } from './nativeAi';
+import {
+  artistChoiceOf,
+  confirmNativeAi,
+  confirmNativeAiForPiece,
+  formatNativeAiCost,
+  nativeAiEstimateQuery,
+  nativeAiFeatureOf,
+  registerNativeAiAsk,
+} from './nativeAi';
 
 // A IA nativa só roda quando a pessoa ativa, depois de ver a expectativa de gasto.
 
@@ -9,7 +17,7 @@ describe('confirmNativeAi', () => {
   });
 
   it('pergunta à janela registrada e devolve a resposta dela', async () => {
-    const ask = vi.fn().mockResolvedValue(true);
+    const ask = vi.fn().mockResolvedValue({ ok: true });
     const limpar = registerNativeAiAsk(ask);
     expect(await confirmNativeAi(['chat', 'pipeline'])).toBe(true);
     expect(ask).toHaveBeenCalledWith(['chat', 'pipeline']);
@@ -18,11 +26,56 @@ describe('confirmNativeAi', () => {
   });
 
   it('a limpeza de uma janela antiga não derruba a nova', async () => {
-    const limparAntiga = registerNativeAiAsk(vi.fn().mockResolvedValue(false));
-    const limparNova = registerNativeAiAsk(vi.fn().mockResolvedValue(true));
+    const limparAntiga = registerNativeAiAsk(vi.fn().mockResolvedValue({ ok: false }));
+    const limparNova = registerNativeAiAsk(vi.fn().mockResolvedValue({ ok: true }));
     limparAntiga();
     expect(await confirmNativeAi(['other'])).toBe(true);
     limparNova();
+  });
+
+  it('quem não manda a peça não recebe opção de modelo, mesmo que a janela devolva uma', async () => {
+    const limpar = registerNativeAiAsk(vi.fn().mockResolvedValue({ ok: true, artistChoice: 'alternativo' }));
+    expect(await confirmNativeAi(['pipeline'])).toBe(true);
+    limpar();
+  });
+});
+
+// Nas mensagens do chat a mesma janela mostra as opções de modelo da arte e devolve a marcada.
+describe('confirmNativeAiForPiece', () => {
+  it('sem janela montada a resposta é não, e sem modelo', async () => {
+    expect(await confirmNativeAiForPiece(['chat', 'pipeline'], { sessionId: 's-1' })).toEqual({ ok: false });
+  });
+
+  it('manda a peça para a janela e devolve o sim com a opção marcada', async () => {
+    const ask = vi.fn().mockResolvedValue({ ok: true, artistChoice: 'alternativo' });
+    const limpar = registerNativeAiAsk(ask);
+    const piece = { sessionId: 's-1', format: 'single' };
+    expect(await confirmNativeAiForPiece(['chat', 'pipeline'], piece)).toEqual({ ok: true, artistChoice: 'alternativo' });
+    expect(ask).toHaveBeenCalledWith(['chat', 'pipeline'], piece);
+    limpar();
+  });
+});
+
+describe('artistChoiceOf', () => {
+  it('só vira campo da mensagem quando a janela mostrou opções', () => {
+    expect(artistChoiceOf({ ok: true, artistChoice: 'padrao' })).toEqual({ artistChoice: 'padrao' });
+    expect(artistChoiceOf({ ok: true })).toEqual({});
+    // Espalhado na mensagem, não cria a chave: o servidor usa o modelo de sempre.
+    expect({ nativeAi: true, ...artistChoiceOf({ ok: true }) }).toEqual({ nativeAi: true });
+  });
+});
+
+describe('nativeAiEstimateQuery', () => {
+  it('sem peça, só os tipos de uso', () => {
+    expect(nativeAiEstimateQuery(['chat', 'pipeline'])).toBe('features=chat%2Cpipeline');
+  });
+
+  it('a conversa e o formato entram só quando existem', () => {
+    expect(nativeAiEstimateQuery(['pipeline'], { sessionId: 's-1', format: 'story' })).toBe(
+      'features=pipeline&sessionId=s-1&format=story',
+    );
+    expect(nativeAiEstimateQuery(['pipeline'], { sessionId: null, format: null })).toBe('features=pipeline');
+    expect(nativeAiEstimateQuery(['pipeline'], { sessionId: 's-1' })).toBe('features=pipeline&sessionId=s-1');
   });
 });
 
