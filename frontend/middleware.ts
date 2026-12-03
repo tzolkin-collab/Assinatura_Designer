@@ -13,6 +13,9 @@ const PUBLIC_PREFIXES = [
   '/convite',
   '/apresentacao',
   '/icon.svg',
+  // Volta do login com Google: a pessoa chega aqui SEM o cookie, que só é gravado por esta página a
+  // partir do token da URL. Se exigisse cookie, o login Google terminava de novo na tela de login.
+  '/auth/callback',
   // Entrada da sessão de leitura do agente: o código de uso único vem no fragmento (#code=), a página troca por token.
   '/mcp/entrar',
 ];
