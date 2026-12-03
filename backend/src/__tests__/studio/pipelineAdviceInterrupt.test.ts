@@ -1203,3 +1203,28 @@ describe('cérebro global (padrão): projeto sem ficha passa pelo mesmo cérebro
     expect(plannerCall().sourceCopy).toBe('TITULO-APROVADO');
   });
 });
+
+// Regras em docs/features/06_modo_guiado_pergunta_ativa.md. O pipeline gravava um "O que achou do
+// resultado?" na sessão sem mandá-lo no `session:state` final: o cartão não aparecia ao terminar e brotava
+// na thread na primeira reconexão de socket — em toda geração.
+describe('pergunta ativa ao fim da geração', () => {
+  it('peça pronta não deixa pergunta ativa guardada na sessão, e a tela recebe isso', async () => {
+    await rodar();
+
+    expect(h.session.phase).toBe('done');
+    expect(h.session.activeQuestion).toBeNull();
+    expect(wsOf('sessionState').at(-1)!.args[1]).toMatchObject({ phase: 'done', activeQuestion: null });
+  });
+
+  it('a Amostra de Estilo é uma pausa de verdade: a pergunta vai na hora para a tela, marcada como do sistema', async () => {
+    await runPipeline({
+      sessionId: S, brief: 'Apresentação de teste', format: 'presentation', postId: POST,
+      sourceCopy: 'texto aprovado', generateStyleProofOnly: true,
+    });
+
+    expect(h.session.pendingStyleProof).toBeTruthy();
+    expect(h.session.activeQuestion).toMatchObject({ source: 'system', allowSkip: false });
+    const estado = wsOf('sessionState').at(-1)!.args[1];
+    expect(estado.activeQuestion).toMatchObject({ id: h.session.activeQuestion.id, source: 'system' });
+  });
+});

@@ -693,6 +693,9 @@ async function runPipelineInner(
             allowFreeform: false,
             allowSkip: false,
             mode: session.reviewMode,
+            // Ponto de decisão do pipeline, não dúvida do modelo: fora do teto de
+            // perguntas e do registro de decisões (studio/questionLedger.ts).
+            source: 'system',
           },
         });
         const paused = await getSession(sessionId);
@@ -1399,6 +1402,7 @@ ${aviso}
         allowFreeform: true,
         allowSkip: false,
         mode: session.reviewMode,
+        source: 'system',
       }
     });
   } else {
@@ -1406,18 +1410,15 @@ ${aviso}
       phase: 'done', 
       workerStatus: 'done',
       currentDesign: currentPages,
-      activeQuestion: {
-        id: randomUUID(),
-        kind: 'generic',
-        question: 'O que achou do resultado?',
-        options: [
-          { id: 'aprovado', label: 'Ficou ótimo!', description: 'Finalizar e manter assim' },
-          { id: 'reprovado', label: 'Quero mudar algo', description: 'Pedir ajustes e salvar na memória' }
-        ],
-        allowFreeform: true,
-        allowSkip: true,
-        mode: session.reviewMode,
-      }
+      // Peça pronta NÃO deixa pergunta ativa. Aqui era gravado um "O que achou do
+      // resultado?" que o `session:state` logo abaixo não levava: o cartão não aparecia
+      // ao terminar a geração e ficava guardado na sessão, para brotar na thread no
+      // primeiro `session:state` que o carregasse — toda reconexão automática de socket
+      // (troca de aba, oscilação de rede), em toda geração. Era uma das origens do
+      // "pop-up que volta". A decisão sobre o resultado já tem lugar próprio: o aviso
+      // "Pronto"/"Revisar" (NotificationCard, com Aprovar e Refazer) e o próprio chat.
+      // Regra 1 de docs/features/06_modo_guiado_pergunta_ativa.md.
+      activeQuestion: null,
     });
   }
   const finalSession = await getSession(sessionId);
@@ -1428,6 +1429,10 @@ ${aviso}
       currentDesign: finalSession.currentDesign,
       workerStatus: finalSession.workerStatus,
       reviewMode: finalSession.reviewMode,
+      // O estado que a tela recebe é o estado que o servidor tem. Sem este campo a
+      // pergunta da Amostra de Estilo (acima) ficava só no Redis e só aparecia numa
+      // reconexão — a mesma omissão já corrigida no bundle de imagens, mais acima.
+      activeQuestion: finalSession.activeQuestion ?? null,
     });
   }
 

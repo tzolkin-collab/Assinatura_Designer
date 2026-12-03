@@ -44,6 +44,8 @@ export interface FabricaQuestion {
   mode: ReviewMode;
   field?: string;
   helperText?: string;
+  /** Quem pediu a pergunta: o modelo (default) ou um ponto de decisão do pipeline. */
+  source?: 'model' | 'system';
   /** Miniaturas só ilustrativas acima das opções (ex.: bundle de candidatos de
    *  imagem da biblioteca) — não são clicáveis, ao contrário de options[].imageUrl. */
   previewImages?: Array<{ url: string; label: string }>;

@@ -13,7 +13,16 @@ import {
   type FabricaSession,
 } from '../../studio/sessionStore.js';
 import { touchRecentBrand } from '../../brand/memoryStore.js';
-import type { FabricaQuestion, PresentationConfig, ReviewMode } from '../../studio/sessionState.js';
+import { isActiveGenerationPhase } from '../../studio/sessionState.js';
+import type { AnsweredQuestion, FabricaQuestion, PresentationConfig, ReviewMode } from '../../studio/sessionState.js';
+import {
+  admitModelQuestion,
+  answerNoteForModel,
+  answeredQuestionsBlock,
+  questionAsHistoryText,
+  recordAnswer,
+  MAX_MODEL_QUESTIONS,
+} from '../../studio/questionLedger.js';
 import { ws, onWsMessage, type WsAttachment } from '../../infra/websocket.js';
 import { generateStreamWithRetry, generateWithRetry, humanizeGeminiError, GenerationAbortedError } from '../../ai/geminiRetry.js';
 import { consumePendingAdvice, expirePendingAdvice, brainAdviceBlock, listAdvice, pruneAdvice, ADVICE_SCOPE_CHAT, type AdviceItem } from '../../studio/advice.js';
@@ -126,12 +135,47 @@ function parseQuestionTag(response: string, mode: ReviewMode): FabricaQuestion |
       allowFreeform: parsed.allowFreeform !== false,
       allowSkip: parsed.allowSkip !== false,
       mode,
+      source: 'model',
       field: typeof parsed.field === 'string' ? parsed.field : undefined,
       helperText: typeof parsed.helperText === 'string' ? parsed.helperText : undefined,
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * O portão das regras 1, 2 e 4 (docs/features/06_modo_guiado_pergunta_ativa.md): o
+ * modelo PEDE a pergunta, o servidor decide se ela aparece. Um modelo que esquece o que
+ * já perguntou não pode transformar esquecimento em pop-up — e era exatamente isso que
+ * acontecia, porque cada reemissão vinha com um id novo e a tela a tratava como
+ * pergunta inédita.
+ */
+function admitirPergunta(
+  question: FabricaQuestion | null,
+  session: Pick<FabricaSession, 'answeredQuestions' | 'modelQuestionCount' | 'phase' | 'reviewMode' | 'currentDesign'>,
+): FabricaQuestion | null {
+  if (!question) return null;
+
+  const veredito = admitModelQuestion({
+    question: question.question,
+    field: question.field,
+    answered: session.answeredQuestions,
+    askedCount: session.modelQuestionCount,
+    generationActive: isActiveGenerationPhase(session.phase),
+    hasGenerated: (session.currentDesign?.length ?? 0) > 0,
+    autoMode: session.reviewMode === 'auto',
+  });
+  if (veredito.admit) return question;
+
+  const anterior: AnsweredQuestion | undefined =
+    veredito.reason === 'ja-respondida' ? veredito.previous : undefined;
+  logger.info('Pergunta do modelo recusada pelo modo guiado', {
+    motivo: veredito.reason,
+    pergunta: question.question,
+    ...(anterior ? { jaRespondidaCom: anterior.answer } : {}),
+  });
+  return null;
 }
 
 function stripQuestionTag(content: string): string {
@@ -175,26 +219,21 @@ function emitSessionState(
   });
 }
 
+/**
+ * A mensagem que fica no chat é o que a PESSOA respondeu, e nada mais — igual ao que o
+ * frontend já mostra de forma otimista (useStudioWs `answerQuestion`). Antes o servidor
+ * persistia "Em resposta à pergunta \"...\": x" e, na reidratação, a bolha da pessoa
+ * MUDAVA na tela para um texto que ela não escreveu. A ligação pergunta→resposta que o
+ * modelo precisa viaja só no turno dele (ver answerNoteForModel), não no histórico visível.
+ */
+export const SKIP_ANSWER_MESSAGE = 'Pode pular e decidir no modo automático.';
+
 function buildQuestionAnswerMessage(
-  question: FabricaQuestion | null | undefined,
+  _question: FabricaQuestion | null | undefined,
   payload: { optionLabel?: string; freeform?: string; skipped?: boolean },
 ): string {
-  if (!question) {
-    return payload.freeform?.trim() || payload.optionLabel?.trim() || 'Pode pular e decidir no modo automático.';
-  }
-
-  if (payload.skipped) {
-    return `Pode pular a pergunta "${question.question}" e decidir no modo automático.`;
-  }
-
-  if (payload.freeform && payload.freeform.trim()) {
-    return `Em resposta à pergunta "${question.question}": ${payload.freeform.trim()}`;
-  }
-
-  const answer = payload.optionLabel?.trim();
-  if (answer) return answer;
-
-  return `Pode pular a pergunta "${question.question}" e decidir no modo automático.`;
+  if (payload.skipped) return SKIP_ANSWER_MESSAGE;
+  return payload.freeform?.trim() || payload.optionLabel?.trim() || SKIP_ANSWER_MESSAGE;
 }
 
 const BRAIN_MODEL = config.models.brain;
@@ -321,6 +360,7 @@ async function planAndAskApproval(
         allowFreeform: true,
         allowSkip: false,
         mode: session.reviewMode,
+        source: 'system',
       },
       phase: 'listening',
       workerStatus: 'idle',
@@ -748,8 +788,29 @@ async function handleUserMessageInner(
     timestamp: Date.now(),
     attachments: persistedAttachments,
   });
+  // ── A pergunta ativa fecha AQUI, com qualquer mensagem (regra 3) ─────────────
+  // Vale o clique na opção, o texto livre, o "pular" e — o caso que estava quebrado —
+  // uma mensagem digitada normalmente no chat. Antes a pergunta só saía da sessão e
+  // nada registrava que ela tinha sido respondida: o modelo, sem memória do que
+  // perguntou, repetia a pergunta, `parseQuestionTag` gerava um uuid novo e o cartão
+  // voltava à tela como pop-up. Agora o par pergunta→resposta vai para o registro da
+  // sessão, e é ele que recusa a repetição (ver studio/questionLedger.ts).
+  //
+  // Perguntas do SISTEMA (roteiro, regra de foto, amostra de estilo, candidatos de
+  // imagem) ficam fora do registro: são pontos de decisão do pipeline, com máquina de
+  // estado própria (pending*), e recusar uma delas não é uma decisão fechada.
+  let answerNote: string | undefined;
   if (session.activeQuestion) {
-    await updateSession(sessionId, { activeQuestion: null });
+    const respondida = session.activeQuestion;
+    const doModelo = respondida.source !== 'system';
+    // "Pular" é "decida você": o sistema não pergunta mais nada nesta conversa (regra 1).
+    const pulou = userMessage.trim() === SKIP_ANSWER_MESSAGE;
+    await updateSession(sessionId, {
+      activeQuestion: null,
+      ...(doModelo ? { answeredQuestions: recordAnswer(session.answeredQuestions, respondida, userMessage) } : {}),
+      ...(pulou ? { modelQuestionCount: MAX_MODEL_QUESTIONS } : {}),
+    });
+    if (doModelo) answerNote = answerNoteForModel(respondida, userMessage);
   }
 
   // ── Regra de foto real: a resposta é um dos botões, sem passar pelo LLM ──────
@@ -886,12 +947,14 @@ async function handleUserMessageInner(
       idx < mediaCutoff ? stripUploadedBase64(m.attachments) : m.attachments,
     ),
   }));
+  // A nota de interrupção e a de resposta à pergunta ativa vão só neste turno do modelo;
+  // a mensagem PERSISTIDA (e o que o usuário vê no chat) continua sendo exatamente o que
+  // ele digitou ou clicou.
+  const systemNote = [interruptionNote, answerNote].filter(Boolean).join('\n');
   const currentTurnContents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [
     ...historyWithoutLast,
-    // A nota de interrupção vai só neste turno do modelo; a mensagem PERSISTIDA (e o que
-    // o usuário vê no chat) continua sendo exatamente o que ele digitou.
     { role: 'user' as const, parts: buildMessageParts(
-      `[FASE: ${latestSession.phase.toUpperCase()}]\n\n${interruptionNote ? `[CONTEXTO DO SISTEMA]\n${interruptionNote}\n\n[MENSAGEM DO USUÁRIO]\n` : ''}${userMessage}`,
+      `[FASE: ${latestSession.phase.toUpperCase()}]\n\n${systemNote ? `[CONTEXTO DO SISTEMA]\n${systemNote}\n\n[MENSAGEM DO USUÁRIO]\n` : ''}${userMessage}`,
       attachments,
     ) },
   ];
@@ -928,6 +991,9 @@ async function handleUserMessageInner(
             systemInstruction: [
               buildBrainSystemPrompt({ brainActive, photoRuleOn: latestSession.photoRule === 'on' }),
               brandContextSummary ? `## Contexto atual da marca\n${brandContextSummary}` : '',
+              // A memória do modo guiado (regra 6): sem este bloco o modelo recomeçava o
+              // checklist pré-geração a cada turno e reperguntava o que já estava decidido.
+              answeredQuestionsBlock(latestSession.answeredQuestions),
               brainAdviceBlock(adviceTexts),
             ].filter(Boolean).join('\n\n'),
             temperature: 0.7,
@@ -990,7 +1056,7 @@ async function handleUserMessageInner(
 
       if (functionCallsToExecute.length === 0) {
         // Nenhuma tool chamada, terminou a iteração do agente
-        activeQuestion = parseQuestionTag(fullResponse, latestSession.reviewMode);
+        activeQuestion = admitirPergunta(parseQuestionTag(fullResponse, latestSession.reviewMode), latestSession);
         break;
       }
 
@@ -1076,11 +1142,25 @@ async function handleUserMessageInner(
       return;
     }
 
-    const assistantMessage = stripQuestionTag(fullResponse);
+    // Quando a resposta do modelo era SÓ a tag [QUESTION], o texto limpo sai VAZIO: o
+    // histórico guardava uma mensagem de assistente em branco — `{role:'model',parts:[{text:''}]}`
+    // para o Gemini — e no turno seguinte o modelo não tinha como saber que havia
+    // perguntado. Era o que fazia a mesma pergunta voltar. Agora o que fica registrado é
+    // a pergunta que ele fez, com as opções que ofereceu. Texto vazio sem pergunta
+    // (ex.: resposta que era só um [DISPATCH]) não entra no histórico.
+    const textoLimpo = stripQuestionTag(fullResponse).trim();
+    const assistantMessage = textoLimpo || (activeQuestion ? questionAsHistoryText(activeQuestion) : '');
 
     // Persiste resposta do Brain
-    await appendMessage(sessionId, { role: 'assistant', content: assistantMessage, timestamp: Date.now() });
-    await updateSession(sessionId, { activeQuestion });
+    if (assistantMessage) {
+      await appendMessage(sessionId, { role: 'assistant', content: assistantMessage, timestamp: Date.now() });
+    }
+    await updateSession(sessionId, {
+      activeQuestion,
+      ...(activeQuestion?.source === 'model'
+        ? { modelQuestionCount: (latestSession.modelQuestionCount ?? 0) + 1 }
+        : {}),
+    });
 
     // Sinaliza fim do stream conversacional (habilita input no frontend)
     ws.end(sessionId);
@@ -1247,6 +1327,7 @@ async function askPhotoRule(
       allowFreeform: false,
       allowSkip: false,
       mode: session.reviewMode,
+      source: 'system',
       // O assistente já pode ter dito "a geração foi iniciada" (visto no teste real). O card é o que a
       // pessoa lê agora, e a tela descarta tokens que chegam depois do fim da resposta.
       helperText: 'Ainda não comecei a gerar: só começo depois da sua resposta.',

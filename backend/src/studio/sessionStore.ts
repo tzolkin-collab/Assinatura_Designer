@@ -10,7 +10,7 @@ import {
 } from '../infra/redis.js';
 import { sleep } from '../infra/utils.js';
 import type { DesignFormat } from '../design/canvasSize.js';
-import type { FabricaQuestion, ReviewMode, SessionPhase, WorkerStatus } from './sessionState.js';
+import type { AnsweredQuestion, FabricaQuestion, ReviewMode, SessionPhase, WorkerStatus } from './sessionState.js';
 
 export type ChatRole = 'user' | 'assistant' | 'system';
 
@@ -55,6 +55,15 @@ export interface FabricaSession {
   progress?: number;
   progressLabel?: string;
   activeQuestion?: FabricaQuestion | null;
+  /**
+   * Decisões do modo guiado já tomadas nesta conversa (pergunta → resposta). É a memória
+   * que o modelo não tem: sem ela ele refazia a mesma pergunta a cada turno e o cartão
+   * voltava à tela como pop-up. Ver studio/questionLedger.ts e
+   * docs/features/06_modo_guiado_pergunta_ativa.md.
+   */
+  answeredQuestions?: AnsweredQuestion[];
+  /** Quantas perguntas DO MODELO esta conversa já mostrou (teto em MAX_MODEL_QUESTIONS). */
+  modelQuestionCount?: number;
   /**
    * Roteiro aguardando aprovação (fluxo copy-first): o brain planeja ANTES de
    * gerar quando há copy oficial, mostra a estrutura no chat e só enfileira o
@@ -188,6 +197,8 @@ export async function createSession(
     phase: 'listening',
     reviewMode,
     activeQuestion: null,
+    answeredQuestions: [],
+    modelQuestionCount: 0,
     pendingReview: null,
     pendingPlan: null,
     pendingStyleProof: null,
