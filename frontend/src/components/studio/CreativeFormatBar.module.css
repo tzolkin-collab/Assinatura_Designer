@@ -2,8 +2,9 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  /* Quebra em linhas: com rolagem lateral, Carrossel, Story e Reels ficavam fora da tela. */
+  flex-wrap: wrap;
+  overflow-x: visible;
   padding: 2px 0 6px;
   scrollbar-width: none;
 }
