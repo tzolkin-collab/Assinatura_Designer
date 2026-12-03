@@ -538,8 +538,10 @@ export default function EditorPage() {
     };
   }, [content, canvasW, canvasH, motionDraft]);
 
+  // E-book / material A4: papel, não tela. Sem movimento, sem vídeo e sem moldura de Instagram.
+  const isEbook = content?.format === 'ebook';
   const isInstagramCreative = Boolean(
-    content && (
+    content && !isEbook && (
       content.format === 'single'
       || content.format === 'carousel'
       || content.format === 'story'
@@ -759,7 +761,7 @@ export default function EditorPage() {
     </button>
   );
 
-  const tituloPost = post?.name?.trim() || `${TIPO_LABEL[post?.type ?? ''] ?? 'Design'} sem nome`;
+  const tituloPost = post?.name?.trim() || `${isEbook ? 'E-book' : TIPO_LABEL[post?.type ?? ''] ?? 'Design'} sem nome`;
   const semNome = !post?.name?.trim();
 
   return (
@@ -771,7 +773,9 @@ export default function EditorPage() {
         <div className={styles.titleBlock}>
           <div className={[styles.title, semNome ? styles.titleMuted : ''].join(' ')} title={tituloPost}>{tituloPost}</div>
           <span className={styles.meta}>
-            {slideCount} slide{slideCount > 1 ? 's' : ''} · {canvasW}×{canvasH}
+            {isEbook
+              ? `${slideCount} página${slideCount > 1 ? 's' : ''} · A4 vertical`
+              : `${slideCount} slide${slideCount > 1 ? 's' : ''} · ${canvasW}×${canvasH}`}
           </span>
         </div>
 
@@ -840,19 +844,28 @@ export default function EditorPage() {
             </button>
             {menuBaixar && (
               <div className={styles.menu} role="menu">
-                <button type="button" role="menuitem" onClick={() => void baixarDeck('mp4')} className={styles.menuItem}>
-                  Vídeo MP4
-                  <small>Com o movimento da peça, pronto para Instagram e WhatsApp. Leva alguns minutos.</small>
-                </button>
-                <button type="button" role="menuitem" onClick={() => void baixarVideoWebm()} className={styles.menuItem}>
-                  Vídeo rápido (WebM)
-                  <small>Gravado aqui no navegador, com a animação do vídeo</small>
-                </button>
-                {([
-                  ['zip', isInstagramCreative ? 'Pack Instagram (PNGs em ordem)' : 'ZIP com PNGs', 'Imagens em alta'],
-                  ['pptx', 'PPTX editável', 'Visual fiel + textos editáveis'],
-                  ['pdf', 'PDF do deck', 'Uma página por slide'],
-                ] as Array<[DeckFileFormat, string, string]>).map(([f, label, hint]) => (
+                {!isEbook && (
+                  <>
+                    <button type="button" role="menuitem" onClick={() => void baixarDeck('mp4')} className={styles.menuItem}>
+                      Vídeo MP4
+                      <small>Com o movimento da peça, pronto para Instagram e WhatsApp. Leva alguns minutos.</small>
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => void baixarVideoWebm()} className={styles.menuItem}>
+                      Vídeo rápido (WebM)
+                      <small>Gravado aqui no navegador, com a animação do vídeo</small>
+                    </button>
+                  </>
+                )}
+                {((isEbook
+                  ? [
+                      ['pdf', 'PDF em A4', 'Uma página por folha (210 × 297 mm), pronto para imprimir'],
+                      ['zip', 'ZIP com PNGs', 'Uma imagem por página'],
+                    ]
+                  : [
+                      ['zip', isInstagramCreative ? 'Pack Instagram (PNGs em ordem)' : 'ZIP com PNGs', 'Imagens em alta'],
+                      ['pptx', 'PPTX editável', 'Visual fiel + textos editáveis'],
+                      ['pdf', 'PDF do deck', 'Uma página por slide'],
+                    ]) as Array<[DeckFileFormat, string, string]>).map(([f, label, hint]) => (
                   <button key={f} type="button" role="menuitem" onClick={() => void baixarDeck(f)} className={styles.menuItem}>
                     {label}
                     <small>{hint}</small>
@@ -860,10 +873,10 @@ export default function EditorPage() {
                 ))}
                 <div className={styles.menuRule} />
                 <button type="button" role="menuitem" className={styles.menuItem} onClick={() => { setMenuBaixar(false); void baixarSlide(postId, safeSlide, 'png'); }}>
-                  PNG deste slide
+                  {isEbook ? 'PNG desta página' : 'PNG deste slide'}
                 </button>
                 <button type="button" role="menuitem" className={styles.menuItem} onClick={() => { setMenuBaixar(false); void baixarSlide(postId, safeSlide, 'html'); }}>
-                  HTML deste slide
+                  {isEbook ? 'HTML desta página' : 'HTML deste slide'}
                 </button>
               </div>
             )}
@@ -883,7 +896,7 @@ export default function EditorPage() {
       <div className={[styles.body, slideCount > 1 ? '' : styles.bodySolo].join(' ')}>
         <section className={styles.stage} aria-label="Palco de edição do slide">
           <div className={styles.stageBar}>
-            <div className={styles.stageModes} role="group" aria-label="Modo de visualização do palco">
+            <div className={styles.stageModes} role="group" aria-label="Modo de visualização do palco" style={isEbook ? { display: 'none' } : undefined}>
               <button
                 type="button"
                 className={[styles.stageModeBtn, stageMode === 'palco' ? styles.stageModeBtnOn : ''].join(' ')}
@@ -1064,7 +1077,7 @@ export default function EditorPage() {
           <div className={styles.tabs} role="tablist">
             {aba('ia', 'Editar', Sparkles)}
             {aba('fotos', espacosDeFoto > 0 ? `Fotos (${espacosDeFoto})` : 'Fotos', ImagePlus)}
-            {aba('animacao', 'Animação', Film)}
+            {!isEbook && aba('animacao', 'Animação', Film)}
             {aba('codigo', 'Código', MessageSquareText)}
             {aba('versoes', 'Versões', History)}
           </div>
@@ -1072,7 +1085,7 @@ export default function EditorPage() {
           <div className={styles.panelBody}>
             {painel === 'ia' && (
               <div className={styles.stack}>
-                <div className={styles.heading}>Slide {safeSlide + 1}: o que mudar?</div>
+                <div className={styles.heading}>{isEbook ? 'Página' : 'Slide'} {safeSlide + 1}: o que mudar?</div>
                 <p className={styles.hint}>A IA altera só o que você pedir e guarda uma versão a cada edição.</p>
 
                 {alvo && (
@@ -1111,7 +1124,7 @@ export default function EditorPage() {
                       {typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl'}+Enter aplica
                     </span>
                     <button type="button" className={styles.apply} onClick={() => void editarComIA()} disabled={editando || !instrucao.trim()}>
-                      {editando ? <><Loader2 size={14} className="animate-spin" /> Editando…</> : <><Sparkles size={14} /> Aplicar no slide</>}
+                      {editando ? <><Loader2 size={14} className="animate-spin" /> Editando…</> : <><Sparkles size={14} /> {isEbook ? 'Aplicar na página' : 'Aplicar no slide'}</>}
                     </button>
                   </div>
                 </div>
@@ -1253,7 +1266,9 @@ export default function EditorPage() {
 
           <div className={styles.footnote}>
             <Presentation size={13} />
-            <span>Para edição visual completa, baixe o PPTX e abra no Canva ou PowerPoint. O texto continua editável.</span>
+            <span>{isEbook
+              ? 'Para imprimir ou enviar, baixe o PDF em A4: cada página vira uma folha de 210 × 297 mm, com o texto selecionável.'
+              : 'Para edição visual completa, baixe o PPTX e abra no Canva ou PowerPoint. O texto continua editável.'}</span>
           </div>
         </div>
       </div>

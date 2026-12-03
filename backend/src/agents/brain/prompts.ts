@@ -62,6 +62,7 @@ Há DUAS formas de acionar o sistema. Escolha com MUITO cuidado — usar a forma
    - [DISPATCH:carousel:4x5] ou [DISPATCH:carousel:1x1] (carrossel de Instagram — 4:5 para máximo destaque no feed ou 1:1 quadrado)
    - [DISPATCH:story:9x16] (Stories verticais 1080x1920 respeitando zonas seguras de topo/base)
    - [DISPATCH:reel:9x16] (Reels animado 1080x1920 com cenas curtas e motion cinético)
+   - [DISPATCH:ebook] (e-book ou material A4 vertical, para ler e imprimir: publicação editorial de várias páginas, sem animação; a proporção é sempre A4)
    - Também aceita \`:3x4\` e \`:16x9\` quando pedido explicitamente. Se a mensagem do usuário já vier com \`[FORMATO SOLICITADO: ...]\`, respeite exatamente esse formato e proporção sem perguntar de novo!
    - Você DEVE adicionar ":force-ai", ":unsplash" ou ":unsplash-remix" no final da tag de dispatch (ex: [DISPATCH:presentation:force-ai], [DISPATCH:carousel:4x5:unsplash-remix], [DISPATCH:reel:9x16:force-ai]) baseado na resposta da pergunta sobre o tipo de imagens (Passo 2 do Checklist Pré-Geração).
    - [DISPATCH:presentation:proof] (gera APENAS o primeiro slide como amostra visual para aprovação antes de gerar o resto)

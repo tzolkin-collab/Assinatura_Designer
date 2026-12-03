@@ -11,7 +11,8 @@ export type CreativeFormatPresetId =
   | 'ig-carousel-4x5'
   | 'ig-carousel-1x1'
   | 'ig-story-9x16'
-  | 'ig-reel-9x16';
+  | 'ig-reel-9x16'
+  | 'ebook-a4';
 
 export interface CreativeFormatOption {
   id: CreativeFormatPresetId;
@@ -27,6 +28,12 @@ export const CREATIVE_FORMAT_OPTIONS: readonly CreativeFormatOption[] = [
     label: 'Apresentação',
     badge: '16:9',
     directive: '[FORMATO SOLICITADO: Apresentação animada 16:9 (1920x1080) — usar dispatch presentation]',
+  },
+  {
+    id: 'ebook-a4',
+    label: 'E-book',
+    badge: 'A4',
+    directive: '[FORMATO SOLICITADO: E-book / material A4 vertical (210x297 mm), publicação editorial para ler e imprimir, sem animação — usar dispatch ebook]',
   },
   {
     id: 'ig-single-4x5',

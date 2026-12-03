@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { ChevronRight, Images, Image as ImageIcon, MonitorPlay, Plus } from 'lucide-react';
+import { BookOpen, ChevronRight, Images, Image as ImageIcon, MonitorPlay, Plus } from 'lucide-react';
 import NewCollabModal from '@/components/collab/NewCollabModal';
 import { useBrandPermissions } from '@/hooks/useBrandPermissions';
 import { api } from '@/lib/api/client';
@@ -17,6 +17,7 @@ import {
   identityChecklist,
   libraryTotals,
   projectStatus,
+  referenceAssets,
   timeAgo,
   type LibraryAsset,
   type ProjectBrand,
@@ -36,7 +37,7 @@ interface RecentPost {
   updatedAt?: string;
   previewUrl?: string | null;
   /** Na lista leve (view=gallery) vem só o slide de capa, o bastante para a miniatura. */
-  content?: { kind?: string; width?: number; height?: number; slides?: unknown[] } | null;
+  content?: { kind?: string; format?: string; width?: number; height?: number; slides?: unknown[] } | null;
 }
 
 function coverOf(p: RecentPost) {
@@ -56,6 +57,9 @@ const POST_TYPE: Record<string, { label: string; Icon: typeof MonitorPlay }> = {
   CAROUSEL: { label: 'Carrossel', Icon: Images },
   SINGLE_IMAGE: { label: 'Imagem', Icon: ImageIcon },
 };
+
+// O e-book A4 tem o tipo de apresentação no banco; o que o distingue é o formato do conteúdo.
+const EBOOK_TYPE = { label: 'E-book A4', Icon: BookOpen };
 
 // Material pronto não precisa de rótulo: só o que exige atenção ou ainda está em andamento.
 const POST_STATUS: Record<string, { label: string; tone: 'warn' | 'bad' | 'muted' }> = {
@@ -168,6 +172,7 @@ export default function ProjectOverviewPage() {
     : collabStatus(parent?.name, parentProfile?.completeness);
   const identity = profile ? identityChecklist(profile.profile) : [];
   const lib = assets ? libraryTotals(assets) : null;
+  const refs = assets ? referenceAssets(assets) : [];
   const pending = profile
     ? [...profile.completeness.pending].sort((x, y) => Number(y.required) - Number(x.required))
     : [];
@@ -210,6 +215,11 @@ export default function ProjectOverviewPage() {
               <Plus size={16} /> Nova imagem
             </Link>
           )}
+          {canGenerate && (
+            <Link href={`/${slug}/fabrica?formato=ebook-a4`} className={styles.btnGhost}>
+              <Plus size={16} /> Novo e-book A4
+            </Link>
+          )}
           {canGenerate ? (
             <Link href={`/${slug}/fabrica?formato=presentation-16x9`} className={styles.btnPrimary}>
               <Plus size={16} /> Nova apresentação
@@ -237,7 +247,7 @@ export default function ProjectOverviewPage() {
             {recent.length > 0 ? (
               <ul className={styles.recentGrid}>
                 {recent.map((p) => {
-                  const type = POST_TYPE[p.type] ?? POST_TYPE.PRESENTATION;
+                  const type = p.content?.format === 'ebook' ? EBOOK_TYPE : POST_TYPE[p.type] ?? POST_TYPE.PRESENTATION;
                   const state = p.status ? POST_STATUS[p.status] : undefined;
                   const cover = coverOf(p);
                   return (
@@ -401,6 +411,34 @@ export default function ProjectOverviewPage() {
                 </div>
                 <Link href={`/${slug}/configuracoes/branding`} className={styles.linkMore}>
                   Editar identidade <ChevronRight size={14} />
+                </Link>
+              </section>
+
+              <section aria-labelledby="sec-referencias">
+                <div className={styles.sectionHead}>
+                  <h2 id="sec-referencias" className={styles.sectionTitle}>Referências</h2>
+                </div>
+                {refs.length > 0 ? (
+                  <>
+                    <p className={styles.counts}>
+                      <strong>{refs.length}</strong> {refs.length === 1 ? 'imagem que a IA vê' : 'imagens que a IA vê'} antes de criar
+                    </p>
+                    <ul className={styles.refThumbs}>
+                      {refs.slice(0, 4).map((r, i) => (
+                        <li key={r.id ?? i}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          {r.url ? <img src={r.url} alt={r.name ?? 'Referência'} loading="lazy" /> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p className={styles.note}>
+                    Nenhuma ainda. Marque uma imagem da biblioteca como referência para a IA seguir a linguagem dela, sem usá-la na peça.
+                  </p>
+                )}
+                <Link href={`/${slug}/configuracoes/midia`} className={styles.linkMore}>
+                  {refs.length > 0 ? 'Ver referências' : 'Escolher referências'} <ChevronRight size={14} />
                 </Link>
               </section>
 

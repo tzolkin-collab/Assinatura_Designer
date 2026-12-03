@@ -41,8 +41,22 @@ export interface ProjectBrand {
 }
 
 export interface LibraryAsset {
+  id?: string;
   fileType: string;
   source?: string | null;
+  url?: string | null;
+  name?: string | null;
+  tags?: string[] | null;
+}
+
+/** As mesmas marcas que o backend lê em designerBrain/libraryReferences.ts. */
+export const REFERENCE_TAGS = ['moodboard', 'visual-manual', 'font-reference', 'palette-reference'] as const;
+
+/** Imagens que a pessoa marcou como referência: a IA vê antes de criar, nunca usa dentro da peça. */
+export function referenceAssets(assets: LibraryAsset[]): LibraryAsset[] {
+  return assets.filter(
+    (a) => a.fileType.startsWith('image/') && (a.tags ?? []).some((t) => (REFERENCE_TAGS as readonly string[]).includes(t)),
+  );
 }
 
 export interface ProjectStatus {
