@@ -10,6 +10,7 @@ import {
   correctTextDivergences,
   fontSubstitutionNotice,
   computeFinalGate,
+  formatTextConflict,
   extractOverflowSlides,
   hasApprovedText,
   isBrainOnWithoutProfile,
@@ -1157,6 +1158,7 @@ async function runPipelineInner(
         const linhas = [
           fora.length > 0 ? `**Texto da peça:** ${fora.join('; ')} e não ${guidance + withheld > 1 ? 'aparecem' : 'aparece'} na arte.` : '',
           copy.hasInReview ? '**Texto em revisão:** há texto marcado como "em revisão" na peça. Ela está diagramada como rascunho e não deve ser tratada como final até a aprovação.' : '',
+          ...copy.conflicts.map((c) => `**Conflito de versões:** ${formatTextConflict(c)}`),
         ].filter(Boolean);
         if (linhas.length > 0) ws.token(sessionId, `\n\n${linhas.join('\n\n')}\n`);
       }
@@ -1277,6 +1279,7 @@ ${aviso}
       const overflowSlides = extractOverflowSlides(reviewResult?.deviations);
       const gate = computeFinalGate({
         hasInReview: copy?.hasInReview ?? false,
+        textConflicts: (copy?.conflicts ?? []).map(formatTextConflict),
         requestedCount,
         generatedCount: Array.isArray(envelope.slides) ? envelope.slides.length : slideCount,
         fontNotice: fontNoticeText,

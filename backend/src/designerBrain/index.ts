@@ -15,6 +15,7 @@ export { designerBrainBrands, isBrainOnWithoutProfile, isDesignerBrainEnabled, i
 export { BrainLayersReadError, isBrainActiveForBrand, loadBrainLayers, loadBrainLayersStrict, loadSavedProfileBySlug } from './savedProfile.js';
 export type { BrainLayers } from './savedProfile.js';
 export { BRIEF_MESSAGE_SEPARATOR, briefForBrain, parseCopyBlocks, withoutWithheldText } from './copyBlocks.js';
+export { findTextConflicts, formatTextConflict, type TextConflict } from './textConflict.js';
 export { profileStyleReferences, type StyleReference } from './styleReferences.js';
 export { REFERENCE_ASSET_TAGS } from './referenceTags.js';
 export {

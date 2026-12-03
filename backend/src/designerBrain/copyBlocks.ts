@@ -1,5 +1,6 @@
 import { isGlobalBrainEnabled } from './enabled.js';
 import { isWithheld } from './textStatus.js';
+import { findTextConflicts, type TextConflict } from './textConflict.js';
 import type { TextBlock, TextStatus } from './types.js';
 
 // Status por bloco de texto (Cérebro de IA §4.1), a partir do texto que a pessoa envia.
@@ -37,6 +38,8 @@ export interface ParsedCopy {
   copyForSlides: string;
   /** Há texto em revisão: a peça não pode ser chamada de final. */
   hasInReview: boolean;
+  /** Duas versões do mesmo trecho entre os blocos que viram texto da peça (§2). */
+  conflicts: TextConflict[];
   /** Quantos blocos de cada status foram deixados de fora da arte (orientação ou omitidos). */
   excluded: { guidance: number; withheld: number };
 }
@@ -75,6 +78,7 @@ export function parseCopyBlocks(source: string | undefined): ParsedCopy {
       blocks: original.trim() ? [{ status: 'approved', text: original.trim() }] : [],
       copyForSlides: original,
       hasInReview: false,
+      conflicts: [],
       excluded: { guidance: 0, withheld: 0 },
     };
   }
@@ -85,6 +89,7 @@ export function parseCopyBlocks(source: string | undefined): ParsedCopy {
     blocks,
     copyForSlides: forSlides.map((b) => b.text).join('\n\n'),
     hasInReview: blocks.some((b) => b.status === 'in-review'),
+    conflicts: findTextConflicts(blocks),
     excluded: {
       guidance: blocks.filter((b) => b.status === 'support' || b.status === 'speech' || b.status === 'context').length,
       withheld: blocks.filter((b) => isWithheld(b.status)).length,
