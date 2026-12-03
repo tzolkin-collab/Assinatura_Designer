@@ -11,7 +11,7 @@ export const DOCS: DocItem[] = [
     slug: 'manual-do-usuario',
     emoji: '👥',
     title: 'Manual de uso',
-    description: 'Passo a passo do Designer, tela por tela: projeto, briefing, e-book A4, editor e entrega.',
+    description: 'Passo a passo do Designer, tela por tela: projeto novo, regras, collab, briefing, editor e entrega.',
     markdown: `# Manual de uso do Designer
 
 Este manual segue as telas como elas estão hoje. O que está marcado com 🟡 ainda não foi conferido numa geração real: funciona no código e nos testes, mas vale conferir no primeiro uso.
@@ -29,7 +29,7 @@ O menu à esquerda, de cima para baixo:
 
 - **Visão geral:** começar uma peça e ver as mais recentes.
 - **Criar:** conversar com o Designer e gerar a peça.
-- **Materiais:** todas as peças do projeto.
+- **Materiais:** todas as peças do projeto, com uma aba só de Instagram.
 - **Publicadas:** as peças que têm link público.
 - **Cérebro da IA:** a ficha do projeto, com quem é a marca, as regras e o que não pode.
 - **Identidade visual:** cores, fontes e logo.
@@ -39,24 +39,66 @@ No rodapé do menu ficam **Configurações** (equipe, gastos e conta) e **Docume
 
 ---
 
-## 2. Antes da primeira peça
+## 2. Criar um projeto novo
 
-1. Abra **Cérebro da IA** e preencha a ficha do projeto. Sem ficha o Designer ainda funciona, mas trabalha só com as regras gerais.
-2. Abra **Identidade visual** e confira cores, fontes e logo.
-3. Abra **Fotos e arquivos** e suba as fotos reais. Suba também, como referência (moodboard, manual visual, fonte ou paleta), as peças que mostram o estilo que você quer: elas aparecem no bloco **Referências** da Visão geral e o Designer as usa como direção.
+Você mesma cadastra os projetos. Ninguém da equipe técnica precisa entrar.
 
-**Regra de foto real:** onde ela vale, o Designer só usa foto que está em Fotos e arquivos. Ele não inventa pessoa.
+1. Clique no nome do projeto, no topo do menu, e em **Novo projeto**. Dê o nome e crie.
+2. Abra **Cérebro da IA** e preencha a ficha. As seções são as mesmas para qualquer projeto:
+   - Essência e posicionamento
+   - Tom e direção de escrita
+   - Paleta (código e função de cada cor)
+   - Tipografia (fonte e função)
+   - Logo e assinatura
+   - Manual visual
+   - Direção de arte
+   - Fotografia real
+   - Elementos gráficos
+   - O que nunca fazer
+   - Critério de aprovação
+3. Se já existe um manual de marca em arquivo, use **Importar de um manual de marca**: o Designer lê e propõe o preenchimento. Confira antes de salvar. Essa leitura usa a IA do Designer.
+4. Abra **Identidade visual** e confira cores, fontes e logo.
+5. Abra **Fotos e arquivos** e suba as fotos reais, os logos e as peças de referência (moodboard, manual visual, fonte ou paleta). As referências aparecem no bloco **Referências** da Visão geral e servem só de direção: nunca entram como imagem na peça.
+
+Sem ficha o Designer ainda funciona, mas trabalha só com as regras gerais.
+
+**Regra de foto real:** o Designer só usa foto que está em Fotos e arquivos ou anexada no pedido. Ele não inventa pessoa. Se a foto não existe, ele deixa a área preparada para ela entrar depois.
 
 ---
 
-## 3. Criar uma peça
+## 3. Mudar uma regra
 
-1. Na **Visão geral**, clique em **Nova apresentação**, **Nova imagem** ou **Novo e-book A4**. A tela **Criar** abre já no formato certo. Você também pode ir direto em **Criar** e escolher o formato na barra (Apresentação, E-book, Carrossel, Feed IG, Story, Reels, Livre).
-2. Preencha o **Briefing da peça**. São três campos:
-   - **Texto aprovado por slide:** o texto exato de cada slide. O Designer não muda nenhuma palavra.
-   - **Fala / contexto não visível:** roteiro de fala, público, tom. Orienta o Designer, mas não aparece na arte.
+- **Regra de um projeto** (cor, fonte, tom, o que nunca fazer): abra **Cérebro da IA** ou **Identidade visual** desse projeto, altere e salve. Vale a partir da próxima peça. As peças já feitas não mudam sozinhas.
+- **Regra de um desdobramento:** abra o desdobramento e altere só o que é dele. O resto continua vindo do projeto-base.
+- **Regras gerais do Designer** (fidelidade de texto, foto real, revisão antes de entregar): valem para todos os projetos e só a equipe técnica altera. Elas aparecem, para leitura, em **Cérebro da IA**, no bloco "Regras fixas do Designer".
+
+---
+
+## 4. Desdobramentos e collabs
+
+Um desdobramento herda tudo do projeto-base e guarda só o que muda. Use para uma parceria (Amanda + Estadão) ou para um contexto interno (Mentoria Amanda).
+
+1. Na Visão geral do projeto-base, clique em **Novo collab**.
+2. Preencha o nome, o tipo (interno ou parceria) e o contexto e objetivo.
+3. Em parceria, escolha a marca parceira e o **protagonismo** do projeto-base. Protagonismo é força de narrativa e de identidade, não divisão exata de área.
+4. O desdobramento aparece na seção **Desdobramentos** da Visão geral. Abra e crie as peças dentro dele.
+
+Ao sair do desdobramento, as regras dele não valem mais: o projeto-base volta ao que era.
+
+---
+
+## 5. Criar uma peça
+
+1. Na **Visão geral**, o bloco **Criar** lista os formatos: **Post**, **Carrossel**, **Story** e **Reels com movimento** (Instagram), **Apresentação** e **E-book**. O botão **Nova apresentação** fica no topo. A tela **Criar** abre já no formato certo, e dá para trocar na barra de formatos.
+2. Abra **Briefing** e preencha. Os campos mudam com o tipo de peça:
+   - **Apresentação:** objetivo, público, ocasião, quem apresenta, número total de slides, fotos reais disponíveis, logos / QR / gráficos / prints e observações de ritmo / destaque.
+   - **Imagem** (post, carrossel, story, reels): objetivo, canal / uso, foto real, logo / elementos obrigatórios, elementos proibidos e CTA.
+   - **E-book A4:** objetivo, público, estrutura / capítulos, trechos de destaque, fotos reais disponíveis, tabelas / dados / QR / links e elementos obrigatórios.
+3. Os três campos longos existem em todo tipo de peça:
+   - **Texto aprovado** (por slide, na apresentação): o texto exato. O Designer não muda nenhuma palavra.
+   - **Fala / contexto não visível:** roteiro de fala, cenário, tom. Orienta o Designer, mas não aparece na arte.
    - **Informações internas ou proibidas:** o que não pode aparecer nem ser citado.
-3. Envie. O Designer monta um roteiro, mostra, e só depois gera.
+4. Envie. O Designer monta um roteiro, mostra, e só depois gera.
 
 **Sem texto aprovado o Designer não gera.** Ele para e pede o texto, em vez de escrever um por conta própria.
 
@@ -84,9 +126,9 @@ Outros avisos não travam a entrega, só pedem conferência: fonte oficial que o
 
 ---
 
-## 4. E-book A4
+## 6. E-book A4
 
-1. Na Visão geral, clique em **Novo e-book A4**.
+1. Na Visão geral, no bloco **Criar**, clique em **E-book**.
 2. Mande o texto aprovado, página por página, como numa apresentação.
 3. O Designer monta páginas A4 em pé (de 6 a 12, em geral): capa, abertura de seção, conteúdo, destaque, exercício ou tabela, fechamento. 🟡
 4. No editor, em **Baixar**, escolha **PDF em A4**. O arquivo sai em 210 × 297 mm, pronto para imprimir ou enviar. Também há **ZIP com PNGs**, uma imagem por página.
@@ -95,22 +137,23 @@ O e-book não tem movimento nem vídeo: é material de leitura.
 
 ---
 
-## 5. Editor
+## 7. Editor
 
 Abra qualquer peça para cair no editor.
 
 - **Trocar um texto:** dois cliques no texto, escreva, clique fora. Salva sozinho.
-- **Pedir uma mudança:** escreva no campo ao lado ("Slide 3: o que mudar?") e aplique. Para mirar numa parte só, use **Selecionar elemento** acima do slide e clique nela.
+- **Trocar ou colocar uma foto:** no painel de fotos do slide, **Trocar foto** ou **Escolher foto**. Não gera de novo e não gasta IA.
+- **Pedir uma mudança** (cor, fonte, logo, composição): escreva no campo ao lado ("Slide 3: o que mudar?") e aplique. Essa mudança refaz só aquele slide e usa IA. Para mirar numa parte só, use **Selecionar elemento** acima do slide e clique nela.
 - **Desfazer e refazer:** as setas no topo.
 - **Duplicar, mover e excluir slide:** os botões ao lado das setas.
 - **Histórico de versões:** volta a peça a um ponto anterior.
-- **Animação** (apresentações): escolhe como cada slide entra no vídeo e na apresentação animada.
+- **Animação:** escolhe como cada slide entra no vídeo e na apresentação animada. É aqui que um Reels ou um Story ganha movimento; depois, em **Baixar**, escolha **Vídeo MP4**.
 
 Se duas pessoas editarem a mesma peça ao mesmo tempo, quem salvar por último recebe um aviso e não apaga o trabalho da outra.
 
 ---
 
-## 6. Entregar
+## 8. Entregar
 
 No editor, dois botões:
 
@@ -126,21 +169,23 @@ Se a peça está como rascunho, o Designer diz o motivo antes de baixar ou envia
 
 ---
 
-## 7. Usar pelo Claude
+## 9. Usar pelo Claude
 
 Quem trabalha no Claude pode ligar o conector do Designer. O Claude lê a ficha, a identidade e as regras do projeto, monta a peça e salva no Designer, onde ela abre no editor como qualquer outra. Nesse caminho não há gasto de IA do Designer: quem gera é o seu Claude.
 
 ---
 
-## 8. Gasto de IA
+## 10. Gasto de IA
 
 A IA do próprio Designer é ligada a cada uso, e a tela mostra uma estimativa antes de gerar. O gasto do mês aparece em Gastos, na tela de configurações.
+
+O combinado é um teto de R$ 200 por mês: acima disso, a geração precisa de aprovação antes. O sistema não bloqueia sozinho nesse valor; acompanhe em Gastos.
 
 As chaves de voz e de vídeo (ElevenLabs, Higgsfield) são de cada pessoa: cada designer cadastra a sua em Integrações.
 
 ---
 
-## 9. Quando algo dá errado
+## 11. Quando algo dá errado
 
 - **"Não consegui ler a ficha deste projeto":** Espere um instante e envie de novo. Nada foi gerado nem cobrado.
 - **O Designer pede o texto aprovado:** Mande o texto de cada slide, sem marca ou com [APROVADO].

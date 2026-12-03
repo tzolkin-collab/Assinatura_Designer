@@ -50,6 +50,7 @@ const SECTIONS_FOR_BRAND_CONTEXT: ReadonlySet<SectionId> = new Set<SectionId>([
   'collab',
   'assets', // só os do desdobramento (logo e guia do parceiro): os da biblioteca seguem pelo caminho próprio
   'mode',
+  'narrative', // §8, só em apresentação
   'photo-rule',
   'review',
 ]);
