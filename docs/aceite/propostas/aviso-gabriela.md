@@ -11,6 +11,7 @@ Oi, Gabi! Reorganizei o Designer seguindo o seu documento do Cérebro e os print
 - Menos botões: equipe, gastos e configurações ficaram numa tela só, separada.
 - Na Visão geral dá para abrir "Nova apresentação", "Nova imagem" e "Novo e-book A4" direto, e os materiais recentes aparecem com a capa.
 - O bloco "Referências" está na Visão geral, com as peças que você subiu como referência de estilo.
+- Briefing em formulário, com os campos do seu documento para cada tipo de peça (apresentação, imagem avulsa e e-book A4): objetivo, público, ocasião, fotos disponíveis, observações de ritmo e destaque, e os demais.
 - E-book A4: você manda o texto página por página e baixa um PDF em A4 (210 × 297 mm).
 - Quando chegam duas versões do mesmo trecho, o Designer não escolhe sozinho: mostra as duas, pede que você diga qual vale e deixa a peça como rascunho até lá.
 - Projeto novo nasce privado: só entra quem criou ou quem for convidado.
@@ -20,9 +21,8 @@ Oi, Gabi! Reorganizei o Designer seguindo o seu documento do Cérebro e os print
 - Não há uma tela inicial de galeria de projetos como no seu print: com poucos projetos, ela virava um passo a mais. A lista completa continua acessível pelo seletor.
 
 **Dúvidas (pode responder em uma linha cada)**
-1. Briefing: os três campos de hoje (texto aprovado, fala/contexto e interno) bastam, ou você quer o formulário completo do seu documento?
-2. A regra de foto real vale também para Assinatura e Rúbrica, igual à Amanda?
-3. Quem deve ter acesso aos projetos Amanda Coelho e Farmácia Indiana? Hoje as 8 contas entram nos dois.
+1. A regra de foto real vale também para Assinatura e Rúbrica, igual à Amanda?
+2. Quem deve ter acesso aos projetos Amanda Coelho e Farmácia Indiana? Hoje as 8 contas entram nos dois.
 
 [O e-book A4 tem custo adicional de R$ ___.] O custo de IA segue dentro do teto de R$ 200 por mês que combinamos. [Também coloquei movimento nas apresentações, sem custo para vocês.] [Consigo te liberar para testar em ___.]
 
