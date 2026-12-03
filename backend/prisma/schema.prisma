@@ -42,6 +42,7 @@ model User {
   createdPosts       Post[]
   accessRequests     AccessRequest[]
   postVersions       PostVersion[]
+  providerKeys       UserProviderKey[]
 
   // Achamos o usuário pelo state no callback do OAuth — sem índice seria full scan.
   @@index([canvaOauthState])
@@ -503,4 +504,22 @@ model GenerationStep {
   createdAt       DateTime      @default(now())
 
   @@index([runId, seq])
+}
+
+// Chave PRÓPRIA do designer para um serviço de geração (ElevenLabs, Higgsfield). Uma por usuário e
+// por serviço. A chave fica cifrada (infra/tokenCrypto.ts) e nunca volta para a tela: `keyHint`
+// guarda só o final dela, para a pessoa reconhecer qual cadastrou. Ver integrations/providerKeys.ts.
+model UserProviderKey {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider     String
+  encryptedKey String
+  keyHint      String
+  // true = o fornecedor confirmou a chave; false = só o formato foi conferido.
+  verified     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([userId, provider])
 }

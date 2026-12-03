@@ -29,16 +29,44 @@ function parseProfile(raw: unknown, brandSlug: string): BrandProfileData | null 
   return parsed.data;
 }
 
+/** Parceiro que já é um projeto cadastrado: a identidade dele, lida do próprio projeto. */
+export interface LinkedPartner {
+  name: string;
+  logoUrl: string | null;
+  profile: BrandProfileData | null;
+  colors: string[];
+  fonts: string[];
+}
+
+function renderLinkedPartner(partner: LinkedPartner): string {
+  const head = `IDENTIDADE DO PARCEIRO ${partner.name} (segunda camada: use só o que está aqui, não invente regra do parceiro):`;
+  if (partner.profile) {
+    const memory = renderProjectMemory(partner.name, partner.profile);
+    if (memory.includes('\n')) return `${head}\n${memory}`;
+  }
+  const lines = [
+    partner.colors.length ? `Cores: ${partner.colors.join(', ')}` : '',
+    partner.fonts.length ? `Fontes: ${partner.fonts.join(', ')}` : '',
+  ].filter(Boolean);
+  return lines.length ? `${head}\n${lines.join('\n')}` : '';
+}
+
 /** O "o que muda" do desdobramento, em texto: contexto, objetivo, público, campanha, parceiro. */
-export function renderCollabMemory(details: CollabDetails, ownProfile: BrandProfileData | null, name: string): string {
+export function renderCollabMemory(
+  details: CollabDetails,
+  ownProfile: BrandProfileData | null,
+  name: string,
+  linkedPartner: LinkedPartner | null = null,
+): string {
   const lines = [
     details.context?.trim() ? `Contexto: ${details.context.trim()}` : '',
     details.objective?.trim() ? `Objetivo: ${details.objective.trim()}` : '',
     details.audience?.trim() ? `Público: ${details.audience.trim()}` : '',
     details.campaign?.trim() ? `Produto/campanha: ${details.campaign.trim()}` : '',
     details.partner
-      ? `Parceiro: ${details.partner.name}${details.partner.logoUrl ? ' (logo nos ativos)' : ''}${details.partner.visualManualUrl ? ' (guia visual nos ativos)' : ''}`
+      ? `Parceiro: ${linkedPartner?.name ?? details.partner.name}${details.partner.logoUrl || linkedPartner?.logoUrl ? ' (logo nos ativos)' : ''}${details.partner.visualManualUrl ? ' (guia visual nos ativos)' : ''}`
       : '',
+    linkedPartner ? renderLinkedPartner(linkedPartner) : '',
   ].filter(Boolean);
   if (ownProfile) {
     const own = renderProjectMemory(name, ownProfile);
@@ -47,13 +75,52 @@ export function renderCollabMemory(details: CollabDetails, ownProfile: BrandProf
   return lines.join('\n');
 }
 
-function collabAssets(details: CollabDetails): BrainAsset[] {
+function collabAssets(details: CollabDetails, linkedPartner: LinkedPartner | null = null): BrainAsset[] {
   const out: BrainAsset[] = [];
-  if (details.partner?.logoUrl) out.push({ name: `Logo do parceiro ${details.partner.name}`, url: details.partner.logoUrl, role: 'logo' });
+  // Logo enviado à mão para este collab vale antes do logo do projeto parceiro.
+  const logoUrl = details.partner?.logoUrl ?? linkedPartner?.logoUrl;
+  const partnerName = linkedPartner?.name ?? details.partner?.name;
+  if (logoUrl && partnerName) out.push({ name: `Logo do parceiro ${partnerName}`, url: logoUrl, role: 'logo' });
   if (details.partner?.visualManualUrl) {
-    out.push({ name: `Guia visual do parceiro ${details.partner.name}`, url: details.partner.visualManualUrl, role: 'visual-manual' });
+    out.push({ name: `Guia visual do parceiro ${partnerName}`, url: details.partner.visualManualUrl, role: 'visual-manual' });
   }
   return out;
+}
+
+/**
+ * Lê a identidade do projeto parceiro. Falha aqui NÃO para a geração: o collab segue com o nome do
+ * parceiro que já estava guardado, e o aviso vai para o log. (Diferente da ficha do projeto ativo,
+ * cuja falha de leitura para a geração: lá, seguir sem ela trocaria a identidade da peça.)
+ */
+async function loadLinkedPartner(partnerSlug: string, collabSlug: string): Promise<LinkedPartner | null> {
+  try {
+    const row = await prisma.brand.findUnique({
+      where: { slug: partnerSlug },
+      select: {
+        name: true,
+        config: { select: { logoUrl: true, colors: true, primaryFonts: true } },
+        profile: { select: { data: true } },
+      },
+    });
+    if (!row) {
+      logger.warn('Projeto parceiro do collab não existe mais: seguindo só com o nome guardado', { collabSlug, partnerSlug });
+      return null;
+    }
+    return {
+      name: row.name,
+      logoUrl: row.config?.logoUrl ?? null,
+      profile: parseProfile(row.profile?.data, partnerSlug),
+      colors: row.config?.colors ?? [],
+      fonts: row.config?.primaryFonts ?? [],
+    };
+  } catch (err) {
+    logger.warn('Não foi possível ler o projeto parceiro do collab: seguindo só com o nome guardado', {
+      collabSlug,
+      partnerSlug,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
 }
 
 /** A leitura da ficha FALHOU (banco fora, erro inesperado): não dá para saber se o projeto tem ficha. */
@@ -123,6 +190,8 @@ export async function loadBrainLayersStrict(brandSlug: string): Promise<BrainLay
   if (!detailsParsed.success) logger.warn('Detalhes do desdobramento inválidos: ignorados', { brandSlug });
   const details: CollabDetails = detailsParsed.success ? detailsParsed.data : {};
   const partnership = row.kind === 'PARTNERSHIP';
+  const linkedPartner =
+    partnership && details.partner?.brandSlug ? await loadLinkedPartner(details.partner.brandSlug, slug) : null;
 
   return {
     // Sem ficha na base, a do próprio desdobramento é o projeto e não entra duas vezes como "ajuste".
@@ -131,9 +200,9 @@ export async function loadBrainLayersStrict(brandSlug: string): Promise<BrainLay
     collab: {
       name: row.name,
       kind: partnership ? 'partnership' : 'internal',
-      memory: renderCollabMemory(details, base ? own : null, row.name),
+      memory: renderCollabMemory(details, base ? own : null, row.name, linkedPartner),
       ...(partnership && details.baseProtagonism !== undefined ? { leadPercent: details.baseProtagonism } : {}),
-      assets: collabAssets(details),
+      assets: collabAssets(details, linkedPartner),
     },
   };
 }

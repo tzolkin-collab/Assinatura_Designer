@@ -191,7 +191,7 @@ function ChatMessageRowImpl({ message, isStreamingMsg, onApproveImage, onRegener
             {message.imageProposal.status === 'error' && (
               <div className={s.imageProposalError}>
                 <span>Erro ao gerar imagem: {message.imageProposal.error}</span>
-                <button type="button" onClick={() => onRegenerateImage?.(message.imageProposal!.prompt)}>Tentar Novamente</button>
+                <button type="button" onClick={() => onRegenerateImage?.(message.imageProposal!.prompt)}>Tentar novamente</button>
               </div>
             )}
             {message.imageProposal.status === 'done' && message.imageProposal.url && (
@@ -199,8 +199,8 @@ function ChatMessageRowImpl({ message, isStreamingMsg, onApproveImage, onRegener
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={message.imageProposal.url} alt="Imagem gerada" className={s.imageProposalImg} />
                 <div className={s.imageProposalActions}>
-                  <button type="button" className={s.imageProposalApproveBtn} onClick={() => onApproveImage?.(message.imageProposal!.url!)}>Aprovar e Usar</button>
-                  <button type="button" className={s.imageProposalRegenBtn} onClick={() => onRegenerateImage?.(message.imageProposal!.prompt)}>Pedir Outra</button>
+                  <button type="button" className={s.imageProposalApproveBtn} onClick={() => onApproveImage?.(message.imageProposal!.url!)}>Aprovar e usar</button>
+                  <button type="button" className={s.imageProposalRegenBtn} onClick={() => onRegenerateImage?.(message.imageProposal!.prompt)}>Pedir outra</button>
                 </div>
               </div>
             )}

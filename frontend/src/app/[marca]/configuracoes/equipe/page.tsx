@@ -91,7 +91,7 @@ export default function EquipePage() {
   };
 
   const handleRemove = async (userId: string) => {
-    const confirmed = await confirmAction('Tem certeza que deseja remover este membro da marca?', {
+    const confirmed = await confirmAction('Tem certeza que deseja remover esta pessoa do projeto?', {
       title: 'Remover membro',
       confirmLabel: 'Remover',
       danger: true,
@@ -114,15 +114,15 @@ export default function EquipePage() {
 
       <div className={styles.headerRow}>
         <PageHeader
-          title="Gestão de Equipe"
-          description="Controle quem tem acesso aos designs desta marca."
+          title="Equipe"
+          description="Quem pode ver e editar este projeto."
         />
         <Button
           onClick={() => setInviteModalOpen(true)}
           disabled={!canManageTeam}
           title={canManageTeam ? undefined : hint}
         >
-          <UserPlus size={16} /> Convidar Membro
+          <UserPlus size={16} /> Convidar membro
         </Button>
       </div>
 
@@ -147,7 +147,7 @@ export default function EquipePage() {
           <div>
             <div className={styles.tableHeader}>
               <div>Usuário</div>
-              <div>Nível de Acesso</div>
+              <div>Nível de acesso</div>
               <div></div>
             </div>
             <div className={styles.memberList}>
@@ -190,7 +190,7 @@ export default function EquipePage() {
           contentClassName={styles.modal}
         >
             <div className={styles.modalHeader}>
-              <h2 id="invite-member-modal-title" className={styles.modalTitle}>Convidar Membro</h2>
+              <h2 id="invite-member-modal-title" className={styles.modalTitle}>Convidar membro</h2>
               <button type="button" className={styles.modalClose} onClick={closeInviteModal} aria-label="Fechar">
                 <X size={18} />
               </button>
@@ -231,7 +231,7 @@ export default function EquipePage() {
                 </div>
                 
                 <div>
-                  <label className={styles.inputLabel}>Nível de Permissão</label>
+                  <label className={styles.inputLabel}>Nível de permissão</label>
                   <div className={styles.roleSelector}>
                     {/* Role ADMIN */}
                     <label className={`${styles.roleOption} ${inviteRole === 'ADMIN' ? styles.selected : ''}`}>
@@ -286,7 +286,7 @@ export default function EquipePage() {
               <div className={styles.modalActions}>
                 <Button type="button" variant="secondary" onClick={closeInviteModal}>Cancelar</Button>
                 <Button type="submit" disabled={inviting}>
-                  {inviting ? 'Convidando...' : 'Enviar Convite'}
+                  {inviting ? 'Convidando...' : 'Enviar convite'}
                 </Button>
               </div>
             </form>

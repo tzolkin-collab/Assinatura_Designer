@@ -3,6 +3,7 @@ import prisma from '../infra/prisma.js';
 import { createError } from '../middleware/errorHandler.js';
 import { buildSlideDocument, sanitizeSlideCss, sanitizeSlideHtml } from './htmlDesign.js';
 import { analyzePhoto, frameFromAnalysis, measureSlotAspect } from './photoFraming.js';
+import { isNativeAiAllowed } from '../ai/nativeAiGate.js';
 import { PhotoSlotNotFoundError, listPhotoSlots, setPhotoInSlot, type PhotoSlotInfo } from './photoSlot.js';
 import { mergeSlidesIntoPost, type PostWithSlides } from './postHelper.js';
 import { snapshotPost } from './postVersions.js';
@@ -11,7 +12,9 @@ import type { HtmlSlideContent } from './types.js';
 /**
  * Coloca, troca, reenquadra ou esvazia a foto de um espaço (`<div data-photo-slot>`) de um slide.
  * Compartilhada pela rota do editor (`PUT /posts/:id/slides/:index/photo`) e pela ferramenta MCP `set_slide_photo`.
- * Nenhuma chamada de modelo, nenhuma geração: só arquivo real da biblioteca da marca.
+ * Nenhuma geração: só arquivo real da biblioteca da marca. A única chamada de modelo é a que localiza
+ * o assunto da foto para enquadrar, e ela só roda com a IA nativa ativada; sem ativação a foto fica
+ * no centro e o retorno diz isso (`framing.aiOff`).
  *
  * Autorização (quem pode editar este post) é de quem chama.
  */
@@ -24,6 +27,8 @@ export interface ApplySlidePhotoInput {
   assetUrl?: string | null;
   position?: { x: number; y: number };
   fit?: 'cover' | 'contain';
+  /** Enquadra pelo assunto mesmo sendo a foto que já está no espaço (a pessoa pediu, com a IA ativada). */
+  autoFrame?: boolean;
   userId?: string;
   source: VersionSource;
   /**
@@ -33,7 +38,12 @@ export interface ApplySlidePhotoInput {
   allowedBrandIds?: string[];
 }
 
-export type PhotoFraming = { mode: 'manual' | 'kept' | 'auto' | 'center'; faceVisible?: number | null };
+export type PhotoFraming = {
+  mode: 'manual' | 'kept' | 'auto' | 'center';
+  faceVisible?: number | null;
+  /** O enquadramento pelo assunto não rodou porque a IA nativa não foi ativada nesta ação. */
+  aiOff?: boolean;
+};
 
 export interface AppliedPhoto {
   slideIndex: number;
@@ -84,7 +94,10 @@ export async function applySlidePhoto(input: ApplySlidePhotoInput): Promise<Appl
     const mesmaFoto = atual?.src === input.assetUrl;
     let position = input.position ?? (mesmaFoto ? atual!.position : { x: 50, y: 50 });
     framing = input.position ? { mode: 'manual' } : mesmaFoto ? { mode: 'kept' } : { mode: 'center' };
-    if (!input.position && !mesmaFoto) {
+    const querEnquadrar = !input.position && (!mesmaFoto || input.autoFrame === true);
+    if (querEnquadrar && !isNativeAiAllowed()) {
+      framing = { ...framing, aiOff: true };
+    } else if (querEnquadrar) {
       const doc = buildSlideDocument(current, content.fonts ?? ['Inter'], content.width ?? 1080, content.height ?? 1080);
       const [analysis, aspect] = await Promise.all([
         analyzePhoto(input.assetUrl),

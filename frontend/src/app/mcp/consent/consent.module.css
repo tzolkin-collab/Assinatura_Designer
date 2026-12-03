@@ -14,8 +14,6 @@
 .eyebrow {
   margin: 0 0 var(--space-2);
   font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--color-text-tertiary);
 }
 

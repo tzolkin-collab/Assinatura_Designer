@@ -17,6 +17,8 @@ export const assetsRouter = Router({ mergeParams: true });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+/** Etiqueta que a tela usa para 'referência visual': a mesma que o Cérebro lê como moodboard. */
+const REFERENCE_TAG = 'moodboard';
 
 const importBase64Schema = z.object({
   attachments: z.array(z.object({
@@ -140,6 +142,8 @@ assetsRouter.post('/import-canva/:designId', requireBrandRole(EDITORS), async (r
     const brand = req.brand!;
     const designId = req.params.designId as string;
     const title = typeof req.body?.title === 'string' && req.body.title.trim() ? req.body.title.trim() : `Canva ${designId.slice(0, 8)}`;
+    // Como referência, o design entra para a IA VER a linguagem (etiqueta moodboard) e fica fora das fotos usáveis.
+    const asReference = req.body?.asReference === true;
 
     let pages;
     try {
@@ -166,7 +170,7 @@ assetsRouter.post('/import-canva/:designId', requireBrandRole(EDITORS), async (r
         fileName: name,
         mimeType: 'image/png',
         source: 'canva',
-        tags: ['canva'],
+        tags: asReference ? ['canva', REFERENCE_TAG] : ['canva'],
       });
       created.push(asset);
     }
@@ -216,17 +220,19 @@ assetsRouter.delete('/:assetId', requireBrandRole(EDITORS), async (req: BrandReq
 const patchAssetSchema = z.object({
   name: z.string().trim().min(1).optional(),
   folderId: z.string().nullable().optional(),
+  /** true marca o arquivo como referência visual (a IA vê, não usa num slide); false desmarca. */
+  reference: z.boolean().optional(),
 });
 
 assetsRouter.patch('/:assetId', requireBrandRole(EDITORS), async (req: BrandRequest, res: Response, next: NextFunction) => {
   try {
     const assetId = req.params.assetId as string;
     const brand = req.brand!;
-    const { name, folderId } = parseBody(patchAssetSchema, req.body);
+    const { name, folderId, reference } = parseBody(patchAssetSchema, req.body);
 
     const asset = await prisma.asset.findFirst({
       where: { id: assetId, brandId: brand.id },
-      select: { id: true },
+      select: { id: true, tags: true },
     });
     if (!asset) throw createError(404, 'Asset não encontrado nesta marca.');
 
@@ -240,7 +246,17 @@ assetsRouter.patch('/:assetId', requireBrandRole(EDITORS), async (req: BrandRequ
 
     const updated = await prisma.asset.update({
       where: { id: asset.id },
-      data: { name, folderId },
+      data: {
+        name,
+        folderId,
+        ...(reference === undefined
+          ? {}
+          : {
+              tags: reference
+                ? [...new Set([...(asset.tags ?? []), REFERENCE_TAG])]
+                : (asset.tags ?? []).filter((t) => t !== REFERENCE_TAG),
+            }),
+      },
     });
 
     res.json({ data: updated });

@@ -319,7 +319,7 @@ export default function BrandGaleriaPage() {
       const dragged = folders.find(f => f.id === draggedFolderId);
       if (!dragged) return;
 
-      if (targetFolderId === 'unassigned') return; // "Sem Pasta" só vale para posts
+      if (targetFolderId === 'unassigned') return; // "Sem pasta" só vale para posts
 
       if (targetFolderId === 'root') {
         if (!dragged.parentId) return; // já está na raiz
@@ -343,7 +343,7 @@ export default function BrandGaleriaPage() {
     // Todas as Artes (root) não deve aceitar drop de post, pois é apenas um filtro de visualização
     if (targetFolderId === 'root') return;
 
-    // Não permitir drop em "Sem Pasta" se o post já estiver sem pasta
+    // Não permitir drop em "Sem pasta" se o post já estiver sem pasta
     if (targetFolderId === 'unassigned' && !post.folderId) return;
 
     // Não permitir drop na mesma pasta que o post já está
@@ -385,7 +385,7 @@ export default function BrandGaleriaPage() {
       // O banco apaga a subárvore em cascata; a tela precisa refletir o mesmo.
       setFolders(prev => prev.filter(f => !removed.has(f.id)));
       if (activeFolder && removed.has(activeFolder)) setActiveFolder(null);
-      if (mutate) mutate(); // os posts das pastas removidas voltaram para "Sem Pasta"
+      if (mutate) mutate(); // os posts das pastas removidas voltaram para "Sem pasta"
     } catch (err) {
       console.error('Failed to delete folder:', err);
     }
@@ -461,7 +461,7 @@ export default function BrandGaleriaPage() {
                 <button
                   className={styles.closeBtn}
                   onClick={(e) => handleDeleteFolder(folder.id, e)}
-                  title="Excluir Pasta"
+                  title="Excluir pasta"
                 >
                   <Trash2 size={12} />
                 </button>
@@ -640,7 +640,7 @@ export default function BrandGaleriaPage() {
 
       <div className={styles.pageTop}>
         <PageHeader
-          title="Galeria"
+          title="Materiais"
           description={`Artes e apresentações geradas para ${brand?.name ?? marca}.`}
         />
 
@@ -649,7 +649,7 @@ export default function BrandGaleriaPage() {
           <Link href={`/${slug}/fabrica`}>
             <Button size="sm">
               <Sparkles size={14} />
-              Nova Arte
+              Novo material
             </Button>
           </Link>
         </div>
@@ -782,7 +782,7 @@ export default function BrandGaleriaPage() {
       ) : error ? (
         <p className={styles.error}>Erro ao carregar: {error}</p>
       ) : posts.length === 0 ? (
-        <div className={styles.empty}>Nenhum post gerado ainda. Vá até a Fábrica para criar!</div>
+        <div className={styles.empty}>Nenhum material ainda. Abra a tela Criar para fazer o primeiro.</div>
       ) : filteredPosts.length === 0 ? (
         <div className={styles.empty}>
           {query.trim() ? `Nenhuma arte com “${query.trim()}” no nome.` : 'Nenhuma arte encontrada nesta pasta.'}
@@ -1035,7 +1035,7 @@ export default function BrandGaleriaPage() {
                      <button
                       className={styles.actionBtn}
                       onClick={() => void openPreview(post)}
-                      title="Visualizar Apresentação"
+                      title="Visualizar apresentação"
                      >
                        <Maximize2 size={16} />
                      </button>

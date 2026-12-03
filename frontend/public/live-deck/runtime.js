@@ -12,9 +12,12 @@
   const W = data.width;
   const H = data.height;
   const live = data.live && Array.isArray(data.live.slides) ? data.live : { slides: [] };
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Modo vídeo: o servidor abre este mesmo documento e pede quadro a quadro (ver setupRender).
+  const render = data.render && typeof data.render === 'object' ? data.render : null;
+  const reduce = !render && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const stage = document.getElementById('stage');
   const black = document.getElementById('black');
+  if (render) stage.style.transition = 'none';
   stage.style.width = `${W}px`;
   stage.style.height = `${H}px`;
 
@@ -472,6 +475,63 @@
     },
   };
 
+  // ── Modo vídeo ────────────────────────────────────────────────────────────────
+  // Em vez de esperar cliques, a apresentação vira uma linha do tempo única: cada "clique"
+  // (abrir, revelar um build, passar de slide) acontece sozinho, com uma pausa para leitura
+  // depois. Quem grava chama window.__motion.seek(t) e fotografa: o relógio não corre, então
+  // o vídeo sai igual em qualquer máquina. É o mesmo código de movimento da apresentação.
+  function setupRender() {
+    const HOLD = clamp(render.hold, 0.2, 10, 1.6);
+    const LAST = clamp(render.lastHold, 0.2, 10, 2.4);
+    let total = N; // abrir + uma passagem para cada slide seguinte
+    for (let i = 0; i < N; i++) total += buildsOf(i).length;
+    const act = (k) => (k === 0 ? go(0) : next());
+    const restart = () => {
+      finish();
+      slides.forEach((s) => {
+        off(s);
+        s.host.style.zIndex = '';
+      });
+      cur = -1;
+      step = 0;
+    };
+
+    // Ensaio: roda tudo uma vez, pulando para o fim de cada movimento, só para medir as durações.
+    const durs = [];
+    for (let k = 0; k < total; k++) {
+      act(k);
+      durs.push(tl ? tl.duration() : 0);
+      finish();
+    }
+    restart();
+    const starts = [];
+    let clock = 0;
+    durs.forEach((d, k) => {
+      starts.push(clock);
+      clock += d + (k === total - 1 ? LAST : HOLD);
+    });
+    const duration = clock;
+
+    let done = -1;
+    function seek(t) {
+      const at = clamp(t, 0, duration, 0);
+      if (done >= 0 && at < starts[done]) {
+        restart();
+        done = -1;
+      }
+      while (done + 1 < total && at >= starts[done + 1]) {
+        finish();
+        done++;
+        act(done);
+        if (tl) tl.pause();
+      }
+      if (tl) tl.time(Math.min(at - starts[done], tl.duration()));
+    }
+    seek(0);
+    window.__motion = { duration, width: W, height: H, seek };
+    document.documentElement.setAttribute('data-motion-ready', '1');
+  }
+
   // Começa depois das fontes e das imagens: a capa não pode entrar com a fonte reserva.
   const faces = [];
   document.fonts.forEach((f) => faces.push(f.load().catch(() => null)));
@@ -483,6 +543,7 @@
   const timeout = new Promise((r) => setTimeout(r, 6000));
   Promise.race([Promise.all([...faces, ...imgs]), timeout]).then(() => {
     document.body.classList.add('ready');
+    if (render) return setupRender();
     const start = Number.isInteger(data.start) ? data.start : 1;
     if (start > 1 && start <= N) go(start - 1, { animate: false });
     else go(0);

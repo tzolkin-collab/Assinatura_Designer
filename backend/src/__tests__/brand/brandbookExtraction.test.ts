@@ -6,6 +6,9 @@
 // com o resultado) ficam em brandbookIngestion.test.ts.
 
 import { describe, it, expect, vi } from 'vitest';
+// O teto de gasto lê contadores no Redis; estes testes são da função pura e não têm Redis.
+// A ativação e o teto nas extrações são cobertos em ai/nativeAiGateHoles.test.ts.
+vi.mock('../../ai/aiBudget', () => ({ assertWithinBudget: vi.fn(async () => undefined), recordUsage: vi.fn(async () => undefined) }));
 import type { GenerateContentParameters, Part } from '@google/genai';
 import {
   extractBrandInsights,

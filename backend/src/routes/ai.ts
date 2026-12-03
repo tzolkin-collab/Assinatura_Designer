@@ -6,8 +6,22 @@ import { createError } from '../middleware/errorHandler.js';
 import { normalizeImage, isSupportedMimeType } from '../media/imageNormalizer.js';
 import { generateWithRetry } from '../ai/geminiRetry.js';
 import { requireBrandRole, EDITORS, type BrandRequest } from '../middleware/brandAccess.js';
+import { estimateNativeAiMany, isNativeAiGateOn, toNativeAiFeature } from '../ai/nativeAiGate.js';
 
 export const aiRouter = Router();
+
+// GET /api/ai/native/estimate?features=chat,pipeline
+// Expectativa de gasto da IA nativa, mostrada ANTES de a pessoa ativar o uso. Só devolve números
+// agregados (mediana do histórico ou valor de referência); não expõe peça nem projeto.
+aiRouter.get('/native/estimate', async (req, res: Response, next: NextFunction) => {
+  try {
+    const raw = String(req.query.features ?? req.query.feature ?? 'other');
+    const features = raw.split(',').map((f) => toNativeAiFeature(f.trim())).slice(0, 5);
+    res.json({ data: { required: isNativeAiGateOn(), estimates: await estimateNativeAiMany(features) } });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // Toda rota com :slug exige vínculo de edição com a marca (todas aqui geram ou editam
 // design). Ficando no `param`, uma rota nova com :slug já nasce protegida — antes o

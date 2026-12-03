@@ -2,17 +2,15 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams } from 'next/navigation';
-import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {
-  ArrowLeft, Upload, Image as ImageIcon, FileText, Trash2, Loader2,
+  Upload, Image as ImageIcon, FileText, Trash2, Loader2,
   HardDrive, FileImage, Sparkles, Images, Layers, Camera, Tag,
   Folder, FolderPlus, ChevronRight, ChevronDown, Edit3, X, Plus
 } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import configStyles from '../configuracoes.module.css';
 import styles from './midia.module.css';
 import type { AssetSource, FolderNode } from '@/types';
 import { api, getApiErrorMessage } from '@/lib/api/client';
@@ -37,6 +35,10 @@ interface Asset {
   tags?: string[];
   folderId?: string | null;
 }
+
+// As etiquetas que o Cérebro lê como material de referência: a IA VÊ, não usa num slide.
+const REFERENCE_TAGS = ['moodboard', 'visual-manual', 'font-reference', 'palette-reference'];
+const isReference = (a: { tags?: string[] }) => (a.tags ?? []).some((t) => REFERENCE_TAGS.includes(t));
 
 const SOURCE_LABEL: Record<string, string> = {
   upload: 'Upload',
@@ -71,6 +73,9 @@ export default function MidiaPage() {
   const [importando, setImportando] = useState(false);
   const [exportandoCanva, setExportandoCanva] = useState<string | null>(null);
   const [popupAberto, setPopupAberto] = useState<'drive' | 'canva' | null>(null);
+  // O design do Canva pode entrar como foto usável (padrão) ou como referência de estilo.
+  const [canvaComoReferencia, setCanvaComoReferencia] = useState(false);
+  const [marcando, setMarcando] = useState<string | null>(null);
 
   const [filterSource, setFilterSource] = useState<AssetSource | null>(null);
   const [filterTag, setFilterTag] = useState<string | null>(null);
@@ -308,7 +313,7 @@ export default function MidiaPage() {
                 <button className={styles.closeBtn} onClick={(e) => openFolderModal(folder.id, e)} title="Criar subpasta">
                   <FolderPlus size={12} />
                 </button>
-                <button className={styles.closeBtn} onClick={(e) => handleDeleteFolder(folder.id, e)} title="Excluir Pasta">
+                <button className={styles.closeBtn} onClick={(e) => handleDeleteFolder(folder.id, e)} title="Excluir pasta">
                   <Trash2 size={12} />
                 </button>
               </>
@@ -403,7 +408,11 @@ export default function MidiaPage() {
   const handleSelectCanvaDesign = async (design: CanvaDesign) => {
     setErro('');
     try {
-      await api.post(`/brands/${slug}/assets/import-canva/${design.id}`, { title: design.title });
+      await api.post(`/brands/${slug}/assets/import-canva/${design.id}`, {
+        title: design.title,
+        asReference: canvaComoReferencia,
+      });
+      if (canvaComoReferencia) showToast('Importado como referência: a IA e o agente passam a ver este estilo.');
       fetchAssets();
     } catch (error) {
       setErro(getApiErrorMessage(error, 'Não consegui importar o design do Canva.'));
@@ -445,6 +454,27 @@ export default function MidiaPage() {
     }
   };
 
+  // Referência é para a IA e o agente VEREM a linguagem visual; sai da lista de fotos usáveis num slide.
+  const handleToggleReferencia = async (asset: Asset) => {
+    const marcar = !isReference(asset);
+    setMarcando(asset.id);
+    setErro('');
+    try {
+      await api.patch(`/brands/${slug}/assets/${asset.id}`, { reference: marcar });
+      setAssets((prev) =>
+        prev.map((a) =>
+          a.id !== asset.id
+            ? a
+            : { ...a, tags: marcar ? [...(a.tags ?? []), 'moodboard'] : (a.tags ?? []).filter((t) => t !== 'moodboard') },
+        ),
+      );
+    } catch (e) {
+      setErro(getApiErrorMessage(e, 'Não consegui mudar a marcação deste arquivo.'));
+    } finally {
+      setMarcando(null);
+    }
+  };
+
   const handleExportCanva = async (assetId: string) => {
     setExportandoCanva(assetId);
     setErro('');
@@ -465,15 +495,10 @@ export default function MidiaPage() {
 
   return (
     <div>
-      <Link href={`/${params.marca}/configuracoes`} className={configStyles.backLink}>
-        <ArrowLeft size={16} />
-        Voltar para configurações
-      </Link>
-
       <div className={styles.headerRow}>
         <PageHeader
-          title="Biblioteca de Mídia"
-          description="Imagens e vetores disponíveis para todos os usuários desta marca — enviados à mão, importados do Drive/Canva, ou gerados automaticamente pela Fábrica."
+          title="Fotos e arquivos"
+          description="O que a IA pode usar nas peças deste projeto: fotos reais, logos, fontes e elementos gráficos. Fotos reais têm prioridade."
         />
         <div className={styles.actions}>
           <input
@@ -489,7 +514,7 @@ export default function MidiaPage() {
             disabled={busy || !canManageAssets}
           >
             <Sparkles size={16} />
-            Adicionar Brandbook
+            Adicionar brandbook
           </Button>
           <Button
             variant="secondary"
@@ -515,7 +540,7 @@ export default function MidiaPage() {
             title={canManageAssets ? undefined : hint}
           >
             {uploading ? <Loader2 className="animate-spin" size={16} /> : <Upload size={16} />}
-            {uploading ? 'Enviando...' : 'Fazer Upload'}
+            {uploading ? 'Enviando...' : 'Enviar arquivo'}
           </Button>
         </div>
       </div>
@@ -572,7 +597,24 @@ export default function MidiaPage() {
         <DrivePopup onClose={() => setPopupAberto(null)} onInject={handleImportAttachments} />
       )}
       {popupAberto === 'canva' && (
-        <CanvaPopup onClose={() => setPopupAberto(null)} onInject={() => {}} onSelectDesign={handleSelectCanvaDesign} />
+        <CanvaPopup
+          onClose={() => setPopupAberto(null)}
+          onInject={() => {}}
+          onSelectDesign={handleSelectCanvaDesign}
+          note={
+            <label className={styles.refOption}>
+              <input
+                type="checkbox"
+                checked={canvaComoReferencia}
+                onChange={(e) => setCanvaComoReferencia(e.target.checked)}
+              />
+              <span>
+                <strong>Importar como referência</strong>
+                <small>A IA e o agente veem o estilo desta peça. Ela não entra como foto num slide.</small>
+              </span>
+            </label>
+          }
+        />
       )}
 
       {erro && (
@@ -587,7 +629,7 @@ export default function MidiaPage() {
           <div className={styles.sidebarHeader}>
             <h3>Pastas</h3>
             {canManageAssets && (
-              <button onClick={(e) => openFolderModal(null, e)} className={styles.addFolderBtn} title="Criar Pasta raiz">
+              <button onClick={(e) => openFolderModal(null, e)} className={styles.addFolderBtn} title="Criar pasta raiz">
                 <FolderPlus size={16} />
               </button>
             )}
@@ -603,7 +645,7 @@ export default function MidiaPage() {
             >
               <span className={styles.chevronPlaceholder} />
               <Layers size={16} />
-              <span className={styles.folderName}>Todas as Mídias</span>
+              <span className={styles.folderName}>Todos os arquivos</span>
             </div>
 
             {renderFolderTree(null, 0)}
@@ -618,7 +660,7 @@ export default function MidiaPage() {
             >
               <span className={styles.chevronPlaceholder} />
               <FileText size={16} />
-              <span className={styles.folderName}>Sem Pasta</span>
+              <span className={styles.folderName}>Sem pasta</span>
             </div>
           </div>
         </aside>
@@ -632,7 +674,7 @@ export default function MidiaPage() {
         ) : filteredAssets.length === 0 ? (
           <div className={styles.emptyState}>
             <ImageIcon size={48} style={{ opacity: 0.2, margin: '0 auto 16px' }} />
-            <p>{assets.length === 0 ? 'Nenhuma mídia encontrada na biblioteca da marca.' : 'Nenhum arquivo corresponde a este filtro.'}</p>
+            <p>{assets.length === 0 ? 'Nenhum arquivo neste projeto ainda.' : 'Nenhum arquivo corresponde a este filtro.'}</p>
           </div>
         ) : (
           filteredAssets.map((asset) => {
@@ -640,7 +682,12 @@ export default function MidiaPage() {
             // Fonte nova vinda do backend não pode derrubar a página inteira —
             // sem entrada no mapa, cai no genérico em vez de estourar React Error 130.
             const SourceIcon = SOURCE_ICON[source] ?? FileText;
-            const extraTags = (asset.tags ?? []).filter((t) => t !== source).slice(0, 2);
+            const referencia = isReference(asset);
+            // 'moodboard' é o nome interno da etiqueta; na tela a pessoa lê "Referência".
+            const extraTags = (asset.tags ?? []).filter((t) => t !== source && !REFERENCE_TAGS.includes(t)).slice(0, 2);
+            const podeMarcar = canManageAssets && asset.fileType.startsWith('image/') && source !== 'ai-generated';
+            // O manual visual e as referências de fonte são marcados no Cérebro; aqui só a peça de referência.
+            const marcadoAqui = (asset.tags ?? []).includes('moodboard');
             return (
               <div
                 key={asset.id}
@@ -677,12 +724,28 @@ export default function MidiaPage() {
                     <span>{formatFileSize(asset.sizeBytes)}</span>
                     <span>{asset.fileType.split('/')[1]?.toUpperCase()}</span>
                   </div>
-                  {extraTags.length > 0 && (
+                  {(extraTags.length > 0 || referencia) && (
                     <div className={styles.cardTags}>
+                      {referencia && <span className={styles.refPill}>Referência</span>}
                       {extraTags.map((t) => (
                         <span key={t} className={styles.cardTagPill}>#{t}</span>
                       ))}
                     </div>
+                  )}
+                  {podeMarcar && (!referencia || marcadoAqui) && (
+                    <button
+                      type="button"
+                      className={styles.refToggle}
+                      disabled={marcando === asset.id}
+                      onClick={() => void handleToggleReferencia(asset)}
+                      title={
+                        referencia
+                          ? 'Volta a ser um arquivo comum, que pode entrar num slide'
+                          : 'A IA e o agente passam a ver este arquivo como exemplo de estilo. Ele deixa de ser oferecido como foto de slide.'
+                      }
+                    >
+                      {referencia ? 'Deixar de usar como referência' : 'Usar como referência'}
+                    </button>
                   )}
                 </div>
 
@@ -729,7 +792,7 @@ export default function MidiaPage() {
               <h3 id="media-folder-modal-title" className={styles.modalTitle}>
                 {newFolderParentId
                   ? `Nova subpasta em "${folders.find(f => f.id === newFolderParentId)?.name ?? ''}"`
-                  : 'Criar Pasta'}
+                  : 'Criar pasta'}
               </h3>
               <button type="button" className={styles.closeBtn} onClick={() => setShowFolderModal(false)} aria-label="Fechar">
                 <X size={20} />

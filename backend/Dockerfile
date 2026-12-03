@@ -48,6 +48,7 @@ RUN apt-get update \
       openssl \
       ca-certificates \
       unzip \
+      ffmpeg \
       fonts-liberation \
       fonts-noto-color-emoji \
       libasound2 \

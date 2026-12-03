@@ -1,6 +1,7 @@
 // designer/frontend/src/lib/api.ts
 
 import { clearAuthSession, getAuthToken, isSafeRedirectPath } from './authSession';
+import { NATIVE_AI_HEADER, NATIVE_AI_NOT_ACTIVATED, confirmNativeAi, nativeAiFeatureOf } from './nativeAi';
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
 
@@ -30,6 +31,11 @@ export class ApiError extends Error {
   constructor(public status: number, public message: string, public code?: string) {
     super(message);
   }
+}
+
+/** A pessoa viu a expectativa de gasto e escolheu não usar a IA do Designer. Não é falha: nada a avisar em vermelho. */
+export function isNativeAiDeclined(e: unknown): boolean {
+  return e instanceof ApiError && e.code === NATIVE_AI_NOT_ACTIVATED;
 }
 
 /**
@@ -115,6 +121,15 @@ async function apiFetch<T>(endpoint: string, options: FetchOptions = {}): Promis
   }
 
   const data = await response.json().catch(() => null);
+
+  // IA nativa: o servidor recusou porque este uso não foi ativado. Pergunta à pessoa, mostrando a
+  // expectativa de gasto, e só repete a chamada com o "sim". Uma chamada que JÁ foi com a ativação
+  // e mesmo assim voltou recusada não pergunta de novo, para não entrar em laço.
+  if (!response.ok && data?.error?.code === NATIVE_AI_NOT_ACTIVATED && !headersConfig[NATIVE_AI_HEADER]) {
+    const ativou = await confirmNativeAi([nativeAiFeatureOf(endpoint)]);
+    if (!ativou) throw new ApiError(428, 'Ação cancelada: a IA do Designer não foi ativada.', NATIVE_AI_NOT_ACTIVATED);
+    return apiFetch<T>(endpoint, { ...options, headers: { ...(headers as Record<string, string>), [NATIVE_AI_HEADER]: 'on' } });
+  }
 
   if (!response.ok) {
     throw new ApiError(

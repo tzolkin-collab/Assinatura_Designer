@@ -35,5 +35,9 @@ export default defineConfig({
     // nenhum teto, como se a opção não existisse). `maxWorkers` é a opção de topo
     // correta nesta versão.
     maxWorkers: 4,
+    // O portão da IA nativa (ai/nativeAiGate.ts) recusa chamada ao modelo sem ativação da pessoa.
+    // Os testes que exercitam a geração usam dublês e não têm quem ative: aqui o portão nasce
+    // desligado, e os testes do próprio portão o ligam com vi.stubEnv.
+    env: { NATIVE_AI_REQUIRE_ACTIVATION: 'off' },
   },
 });

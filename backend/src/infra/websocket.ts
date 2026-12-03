@@ -4,10 +4,13 @@ import { verifyAuthToken } from '../auth/jwt.js';
 import { publish, sessionChannel, onEvent, subscribe, initEventBus, type BusEvent } from './eventBus.js';
 import { logger } from './logger.js';
 import { setSessionProgress } from '../studio/sessionStore.js';
+import { runWithAiContext } from '../ai/aiContext.js';
+import { NATIVE_AI_MESSAGE, estimateNativeAiMany, isNativeAiGateOn } from '../ai/nativeAiGate.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type WsEventType =
+  | 'native_ai:required'
   | 'agent:token'
   | 'agent:end'
   | 'agent:tool_call'
@@ -97,6 +100,10 @@ function unregister(meta: ClientMeta) {
 
 type MessageHandler = (sessionId: string, userId: string | undefined, data: unknown) => Promise<void>;
 
+// Ações do chat que chamam o agente ou disparam uma geração: todas exigem a ativação da IA nativa.
+// Aprovar, cancelar, trocar de modo e mexer nas orientações não gastam IA e passam direto.
+const NATIVE_AI_WS_TYPES: ReadonlySet<string> = new Set(['message', 'message:interrupt', 'question:answer', 'review:decline']);
+
 const handlers = new Map<WsInboundType, MessageHandler>();
 
 export function onWsMessage(type: WsInboundType, handler: MessageHandler) {
@@ -178,7 +185,19 @@ export async function initWebSocket(server: Server): Promise<WebSocketServer> {
         return;
       }
       const handler = handlers.get(msg.type);
-      if (handler) await handler(sessionId, userId, msg.data).catch((e) =>
+      if (!handler) return;
+      // A IA nativa precisa ser ativada a cada uso. A tela manda `nativeAi: true` só depois que a
+      // pessoa confirma e vê a expectativa de gasto. Mensagem de chat sem ativação nem chega ao
+      // agente: o servidor devolve a estimativa e a tela pergunta.
+      const nativeAi = (msg.data as { nativeAi?: unknown } | null | undefined)?.nativeAi === true;
+      if (NATIVE_AI_WS_TYPES.has(msg.type) && isNativeAiGateOn() && !nativeAi) {
+        const estimates = await estimateNativeAiMany(['chat', 'pipeline']);
+        broadcast(sessionId, { type: 'native_ai:required', data: { message: NATIVE_AI_MESSAGE, estimates } });
+        return;
+      }
+      await runWithAiContext({ sessionId, userId, nativeAi, feature: 'chat', requestId: sessionId }, () =>
+        handler(sessionId, userId, msg.data),
+      ).catch((e) =>
         logger.error('[WS handler error]', { type: msg.type, error: (e as Error).message }),
       );
     });

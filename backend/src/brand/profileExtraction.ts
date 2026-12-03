@@ -1,5 +1,6 @@
 import type { Part } from '@google/genai';
 import { config } from '../config.js';
+import { assertWithinBudget, recordUsage } from '../ai/aiBudget.js';
 import { stripCodeFences } from '../infra/jsonHelper.js';
 import { logger } from '../infra/logger.js';
 import { brandProfileSchema, type BrandProfileData } from './brandProfile.js';
@@ -445,6 +446,7 @@ async function callModel(
           ...(attempt === 1 ? { temperature: 0 } : {}),
         },
       });
+      void recordUsage(model, (response as { usageMetadata?: Parameters<typeof recordUsage>[1] }).usageMetadata).catch(() => undefined);
       if (!response.text) {
         reason = `Resposta vazia da IA para ${label}`;
       } else {
@@ -461,6 +463,9 @@ async function callModel(
 }
 
 export async function extractProfileFromManual(input: ProfileExtractionInput): Promise<ProfileImportResult> {
+  // Mesmo motivo da extração de brandbook: chamada direta ao cliente, que escapava da ativação da
+  // IA nativa e do teto de gasto. Fora do try de propósito: a recusa sobe até a rota.
+  await assertWithinBudget();
   const { client, brandName, parts, sourceText } = input;
   const model = input.model ?? config.models.fast;
   const prompt = buildProfilePrompt(brandName, sourceText);

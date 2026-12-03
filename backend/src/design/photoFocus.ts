@@ -187,7 +187,7 @@ export interface FocusClient {
       model: string;
       contents: unknown;
       config?: Record<string, unknown>;
-    }) => Promise<{ text?: string }>;
+    }) => Promise<{ text?: string; usageMetadata?: unknown }>;
   };
 }
 
@@ -197,6 +197,8 @@ export async function detectSubjectFocus(input: {
   base64: string;
   mimeType: string;
   model: string;
+  /** Recebe o consumo da chamada, para ela entrar na conta de gasto de IA. */
+  onUsage?: (usage: unknown) => void;
 }): Promise<SubjectFocus | null> {
   try {
     const res = await input.client.models.generateContent({
@@ -206,6 +208,7 @@ export async function detectSubjectFocus(input: {
       // pensando e cortava o JSON (MAX_TOKENS), o que fazia a detecção falhar em retratos simples.
       config: { responseMimeType: 'application/json', temperature: 0, maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } },
     });
+    input.onUsage?.(res.usageMetadata);
     return res.text ? parseSubjectResponse(res.text) : null;
   } catch {
     return null;

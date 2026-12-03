@@ -2,21 +2,12 @@
 
 import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { ChevronRight, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
 import Button from '@/components/ui/Button';
 import ConfirmDeleteBrandModal from '@/components/shared/ConfirmDeleteBrandModal';
 import styles from './configuracoes.module.css';
 import { api } from '@/lib/api/client';
-import { BRAND_SETTINGS } from '@/lib/navigation/routes';
-
-const CONFIG_SECTIONS = BRAND_SETTINGS.map((section) => ({
-  key: section.key,
-  label: section.label,
-  description: section.description,
-  icon: <section.icon size={20} />,
-}));
 
 export default function ConfiguracoesPage() {
   const params = useParams();
@@ -48,30 +39,16 @@ export default function ConfiguracoesPage() {
   return (
     <div>
       <PageHeader
-        title="Configurações"
-        description={`Ajustes internos de ${marca}.`}
+        title="Geral do projeto"
+        description="Nome, endereço e exclusão. Cérebro, Identidade visual e Fotos e arquivos ficam no menu do projeto."
       />
 
-      <nav className={styles.sections} aria-label="Seções de configuração">
-        {CONFIG_SECTIONS.map((section) => (
-          <Link
-            key={section.key}
-            href={`/${params.marca}/configuracoes/${section.key}`}
-            className={styles.sectionLink}
-          >
-            <span className={styles.sectionIcon}>{section.icon}</span>
-            <span className={styles.sectionText}>
-              <span className={styles.sectionTitle}>{section.label}</span>
-              <span className={styles.sectionDesc}>{section.description}</span>
-            </span>
-            <ChevronRight size={16} className={styles.sectionArrow} aria-hidden="true" />
-          </Link>
-        ))}
-      </nav>
-
-      <p className={styles.slugNote}>
-        Endereço da marca: <code>/{params.marca}</code>
-      </p>
+      <dl className={styles.facts}>
+        <div className={styles.factRow}>
+          <dt>Endereço</dt>
+          <dd><code>/{params.marca}</code></dd>
+        </div>
+      </dl>
 
       <div className={styles.dangerZone}>
         <h3 className={styles.dangerTitle}>Zona de perigo</h3>

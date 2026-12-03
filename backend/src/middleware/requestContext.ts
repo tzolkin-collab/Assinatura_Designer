@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { runWithAiContext } from '../ai/aiContext.js';
+import { NATIVE_AI_HEADER, nativeAiFromHeader } from '../ai/nativeAiGate.js';
 import { logger } from '../infra/logger.js';
 
 /**
@@ -15,7 +16,10 @@ export function requestContext(req: Request, res: Response, next: NextFunction):
   const requestId = (req.headers['x-request-id'] as string) || randomUUID();
   res.setHeader('x-request-id', requestId);
 
-  runWithAiContext({ requestId, feature: 'http' }, () => {
+  // A tela só manda este cabeçalho depois que a pessoa confirma o uso e vê a expectativa de gasto.
+  const nativeAi = nativeAiFromHeader(req.headers[NATIVE_AI_HEADER]);
+
+  runWithAiContext({ requestId, feature: 'http', nativeAi }, () => {
     const inicio = Date.now();
 
     res.on('finish', () => {

@@ -409,7 +409,7 @@ export function ArtifactPanel({
 
             {menuAberto && (
               <div className={styles.menu} role="menu">
-                {htmlDesign && itemMenu('Vídeo Animado (WebM)', 'Renderiza slides animados em vídeo no navegador', () => void baixarVideoWebm())}
+                {htmlDesign && itemMenu('Vídeo animado (WebM)', 'Renderiza slides animados em vídeo no navegador', () => void baixarVideoWebm())}
                 {itemMenu(
                   isInstagramCreative ? 'Pack Instagram (PNGs em ordem)' : 'ZIP com os PNGs',
                   `${slideCount} imagem${slideCount > 1 ? 'ns' : ''} em alta`,
@@ -468,13 +468,13 @@ export function ArtifactPanel({
                     disabled={togglingSync}
                     onChange={(e) => handleToggleSync(e.target.checked)}
                   />
-                  <span>Sincronizar Auto</span>
+                  <span>Sincronizar sozinho</span>
                 </label>
                 <button type="button" className={styles.linkBtn} onClick={handleManualFetch} disabled={fetchingSync}>
-                  {fetchingSync ? 'Buscando...' : 'Puxar Info'}
+                  {fetchingSync ? 'Buscando...' : 'Puxar dados'}
                 </button>
                 <button type="button" className={styles.linkBtn} onClick={handleExportCanva} disabled={exportandoCanva}>
-                  {exportandoCanva ? `Enviando (${exportProgress.done}/${exportProgress.total})...` : 'Atualizar Arte'}
+                  {exportandoCanva ? `Enviando (${exportProgress.done}/${exportProgress.total})...` : 'Atualizar arte'}
                 </button>
                 {canvaExportUrl && (
                   <a href={canvaExportUrl} target="_blank" rel="noopener noreferrer" className={styles.linkBtn}>

@@ -1,16 +1,16 @@
 import type { Metadata, Viewport } from 'next';
-import { Source_Sans_3 } from 'next/font/google';
+import { Inter } from 'next/font/google';
 import './globals.css';
 import AppShell from '@/components/app-shell/AppShell';
 
-const sourceSans = Source_Sans_3({
+const inter = Inter({
   subsets: ['latin', 'latin-ext'],
-  variable: '--font-source-sans',
+  variable: '--font-ui',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
-  title: 'Designer - Assinatura Marca Própria',
+  title: 'Designer',
   description: 'Plataforma interna de criação e gestão de branding para redes sociais.',
   manifest: '/manifest.json',
   icons: {
@@ -34,7 +34,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR" data-scroll-behavior="smooth" className={sourceSans.variable}>
+    <html lang="pt-BR" data-scroll-behavior="smooth" className={inter.variable}>
       <body suppressHydrationWarning>
         <AppShell>{children}</AppShell>
       </body>

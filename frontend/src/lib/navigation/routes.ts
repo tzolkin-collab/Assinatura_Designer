@@ -3,26 +3,37 @@ import {
   Bot,
   BookOpen,
   Brain,
-  Factory,
-  FolderKanban,
   GalleryHorizontalEnd,
+  House,
   Images,
-  LayoutDashboard,
   LayoutGrid,
   MonitorPlay,
   Palette,
-  PenTool,
+  PlugZap,
   Settings,
+  Settings2,
   SlidersHorizontal,
+  Sparkles,
+  UserRound,
   Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 
-// FONTE ÚNICA da navegação. O menu lateral e a tela de configurações da marca liam listas
-// diferentes, e o mesmo item tinha três nomes ("Agente IA" no menu, "Agente e Memória" na tela;
-// "Mídia e Fontes" no menu, "Biblioteca de Mídia" na tela). Aqui cada item tem UM nome, UM
-// ícone e UM endereço. Cada ícone aparece uma vez só: antes Globe, Eye e Settings se repetiam
-// em itens diferentes.
+// FONTE ÚNICA da navegação. O menu lateral e as telas de configuração leem daqui: cada item tem UM
+// nome, UM ícone e UM endereço.
+//
+// Desenho (dez/2026): o menu tem três blocos e nada mais.
+//   1. Com projeto aberto: Visão geral, Criar, Materiais, Publicadas. Os rótulos vêm dos mockups
+//      da Gabriela (doc do Cérebro, §1.1.2). A galeria de projetos NÃO é item de menu: o app abre
+//      direto no último projeto e a troca é pelo seletor do topo, que também leva à lista completa
+//      (decisão do Gustavo em 02/12/2026: com poucos projetos, uma tela só de lista era um passo a mais).
+//   2. Projeto: o que define a identidade e alimenta a IA (Cérebro, Identidade visual, Fotos e
+//      arquivos). Os nomes seguem o documento da Gabriela ("CÉREBRO DE IA DO SISTEMA DESIGNER", §1.1):
+//      a unidade é o PROJETO, não a marca, e a biblioteca se chama "Fotos e arquivos".
+//   3. Rodapé: Configurações (conta e marca numa tela só) e Documentação.
+// Saíram do menu, sem perder o endereço: "Editor" (só reabria a última peça; o editor abre pela
+// Galeria) e "Projetos da equipe" (era o mesmo filtro "Descobrir" que já existe em Marcas).
 
 export interface NavDef {
   label: string;
@@ -30,74 +41,64 @@ export interface NavDef {
   href: string;
 }
 
-/** Páginas que não dependem de marca. */
+/** Lista de projetos: aparece dentro do seletor do topo, não como item do menu. */
 export const GLOBAL_NAV: NavDef[] = [
-  { label: 'Minhas marcas', icon: LayoutGrid, href: '/galeria' },
-  { label: 'Projetos da equipe', icon: FolderKanban, href: '/projetos' },
-  { label: 'Configurações gerais', icon: Settings, href: '/configuracoes' },
+  { label: 'Todos os projetos', icon: LayoutGrid, href: '/galeria' },
 ];
 
+/** Rodapé do menu: vale com ou sem marca aberta. */
 export const EXTRAS_NAV: NavDef[] = [
+  { label: 'Configurações', icon: Settings, href: '/configuracoes' },
   { label: 'Documentação', icon: BookOpen, href: '/extras/docs' },
 ];
 
-/** Páginas de uma marca. */
+/** Trabalho do dia a dia de uma marca. */
 export function brandNav(marca: string): NavDef[] {
   return [
-    // Visão geral e Cérebro da IA entraram depois da reorganização do menu (#76/#77) e foram
-    // religados aqui, na fonte única da navegação.
-    { label: 'Visão geral', icon: LayoutDashboard, href: `/${marca}` },
-    { label: 'Cérebro da IA', icon: Brain, href: `/${marca}/cerebro` },
-    { label: 'Galeria', icon: GalleryHorizontalEnd, href: `/${marca}/galeria` },
-    { label: 'Fábrica', icon: Factory, href: `/${marca}/fabrica` },
-    { label: 'Editor', icon: PenTool, href: `/${marca}/editor` },
+    { label: 'Visão geral', icon: House, href: `/${marca}` },
+    { label: 'Criar', icon: Sparkles, href: `/${marca}/fabrica` },
+    { label: 'Materiais', icon: GalleryHorizontalEnd, href: `/${marca}/galeria` },
     { label: 'Publicadas', icon: MonitorPlay, href: `/${marca}/apresentacoes` },
   ];
 }
 
+/** O que define a marca e alimenta a IA. */
+export function brandKitNav(marca: string): NavDef[] {
+  return [
+    { label: 'Cérebro da IA', icon: Brain, href: `/${marca}/cerebro` },
+    { label: 'Identidade visual', icon: Palette, href: `/${marca}/configuracoes/branding` },
+    { label: 'Fotos e arquivos', icon: Images, href: `/${marca}/configuracoes/midia` },
+  ];
+}
+
 export interface SettingsSection {
-  /** Último trecho do endereço: /{marca}/configuracoes/{key}. */
+  /** Último trecho do endereço: /{marca}/configuracoes/{key} ou /configuracoes/{key}. '' = raiz. */
   key: string;
   label: string;
   description: string;
   icon: LucideIcon;
+  /** Só administradores veem. */
+  adminOnly?: boolean;
 }
 
-/** Seções de configuração de uma marca: usadas pelo menu lateral E pela tela de configurações. */
-export const BRAND_SETTINGS: SettingsSection[] = [
-  {
-    key: 'agent',
-    label: 'Agente e memória',
-    description: 'Instruções do agente de IA e as regras e preferências que ele aprendeu sobre a marca.',
-    icon: Bot,
-  },
-  {
-    key: 'branding',
-    label: 'Branding',
-    description: 'Identidade visual: cores, tipografia (Google Fonts) e diretrizes da marca.',
-    icon: Palette,
-  },
-  {
-    key: 'equipe',
-    label: 'Equipe e permissões',
-    description: 'Convide clientes e designers e defina quem pode editar ou apenas visualizar.',
-    icon: Users,
-  },
-  {
-    key: 'midia',
-    label: 'Biblioteca de mídia',
-    description: 'Imagens, logos e outros arquivos que a IA pode usar nas artes desta marca.',
-    icon: Images,
-  },
-  {
-    key: 'billing',
-    label: 'Gastos de IA',
-    description: 'Consumo e custo estimado por modelo, mês a mês.',
-    icon: BarChart3,
-  },
+/** Configurações da conta: /configuracoes/{key}. */
+export const ACCOUNT_SETTINGS: SettingsSection[] = [
+  { key: 'perfil', label: 'Perfil', description: 'Nome de exibição, senha e credenciais.', icon: UserRound },
+  { key: 'integracoes', label: 'Integrações', description: 'Canva, Google Drive, Asana e agentes externos.', icon: PlugZap },
+  { key: 'agent', label: 'Modelos e limites', description: 'Modelos padrão, limites de tokens e orçamento.', icon: Settings2, adminOnly: true },
+  { key: 'billing', label: 'Uso de IA', description: 'Consumo e custo estimado de todas as marcas.', icon: Wallet, adminOnly: true },
 ];
 
-export const BRAND_SETTINGS_GROUP = { label: 'Configurações', icon: SlidersHorizontal } as const;
+/** Configurações de uma marca: /{marca}/configuracoes/{key}. Identidade e Biblioteca saíram daqui:
+ *  são material de trabalho e ficam no menu da marca. */
+export const BRAND_SETTINGS: SettingsSection[] = [
+  { key: 'agent', label: 'Instruções do agente', description: 'O que o agente de IA deve seguir neste projeto.', icon: Bot },
+  { key: 'equipe', label: 'Equipe', description: 'Quem pode editar ou só visualizar.', icon: Users },
+  { key: 'billing', label: 'Uso de IA do projeto', description: 'Consumo e custo estimado por modelo, mês a mês.', icon: BarChart3 },
+];
+
+/** Raiz das configurações da marca (/{marca}/configuracoes): nome, endereço e exclusão. */
+export const BRAND_SETTINGS_GROUP = { label: 'Geral do projeto', icon: SlidersHorizontal } as const;
 
 /** O item está ativo? Igualdade exata para a raiz de uma seção, prefixo para páginas internas. */
 export function isActivePath(pathname: string, href: string, exact = false): boolean {

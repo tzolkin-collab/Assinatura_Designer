@@ -14,11 +14,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Clock, Copy, Crosshair, Download,
-  Film, History, ImagePlus, Loader2, MessageSquareText, Play, Presentation, RotateCcw, Smartphone, Sparkles, X,
+  ArrowLeft, ArrowLeftToLine, ArrowRightToLine, Check, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Clock, Copy,
+  CopyPlus, Crosshair, Download, Film, History, ImagePlus, Loader2, MessageSquareText, Play, Presentation, Redo2,
+  RotateCcw, Send, Smartphone, Sparkles, Trash2, Undo2, X,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { api, getApiErrorMessage } from '@/lib/api/client';
+import { api, getApiErrorMessage, isNativeAiDeclined } from '@/lib/api/client';
 import Button from '@/components/ui/Button';
 import styles from './editorPost.module.css';
 import HtmlSlideRenderer from '@/components/design-document/HtmlSlideRenderer';
@@ -27,9 +28,21 @@ import SlideCodeEditor, { type SlideCode } from '@/components/design-document/Sl
 import PhotoSlotsPanel from '@/components/design-document/PhotoSlotsPanel';
 import GenerationCostChip from '@/components/generation-cost/GenerationCostChip';
 import MotionPanel from '@/components/motion/MotionPanel';
-import LiveDeckPlayer from '@/components/live-deck/LiveDeckPlayer';
-import { normalizeLiveDeck } from '@/lib/live-deck/spec';
+import LiveMotionPanel from '@/components/motion/LiveMotionPanel';
+import { TEXT_EDITED_MESSAGE, type SlideTextEditedData } from '@/components/design-document/slideTextEditScript';
+import {
+  EMPTY_HISTORY, focusAfter, inverseOf, pushEntry, takeRedo, takeUndo,
+  type EditHistory, type HistoryEntry, type StructureOp,
+} from '@/lib/design/editHistory';
+import { sameLive } from '@/lib/live-deck/edit';
+import { showToast } from '@/components/ui/AppFeedbackProvider';
+import LiveDeckPlayer, { type LiveDeckHandle } from '@/components/live-deck/LiveDeckPlayer';
+import { normalizeLiveDeck, type LiveDeck } from '@/lib/live-deck/spec';
 import { baixarSlide, exportarDeck, type DeckFileFormat } from '@/lib/design/deckFile';
+import { exportPostToCanva } from '@/lib/api/canvaExport';
+import { entregarOuConfirmarRascunho, readFinalGate } from '@/lib/design/finalGate';
+import { publishPost, unpublishPost } from '@/lib/design/presentationHosting';
+import { PublicHostingModal } from '@/components/shared/PublicHostingPanel';
 import type { HtmlDesignPostContent } from '@/types';
 import {
   DEFAULT_INSTAGRAM_REEL_MOTION,
@@ -70,6 +83,8 @@ interface Post {
   name?: string | null;
   type?: string;
   content: unknown;
+  publicSlug?: string | null;
+  publishedAt?: string | null;
 }
 
 type VersionSource = 'MANUAL' | 'EDITOR' | 'AI' | 'RESTORE';
@@ -145,7 +160,9 @@ export default function EditorPage() {
   // IA (mesmo endpoint do chat da Fábrica: editHtmlSlide sanitizado no servidor)
   const [instrucao, setInstrucao] = useState('');
   const [editando, setEditando] = useState(false);
-  const [editLog, setEditLog] = useState<string[]>([]);
+  // Por slide: a instrução dada num slide não é passado de outro ("aumenta o título" do 1 não é
+  // referência para "diminui um pouco" no 2).
+  const [editLogs, setEditLogs] = useState<Record<number, string[]>>({});
   const [erroEdicao, setErroEdicao] = useState<string | null>(null);
   // Cada edição por IA gasta tokens: sobe este contador para o chip de custo reler o rastro.
   const [custoKey, setCustoKey] = useState(0);
@@ -155,6 +172,16 @@ export default function EditorPage() {
   interface ElementoAlvo { identifier?: string; path?: string; text?: string; outerHTML?: string }
   const [inspecionando, setInspecionando] = useState(false);
   const [alvo, setAlvo] = useState<ElementoAlvo | null>(null);
+  // Texto editado direto no palco: o iframe avisa, e quem trata é a função mais recente (ver abaixo).
+  const textoEditadoRef = useRef<((data: SlideTextEditedData) => void) | null>(null);
+
+  // Desfazer/refazer desta sessão, e o rascunho do roteiro de movimento (null = igual ao gravado).
+  const [historico, setHistorico] = useState<EditHistory>(EMPTY_HISTORY);
+  const [ocupado, setOcupado] = useState(false);
+  const [palcoKey, setPalcoKey] = useState(0);
+  const [liveDraft, setLiveDraft] = useState<LiveDeck | null>(null);
+  const [savingLive, setSavingLive] = useState(false);
+  const [liveIssues, setLiveIssues] = useState<Array<{ slide: number; selector: string }>>([]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -164,6 +191,10 @@ export default function EditorPage() {
       );
       if (!fromSlideFrame) return;
       const msg = e.data as { type?: string; data?: ElementoAlvo } | null;
+      if (msg?.type === TEXT_EDITED_MESSAGE && msg.data) {
+        textoEditadoRef.current?.(msg.data as unknown as SlideTextEditedData);
+        return;
+      }
       if (msg?.type !== 'ELEMENT_SELECTED' || !msg.data) return;
       setAlvo(msg.data);
       setInspecionando(false); // pick único, como no DevTools
@@ -187,6 +218,13 @@ export default function EditorPage() {
   const [exportando, setExportando] = useState<{ formato: string; done: number; total: number } | null>(null);
   const [duplicando, setDuplicando] = useState(false);
   const [menuBaixar, setMenuBaixar] = useState(false);
+  // Entrega: Canva e link público, sem sair do editor.
+  const [menuEnviar, setMenuEnviar] = useState(false);
+  const [hostAberto, setHostAberto] = useState(false);
+  const [hostAutoplay, setHostAutoplay] = useState(false);
+  const [hostShowCounter, setHostShowCounter] = useState(true);
+  const [publicando, setPublicando] = useState(false);
+  const [hostErro, setHostErro] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -194,6 +232,10 @@ export default function EditorPage() {
     try {
       const p = await api.get<Post>(`/posts/${postId}`);
       setPost(p);
+      // O deck foi trocado por inteiro (versão restaurada): o que havia para desfazer não vale mais.
+      setHistorico(EMPTY_HISTORY);
+      setLiveDraft(null);
+      setEditLogs({});
       if (isHtmlContent(p.content)) {
         setContent(p.content);
         const fallback = p.content.format === 'reel' ? DEFAULT_INSTAGRAM_REEL_MOTION : DEFAULT_PRESENTATION_MOTION;
@@ -293,7 +335,13 @@ export default function EditorPage() {
   // Quantos espaços de foto o slide ativo tem (só para o selo da aba; o painel lê a lista de verdade).
   const espacosDeFoto = (content?.slides[safeSlide]?.html.match(/data-photo-slot=/g) ?? []).length;
 
-  const aplicarSlide = useCallback((idx: number, slide: SlideCode) => {
+  const contentRef = useRef<HtmlContent | null>(null);
+  useEffect(() => {
+    contentRef.current = content;
+  }, [content]);
+
+  // Troca o slide na tela, sem registrar (é o que o desfazer e o refazer usam).
+  const trocarSlide = useCallback((idx: number, slide: SlideCode) => {
     setContent(prev => {
       if (!prev) return prev;
       const slides = prev.slides.slice();
@@ -301,6 +349,120 @@ export default function EditorPage() {
       return { ...prev, slides };
     });
   }, []);
+
+  // Toda alteração de slide que JÁ foi gravada (IA, texto, código, foto) passa por aqui e entra no histórico.
+  const aplicarSlide = useCallback((idx: number, slide: SlideCode) => {
+    const before = contentRef.current?.slides[idx];
+    if (before) {
+      setHistorico((h) => pushEntry(h, {
+        kind: 'slide',
+        label: `Alteração no slide ${idx + 1}`,
+        index: idx,
+        before: { html: before.html, css: before.css },
+        after: { html: slide.html, css: slide.css },
+      }));
+    }
+    trocarSlide(idx, slide);
+  }, [trocarSlide]);
+
+  // ── Estrutura do deck: duplicar, excluir, mover ───────────────────────────
+  const rodarEstrutura = useCallback(async (op: StructureOp) => {
+    const r = await api.post<{ content: unknown; slideCount: number }>(`/posts/${postId}/slides/structure`, op);
+    if (isHtmlContent(r.content)) {
+      setContent(r.content);
+      const fallback = r.content.format === 'reel' ? DEFAULT_INSTAGRAM_REEL_MOTION : DEFAULT_PRESENTATION_MOTION;
+      setMotionDraft(normalizeMotionConfig(r.content.motion, fallback));
+    }
+    // Os índices mudaram: rascunho de movimento e pedidos por slide deixam de corresponder.
+    setLiveDraft(null);
+    setEditLogs({});
+    selectSlide(focusAfter(op, r.slideCount));
+  }, [postId, selectSlide]);
+
+  const mudarEstrutura = useCallback(async (op: StructureOp, label: string) => {
+    const atual = contentRef.current;
+    if (!atual || ocupado) return;
+    let undo: StructureOp;
+    if (op.op === 'delete') {
+      const slide = atual.slides[op.index];
+      if (!slide) return;
+      const live = (atual.live as { slides?: unknown[] } | undefined)?.slides?.[op.index];
+      const motion = (atual.motion as { perSlide?: Record<string, unknown> } | undefined)?.perSlide?.[String(op.index)];
+      undo = inverseOf(op, { slide: { html: slide.html, css: slide.css }, live, motion });
+    } else {
+      undo = inverseOf(op);
+    }
+    setOcupado(true);
+    setErro(null);
+    try {
+      await rodarEstrutura(op);
+      setHistorico((h) => pushEntry(h, { kind: 'structure', label, undo, redo: op }));
+      if (op.op === 'delete') showToast(`Slide ${op.index + 1} excluído. Desfazer traz de volta.`);
+    } catch (e) {
+      setErro(getApiErrorMessage(e, 'Não consegui alterar os slides. A peça continua como estava.'));
+    } finally {
+      setOcupado(false);
+    }
+  }, [ocupado, rodarEstrutura]);
+
+  // ── Desfazer e refazer ────────────────────────────────────────────────────
+  const voltarOuAvancar = useCallback(async (direcao: 'undo' | 'redo') => {
+    if (ocupado) return;
+    const passo = direcao === 'undo' ? takeUndo(historico) : takeRedo(historico);
+    if (!passo) return;
+    const entry: HistoryEntry = passo.entry;
+    setOcupado(true);
+    setErro(null);
+    try {
+      if (entry.kind === 'slide') {
+        const alvoSlide = direcao === 'undo' ? entry.before : entry.after;
+        const r = await api.put<{ slideIndex: number; slide: SlideCode }>(
+          `/posts/${postId}/slides/${entry.index}/code`,
+          { html: alvoSlide.html, css: alvoSlide.css },
+        );
+        trocarSlide(r.slideIndex, r.slide);
+        selectSlide(r.slideIndex);
+      } else {
+        await rodarEstrutura(direcao === 'undo' ? entry.undo : entry.redo);
+      }
+      setHistorico(passo.next);
+    } catch (e) {
+      setErro(getApiErrorMessage(e, direcao === 'undo' ? 'Não consegui desfazer.' : 'Não consegui refazer.'));
+    } finally {
+      setOcupado(false);
+    }
+  }, [ocupado, historico, postId, trocarSlide, selectSlide, rodarEstrutura]);
+
+  // Ctrl+Z desfaz e Ctrl+Shift+Z (ou Ctrl+Y) refaz, menos quando a pessoa está digitando num campo.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k !== 'z' && k !== 'y') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      e.preventDefault();
+      void voltarOuAvancar(k === 'y' || e.shiftKey ? 'redo' : 'undo');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [voltarOuAvancar]);
+
+  // ── Texto editado direto no palco ─────────────────────────────────────────
+  const salvarTexto = useCallback(async (data: SlideTextEditedData) => {
+    setErro(null);
+    try {
+      const r = await api.put<{ slideIndex: number; slide: SlideCode }>(`/posts/${postId}/slides/${safeSlide}/text`, data);
+      aplicarSlide(r.slideIndex, r.slide);
+    } catch (e) {
+      setErro(getApiErrorMessage(e, 'Não consegui salvar o texto. O slide continua como estava.'));
+      // O palco ficou com o texto digitado, que não foi gravado: remonta para mostrar o que vale.
+      setPalcoKey((k) => k + 1);
+    }
+  }, [postId, safeSlide, aplicarSlide]);
+  useEffect(() => {
+    textoEditadoRef.current = (data) => void salvarTexto(data);
+  }, [salvarTexto]);
 
   const editarComIA = useCallback(async () => {
     const texto = instrucao.trim();
@@ -315,7 +477,7 @@ export default function EditorPage() {
           instruction: texto,
           // Sem isto cada edição chegava sem passado: "agora um pouco menor" não
           // tinha a que se referir e obrigava a reescrever a frase inteira.
-          previousInstructions: editLog,
+          previousInstructions: editLogs[safeSlide] ?? [],
           ...(alvo ? { target: alvo } : {}),
         },
       );
@@ -323,15 +485,17 @@ export default function EditorPage() {
       // O step da edição é gravado em segundo plano (fail-open, sem await): reler na hora
       // podia pegar o rastro sem ele. Um respiro curto resolve sem virar polling.
       setTimeout(() => setCustoKey((k) => k + 1), 1200);
-      setEditLog(prev => [...prev.slice(-5), alvo?.identifier ? `[${alvo.identifier}] ${texto}` : texto]);
+      const feita = alvo?.identifier ? `[${alvo.identifier}] ${texto}` : texto;
+      setEditLogs(prev => ({ ...prev, [resp.slideIndex]: [...(prev[resp.slideIndex] ?? []).slice(-5), feita] }));
       setInstrucao('');
       setAlvo(null); // alvo consumido — o elemento pode nem existir mais após a edição
     } catch (e) {
-      setErroEdicao(getApiErrorMessage(e, 'A edição falhou — o slide continua como estava.'));
+      // Recusar a ativação da IA não é falha: o pedido fica no campo e nada aparece em vermelho.
+      if (!isNativeAiDeclined(e)) setErroEdicao(getApiErrorMessage(e, 'A edição falhou — o slide continua como estava.'));
     } finally {
       setEditando(false);
     }
-  }, [instrucao, editando, content, postId, safeSlide, aplicarSlide, alvo, editLog]);
+  }, [instrucao, editando, content, postId, safeSlide, aplicarSlide, alvo, editLogs]);
 
   const restaurar = useCallback(async (versionId: string) => {
     setRestaurando(versionId);
@@ -350,7 +514,9 @@ export default function EditorPage() {
     setMenuBaixar(false);
     setExportando({ formato, done: 0, total: slideCount });
     try {
-      await exportarDeck(postId, formato, (done, total) => setExportando({ formato, done, total }));
+      // Peça em rascunho: o servidor recusa, a pessoa lê o motivo e decide se entrega assim mesmo.
+      await entregarOuConfirmarRascunho((confirmar) =>
+        exportarDeck(postId, formato, (done, total) => setExportando({ formato, done, total }), {}, confirmar));
     } catch (e) {
       setErro(getApiErrorMessage(e, `Não consegui gerar o ${formato.toUpperCase()}.`));
     } finally {
@@ -404,6 +570,57 @@ export default function EditorPage() {
     }
   }, [normalizedContent, postId, motionDraft, postName, slideCount]);
 
+  const enviarCanva = useCallback(async (mode: 'png' | 'pptx') => {
+    setMenuEnviar(false);
+    setErro(null);
+    setExportando({ formato: 'canva', done: 0, total: slideCount });
+    try {
+      const r = await entregarOuConfirmarRascunho((confirmar) =>
+        exportPostToCanva(postId, {
+          ...(mode === 'pptx' ? { mode } : {}),
+          confirmarRascunho: confirmar,
+          onProgress: (done, total) => setExportando({ formato: 'canva', done, total: total || slideCount }),
+        }));
+      if (!r) return;
+      if (r.designUrl) window.open(r.designUrl, '_blank', 'noopener');
+      showToast(mode === 'pptx' ? 'Design editável criado no seu Canva.' : 'Slides enviados para o seu Canva.');
+    } catch (e) {
+      setErro(getApiErrorMessage(e, 'Não consegui enviar para o Canva. Confira em Integrações se o Canva está conectado.'));
+    } finally {
+      setExportando(null);
+    }
+  }, [postId, slideCount]);
+
+  const publicar = useCallback(async () => {
+    setPublicando(true);
+    setHostErro(null);
+    try {
+      const r = await entregarOuConfirmarRascunho((confirmar) =>
+        publishPost(postId, { autoplay: hostAutoplay, showCounter: hostShowCounter }, confirmar));
+      if (r) setPost((p) => (p ? { ...p, publicSlug: r.publicSlug, publishedAt: r.publishedAt } : p));
+    } catch (e) {
+      setHostErro(getApiErrorMessage(e, 'Não consegui publicar a apresentação.'));
+    } finally {
+      setPublicando(false);
+    }
+  }, [postId, hostAutoplay, hostShowCounter]);
+
+  const despublicar = useCallback(async () => {
+    setPublicando(true);
+    setHostErro(null);
+    try {
+      await unpublishPost(postId);
+      setPost((p) => (p ? { ...p, publicSlug: null, publishedAt: null } : p));
+    } catch (e) {
+      setHostErro(getApiErrorMessage(e, 'Não consegui tirar o link do ar.'));
+    } finally {
+      setPublicando(false);
+    }
+  }, [postId]);
+
+  // O que impede a peça de ser final (texto não aprovado, foto pendente): gravado pelo servidor.
+  const pendencias = useMemo(() => readFinalGate(content), [content]);
+
   const salvarAnimacao = useCallback(async (nextMotion: DeckMotionConfig) => {
     if (!content) return;
     setSavingMotion(true);
@@ -428,6 +645,52 @@ export default function EditorPage() {
     [content, slideCount],
   );
   const [aoVivo, setAoVivo] = useState(false);
+  // O que o palco toca: o rascunho do painel Animação quando existe, senão o roteiro gravado.
+  const liveAtual = liveDraft ?? liveDeck;
+  const liveDirty = liveDraft !== null && !sameLive(liveDraft, liveDeck);
+
+  const salvarRoteiro = useCallback(async () => {
+    if (!liveDraft) return;
+    setSavingLive(true);
+    setErro(null);
+    try {
+      const r = await api.put<{ live: LiveDeck | null; issues: Array<{ slide: number; selector: string }> }>(
+        `/posts/${postId}/live`,
+        { slides: liveDraft.slides },
+      );
+      setContent((prev) => {
+        if (!prev) return prev;
+        const resto: Record<string, unknown> = { ...prev };
+        delete resto.live;
+        return (r.live ? { ...resto, live: r.live } : resto) as HtmlContent;
+      });
+      setLiveDraft(null);
+      setLiveIssues(r.issues ?? []);
+      showToast(r.live ? 'Movimento salvo.' : 'O roteiro ficou sem movimento e foi retirado da peça.');
+    } catch (e) {
+      setErro(getApiErrorMessage(e, 'Não consegui salvar o movimento.'));
+    } finally {
+      setSavingLive(false);
+    }
+  }, [liveDraft, postId]);
+
+  // Aba "Animado": quando a peça tem roteiro, é ELE que toca ali, no lugar das entradas prontas.
+  // O roteiro morava só no botão "Ao vivo", e a aba que a pessoa abre para ver o movimento
+  // continuava mostrando a animação genérica.
+  const liveStageRef = useRef<LiveDeckHandle>(null);
+  const liveStageSlide = useRef(-1);
+  const liveNoPalco = stageMode === 'animado' && !!liveAtual;
+  useEffect(() => {
+    if (!liveNoPalco) {
+      liveStageSlide.current = -1;
+      return;
+    }
+    // Miniatura ou paginador mudou o slide por fora: o player acompanha. Quando a mudança veio do
+    // próprio player (clique ou seta dentro dele), os dois já estão iguais e nada é enviado.
+    if (liveStageSlide.current === activeSlide) return;
+    liveStageSlide.current = activeSlide;
+    liveStageRef.current?.go(activeSlide + 1);
+  }, [liveNoPalco, activeSlide]);
   const aoVivoRef = useRef<HTMLDivElement>(null);
   const fecharAoVivo = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -514,14 +777,14 @@ export default function EditorPage() {
 
         <div className={styles.actions}>
           <GenerationCostChip postId={postId} refreshKey={custoKey} />
-          {liveDeck && (
+          {liveAtual && (
             <button
               type="button"
               onClick={() => setAoVivo(true)}
               className={styles.btn}
-              title="Apresenta com o movimento coreografado desta peça. Clique ou → avança, ← volta, F tela cheia, Esc sai."
+              title="Apresenta em tela cheia com o movimento desta peça. Clique ou → avança, ← volta, F tela cheia, Esc sai."
             >
-              <Presentation size={14} /> Ao vivo
+              <Presentation size={14} /> Apresentar
             </button>
           )}
           <button
@@ -531,12 +794,41 @@ export default function EditorPage() {
             className={styles.btn}
             title="Cria uma cópia desta peça e abre a cópia. A original não muda."
           >
-            {duplicando ? <Loader2 size={14} className="animate-spin" /> : <Copy size={14} />} Duplicar
+            {duplicando ? <Loader2 size={14} className="animate-spin" /> : <Copy size={14} />} Duplicar peça
           </button>
           <div className={styles.menuWrap}>
             <button
               type="button"
-              onClick={() => setMenuBaixar(v => !v)}
+              onClick={() => { setMenuBaixar(false); setMenuEnviar(v => !v); }}
+              disabled={exportando !== null}
+              aria-haspopup="menu"
+              aria-expanded={menuEnviar}
+              className={styles.btn}
+            >
+              <Send size={14} /> Enviar <ChevronDown size={13} />
+            </button>
+            {menuEnviar && (
+              <div className={styles.menu} role="menu">
+                <button type="button" role="menuitem" className={styles.menuItem} onClick={() => { setMenuEnviar(false); setHostErro(null); setHostAberto(true); }}>
+                  {post?.publicSlug ? 'Link público (no ar)' : 'Link público'}
+                  <small>Página navegável, sem login, para mandar a quem vai ver</small>
+                </button>
+                <div className={styles.menuRule} />
+                <button type="button" role="menuitem" className={styles.menuItem} onClick={() => void enviarCanva('pptx')}>
+                  Canva, editável
+                  <small>Um design só, com o texto ainda editável</small>
+                </button>
+                <button type="button" role="menuitem" className={styles.menuItem} onClick={() => void enviarCanva('png')}>
+                  Canva, como imagens
+                  <small>Cada slide vira uma imagem fiel ao que está aqui</small>
+                </button>
+              </div>
+            )}
+          </div>
+          <div className={styles.menuWrap}>
+            <button
+              type="button"
+              onClick={() => { setMenuEnviar(false); setMenuBaixar(v => !v); }}
               disabled={exportando !== null}
               aria-haspopup="menu"
               aria-expanded={menuBaixar}
@@ -548,9 +840,13 @@ export default function EditorPage() {
             </button>
             {menuBaixar && (
               <div className={styles.menu} role="menu">
+                <button type="button" role="menuitem" onClick={() => void baixarDeck('mp4')} className={styles.menuItem}>
+                  Vídeo MP4
+                  <small>Com o movimento da peça, pronto para Instagram e WhatsApp. Leva alguns minutos.</small>
+                </button>
                 <button type="button" role="menuitem" onClick={() => void baixarVideoWebm()} className={styles.menuItem}>
-                  Vídeo Animado (WebM)
-                  <small>Renderiza slides + motion no navegador</small>
+                  Vídeo rápido (WebM)
+                  <small>Gravado aqui no navegador, com a animação do vídeo</small>
                 </button>
                 {([
                   ['zip', isInstagramCreative ? 'Pack Instagram (PNGs em ordem)' : 'ZIP com PNGs', 'Imagens em alta'],
@@ -576,6 +872,13 @@ export default function EditorPage() {
       </header>
 
       {erro && <div className={styles.alert} role="alert">{erro}</div>}
+      {pendencias && (
+        <div className={styles.notice} role="status">
+          <strong>{pendencias.blocking.length > 0 ? 'Rascunho.' : 'Atenção.'}</strong>{' '}
+          {[...pendencias.blocking, ...pendencias.notes].join(' ')}
+          {pendencias.blocking.length > 0 && ' Baixar, enviar ou publicar pede a sua confirmação.'}
+        </div>
+      )}
 
       <div className={[styles.body, slideCount > 1 ? '' : styles.bodySolo].join(' ')}>
         <section className={styles.stage} aria-label="Palco de edição do slide">
@@ -630,11 +933,37 @@ export default function EditorPage() {
                 onClick={() => setMotionReplayKey((k) => k + 1)}
                 className={styles.btn}
               >
-                <RotateCcw size={14} /> Replay entrada
+                <RotateCcw size={14} /> {liveAtual ? 'Repetir do início do slide' : 'Repetir entrada'}
               </button>
             )}
             {alvo && !inspecionando && stageMode === 'palco' && (
               <span className={styles.target}>alvo: <code className={styles.code}>{alvo.identifier}</code></span>
+            )}
+            {stageMode === 'palco' && !inspecionando && !alvo && (
+              <span className={styles.fine}>Dois cliques num texto para editar.</span>
+            )}
+            {stageMode === 'palco' && (
+              <div className={styles.slideTools} role="group" aria-label="Ferramentas do slide">
+                <button type="button" className={styles.iconBtn} onClick={() => void voltarOuAvancar('undo')} disabled={ocupado || historico.past.length === 0} aria-label="Desfazer" title={historico.past.length ? `Desfazer: ${historico.past[historico.past.length - 1]!.label} (Ctrl+Z)` : 'Nada para desfazer'}>
+                  <Undo2 size={16} />
+                </button>
+                <button type="button" className={styles.iconBtn} onClick={() => void voltarOuAvancar('redo')} disabled={ocupado || historico.future.length === 0} aria-label="Refazer" title={historico.future.length ? `Refazer: ${historico.future[historico.future.length - 1]!.label} (Ctrl+Shift+Z)` : 'Nada para refazer'}>
+                  <Redo2 size={16} />
+                </button>
+                <span className={styles.toolRule} aria-hidden="true" />
+                <button type="button" className={styles.iconBtn} onClick={() => void mudarEstrutura({ op: 'move', index: safeSlide, to: safeSlide - 1 }, `Mover o slide ${safeSlide + 1}`)} disabled={ocupado || safeSlide === 0} aria-label="Mover o slide para antes" title="Mover este slide para antes">
+                  <ArrowLeftToLine size={16} />
+                </button>
+                <button type="button" className={styles.iconBtn} onClick={() => void mudarEstrutura({ op: 'move', index: safeSlide, to: safeSlide + 1 }, `Mover o slide ${safeSlide + 1}`)} disabled={ocupado || safeSlide >= slideCount - 1} aria-label="Mover o slide para depois" title="Mover este slide para depois">
+                  <ArrowRightToLine size={16} />
+                </button>
+                <button type="button" className={styles.iconBtn} onClick={() => void mudarEstrutura({ op: 'duplicate', index: safeSlide }, `Duplicar o slide ${safeSlide + 1}`)} disabled={ocupado} aria-label="Duplicar este slide" title="Duplicar este slide (a cópia entra logo depois)">
+                  <CopyPlus size={16} />
+                </button>
+                <button type="button" className={styles.iconBtn} onClick={() => void mudarEstrutura({ op: 'delete', index: safeSlide }, `Excluir o slide ${safeSlide + 1}`)} disabled={ocupado || slideCount <= 1} aria-label="Excluir este slide" title={slideCount <= 1 ? 'A peça precisa de pelo menos um slide' : 'Excluir este slide (dá para desfazer)'}>
+                  {ocupado ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
+                </button>
+              </div>
             )}
             {slideCount > 1 && stageMode !== 'video' && (
               <div className={styles.pager} role="group" aria-label="Navegar entre slides">
@@ -676,6 +1005,20 @@ export default function EditorPage() {
                 className={styles.canvas}
                 style={{ aspectRatio: `${canvasW} / ${canvasH}`, ['--ar' as string]: canvasW / canvasH, background: '#0b0b0c' }}
               >
+                {liveAtual ? (
+                  <LiveDeckPlayer
+                    key={`palco-${motionReplayKey}`}
+                    ref={liveStageRef}
+                    source={normalizedContent}
+                    live={liveAtual}
+                    start={safeSlide + 1}
+                    title={tituloPost}
+                    onState={(st) => {
+                      liveStageSlide.current = st.slide - 1;
+                      setActiveSlide(st.slide - 1);
+                    }}
+                  />
+                ) : (
                 <MotionStage
                   content={normalizedContent}
                   activeSlide={safeSlide}
@@ -686,13 +1029,14 @@ export default function EditorPage() {
                   showCounter
                   showProgressBar
                 />
+                )}
               </div>
             ) : (
               <div
                 className={[styles.canvas, inspecionando ? styles.canvasInspecting : ''].join(' ')}
                 style={{ aspectRatio: `${canvasW} / ${canvasH}`, ['--ar' as string]: canvasW / canvasH }}
               >
-                <HtmlSlideRenderer content={content} activeSlide={safeSlide} onSlideChange={selectSlide} hideNav inspectorMode={inspecionando} />
+                <HtmlSlideRenderer key={palcoKey} content={content} activeSlide={safeSlide} onSlideChange={selectSlide} hideNav inspectorMode={inspecionando} textEditable />
               </div>
             )}
           </div>
@@ -786,10 +1130,10 @@ export default function EditorPage() {
                   </p>
                 )}
 
-                {editLog.length > 0 && (
+                {(editLogs[safeSlide]?.length ?? 0) > 0 && (
                   <div className={styles.logBlock}>
-                    <div className={styles.logTitle}>Pedidos já aplicados</div>
-                    {editLog.map((m, i) => (
+                    <div className={styles.logTitle}>Pedidos já aplicados neste slide</div>
+                    {(editLogs[safeSlide] ?? []).map((m, i) => (
                       <div key={i} className={styles.log}><Check size={12} /> <span>{m}</span></div>
                     ))}
                     <div className={styles.fine}>A IA recebe esses pedidos como contexto: dá para dizer &quot;agora um pouco menos&quot;.</div>
@@ -813,26 +1157,57 @@ export default function EditorPage() {
               />
             )}
 
-            {painel === 'animacao' && normalizedContent && (
-              <MotionPanel
-                postId={postId}
-                content={normalizedContent}
-                value={motionDraft}
-                onChange={(next) => {
-                  setMotionDraft(next);
-                  if (stageMode === 'palco') setStageMode('animado');
-                }}
-                onReplay={() => {
-                  if (stageMode !== 'animado') setStageMode('animado');
-                  setMotionReplayKey((k) => k + 1);
-                }}
-                onOpenVideoPlayer={() => setStageMode('video')}
-                onSave={salvarAnimacao}
-                saving={savingMotion}
-                savedFlag={motionSaved}
-                fileNameBase={post?.name ?? undefined}
-              />
-            )}
+            {painel === 'animacao' && normalizedContent && (() => {
+              // Com roteiro, o modo Animado toca o roteiro: a animação pronta abaixo só vale no vídeo exportado.
+              const painelVideo = (
+                <MotionPanel
+                  postId={postId}
+                  content={normalizedContent}
+                  value={motionDraft}
+                  onChange={(next) => {
+                    setMotionDraft(next);
+                    if (liveAtual) setStageMode('video');
+                    else if (stageMode === 'palco') setStageMode('animado');
+                  }}
+                  onReplay={() => {
+                    if (liveAtual) { setStageMode('video'); return; }
+                    if (stageMode !== 'animado') setStageMode('animado');
+                    setMotionReplayKey((k) => k + 1);
+                  }}
+                  onOpenVideoPlayer={() => setStageMode('video')}
+                  onSave={salvarAnimacao}
+                  saving={savingMotion}
+                  savedFlag={motionSaved}
+                  fileNameBase={post?.name ?? undefined}
+                />
+              );
+              if (!liveAtual) return painelVideo;
+              const tocar = () => {
+                if (stageMode !== 'animado') setStageMode('animado');
+                setMotionReplayKey((k) => k + 1);
+              };
+              return (
+                <div className={styles.stack}>
+                  <LiveMotionPanel
+                    value={liveAtual}
+                    slideIndex={safeSlide}
+                    slideHtml={content.slides[safeSlide]?.html ?? ''}
+                    onChange={(next) => { setLiveDraft(next); tocar(); }}
+                    onReplay={tocar}
+                    onSave={() => void salvarRoteiro()}
+                    onDiscard={() => { setLiveDraft(null); tocar(); }}
+                    dirty={liveDirty}
+                    saving={savingLive}
+                    issues={liveIssues}
+                  />
+                  <details className={styles.details}>
+                    <summary>Animação do vídeo exportado</summary>
+                    <p className={styles.fine}>Vale para o modo Vídeo e para o arquivo baixado. Não muda o que o modo Animado toca.</p>
+                    {painelVideo}
+                  </details>
+                </div>
+              );
+            })()}
 
             {painel === 'codigo' && content.slides[safeSlide] && (
               <SlideCodeEditor
@@ -848,7 +1223,7 @@ export default function EditorPage() {
               <div className={styles.stack}>
                 <div className={styles.heading}>Histórico de versões</div>
                 {versoes.length === 0 && (
-                  <p className={styles.hint}>Nenhuma versão ainda — elas nascem a cada edição de IA ou de código.</p>
+                  <p className={styles.hint}>Nenhuma versão ainda. Elas nascem a cada edição: de IA, de texto, de código ou de slides.</p>
                 )}
                 <div className={styles.versions}>
                   {versoes.map((v) => (
@@ -883,11 +1258,26 @@ export default function EditorPage() {
         </div>
       </div>
 
-      {aoVivo && liveDeck && normalizedContent && (
+      {hostAberto && (
+        <PublicHostingModal
+          publicSlug={post?.publicSlug ?? null}
+          autoplay={hostAutoplay}
+          showCounter={hostShowCounter}
+          onAutoplayChange={setHostAutoplay}
+          onShowCounterChange={setHostShowCounter}
+          publishing={publicando}
+          error={hostErro}
+          onPublish={publicar}
+          onUnpublish={despublicar}
+          onClose={() => setHostAberto(false)}
+        />
+      )}
+
+      {aoVivo && liveAtual && normalizedContent && (
         <div ref={aoVivoRef} className={styles.aoVivo} role="dialog" aria-label="Apresentação ao vivo">
           <LiveDeckPlayer
             source={normalizedContent}
-            live={liveDeck}
+            live={liveAtual}
             start={activeSlide + 1}
             title={tituloPost}
             onEscape={fecharAoVivo}

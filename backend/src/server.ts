@@ -39,8 +39,8 @@ const start = async () => {
   const server = http.createServer(app);
   await initWebSocket(server);
 
-  // Ferramenta interna: toda conta é membro de toda marca. Auto-cura na subida
-  // (novas contas/marcas também são cobertas nos pontos de criação).
+  // Só faz algo com INTERNAL_TEAM_AUTO_MEMBERSHIP=true (toda conta em todo projeto). O padrão é
+  // projeto privado: nada é criado nem tirado aqui.
   ensureInternalTeamMemberships().catch((err) =>
     logger.error('Sincronização de equipe interna falhou', {
       error: (err as Error).message,

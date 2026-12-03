@@ -40,7 +40,7 @@ export function FolderModal({
         <h3 id="folder-modal-title" className={styles.modalTitle}>
           {newFolderParentId
             ? `Nova subpasta em "${folders.find(f => f.id === newFolderParentId)?.name ?? ''}"`
-            : 'Criar Pasta'}
+            : 'Criar pasta'}
         </h3>
         <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Fechar">
           <X size={20} />

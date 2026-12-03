@@ -1,5 +1,6 @@
 import type { GenerateContentParameters, UploadFileParameters, DeleteFileParameters, Part } from '@google/genai';
 import { config } from '../config.js';
+import { assertWithinBudget, recordUsage } from '../ai/aiBudget.js';
 import { stripCodeFences } from '../infra/jsonHelper.js';
 import { logger } from '../infra/logger.js';
 import { hexToRgb, normalizeHex as normalizeHexUtil } from '../infra/utils.js';
@@ -386,6 +387,8 @@ async function extractFromGroup(
       },
     });
 
+    void recordUsage(model, (response as { usageMetadata?: Parameters<typeof recordUsage>[1] }).usageMetadata).catch(() => undefined);
+
     if (!response.text) {
       const reason = `Resposta vazia da IA para ${label}`;
       return { ok: false, guidelines: '', colors: [], primaryFonts: [], svgs: [], warnings: [reason], reason };
@@ -472,6 +475,9 @@ export async function buildPdfPart(
  * com o resultado — inclusive não persistir nada quando `status === 'failed'`.
  */
 export async function extractBrandInsights(input: BrandbookExtractionInput): Promise<BrandbookExtractionResult> {
+  // Estas chamadas vão direto ao cliente, por fora do generateWithRetry: sem isto escapavam da
+  // ativação da IA nativa e do teto de gasto. Fora do try de propósito: a recusa sobe até a rota.
+  await assertWithinBudget();
   const { client, brandName, parts, sharedText, existingContext } = input;
   const model = input.model ?? config.models.fast;
   const promptSuffix = buildPrompt(brandName, existingContext, sharedText);

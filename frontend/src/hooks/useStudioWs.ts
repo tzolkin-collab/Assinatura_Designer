@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { API_BASE } from '@/lib/api/client';
+import { confirmNativeAi } from '@/lib/api/nativeAi';
 import { getAuthToken } from '@/lib/api/authSession';
 import type { FabricaQuestion, SessionPhase, WorkerStatus, ReviewMode } from '@/lib/studio/session';
 import { applyAdviceEvent, hydrateAdviceList, type AdviceItem, type AdviceEventType } from '@/lib/studio/advice';
@@ -510,6 +511,14 @@ export function useFabricaWs(brandSlug: string, initialSessionId?: string | null
         break;
       }
 
+      // O servidor recebeu uma ação de IA sem ativação (aba antiga, outra tela). Não é erro do
+      // agente: só avisa e libera o campo para a pessoa mandar de novo, agora com a pergunta.
+      case 'native_ai:required': {
+        setMsgs(prev => appendSystemMessage(prev, 'A IA do Designer não foi ativada para esta mensagem. Envie de novo e confirme o uso.'));
+        setStreaming(false);
+        break;
+      }
+
       case 'error': {
         flushPendingTokens();
         const msg = normalizeUiMessage((data.message ?? 'Erro desconhecido') as string);
@@ -686,15 +695,20 @@ export function useFabricaWs(brandSlug: string, initialSessionId?: string | null
     return false;
   }, []);
 
-  const sendMessage = useCallback((content: string, attachments?: FabricaAttachment[]) => {
+  const sendMessage = useCallback(async (content: string, attachments?: FabricaAttachment[]): Promise<boolean> => {
+    // IA nativa: cada mensagem pede ativação, com a expectativa de gasto da conversa e da geração
+    // que ela pode disparar. Sem o "sim", nada é enviado, e quem chamou fica sabendo (false) para
+    // não apagar o que a pessoa escreveu.
+    if (!(await confirmNativeAi(['chat', 'pipeline']))) return false;
     const id = crypto.randomUUID();
     setMessages(prev => [...prev, { id, role: 'user', content, timestamp: Date.now(), attachments }]);
     setActiveQuestion(null);
-    if (!send('message', { content, attachments })) {
+    if (!send('message', { content, attachments, nativeAi: true })) {
       setNotification({ kind: 'error', message: 'Conexão perdida — reconectando. Tente enviar novamente em instantes.' });
-      return;
+      return true;
     }
     setIsStreaming(true);
+    return true;
   }, [send]);
 
   // ── Orientações em tempo real ("aconselhar" a IA enquanto ela trabalha) ────────
@@ -734,13 +748,15 @@ export function useFabricaWs(brandSlug: string, initialSessionId?: string | null
   // que foi interrompido e onde — tudo isso decidido no backend
   // (agents/brain/adviceHandlers.ts `handleInterruptMessage`), que pode levar
   // alguns segundos (até a duração de um lote) para responder.
-  const interruptAndSend = useCallback((content: string, attachments?: FabricaAttachment[]) => {
+  const interruptAndSend = useCallback(async (content: string, attachments?: FabricaAttachment[]) => {
     const text = content.trim();
     if (!text) return;
+    // Pausar e enviar abre um turno novo do agente: pede a ativação da IA nativa como qualquer mensagem.
+    if (!(await confirmNativeAi(['chat', 'pipeline']))) return;
     const id = crypto.randomUUID();
     setMessages(prev => [...prev, { id, role: 'user', content: text, timestamp: Date.now(), attachments }]);
     setActiveQuestion(null);
-    if (!send('message:interrupt', { content: text, attachments })) {
+    if (!send('message:interrupt', { content: text, attachments, nativeAi: true })) {
       setNotification({ kind: 'error', message: 'Conexão perdida — reconectando. Tente enviar novamente em instantes.' });
       return;
     }
@@ -748,7 +764,7 @@ export function useFabricaWs(brandSlug: string, initialSessionId?: string | null
     setInterrupting(true);
   }, [send]);
 
-  const answerQuestion = useCallback((payload: {
+  const answerQuestion = useCallback(async (payload: {
     optionLabel?: string;
     freeform?: string;
     skipped?: boolean;
@@ -758,11 +774,13 @@ export function useFabricaWs(brandSlug: string, initialSessionId?: string | null
       ? 'Pode pular e decidir no modo automático.'
       : payload.freeform?.trim() || payload.optionLabel?.trim();
     if (!preview) return;
+    // A resposta volta para o agente e pode disparar a geração: pede a ativação da IA nativa.
+    if (!(await confirmNativeAi(['chat', 'pipeline']))) return;
 
     const id = crypto.randomUUID();
     setMessages(prev => [...prev, { id, role: 'user', content: preview, timestamp: Date.now(), attachments: payload.attachments }]);
     setActiveQuestion(null);
-    if (!send('question:answer', payload as unknown as Record<string, unknown>)) {
+    if (!send('question:answer', { ...(payload as unknown as Record<string, unknown>), nativeAi: true })) {
       setNotification({ kind: 'error', message: 'Conexão perdida — reconectando. Tente responder novamente em instantes.' });
       return;
     }
@@ -822,7 +840,11 @@ export function useFabricaWs(brandSlug: string, initialSessionId?: string | null
   const approve = useCallback(() => send('review:approve'), [send]);
 
   const decline = useCallback(
-    (reason?: string) => send('review:decline', reason ? { reason } : {}),
+    async (reason?: string) => {
+      // Recusar o resultado refaz slides: é uma nova geração, e por isso pede ativação.
+      if (!(await confirmNativeAi(['pipeline']))) return false;
+      return send('review:decline', reason ? { reason, nativeAi: true } : { nativeAi: true });
+    },
     [send],
   );
 

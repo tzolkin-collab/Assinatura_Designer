@@ -602,8 +602,6 @@
   padding: 0 10px;
   border-radius: 999px;
   font-size: 12px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   font-weight: 600;
 }
 
@@ -834,8 +832,6 @@
   font-size: 12px;
   font-weight: 600;
   color: #f6c4a8;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   margin-bottom: 6px;
 }
 

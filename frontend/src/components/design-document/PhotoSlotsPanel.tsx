@@ -8,7 +8,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Check, ImagePlus, Loader2, Trash2, Upload } from 'lucide-react';
-import { api, getApiErrorMessage } from '@/lib/api/client';
+import { api, getApiErrorMessage, isNativeAiDeclined } from '@/lib/api/client';
+import { NATIVE_AI_HEADER, confirmNativeAi } from '@/lib/api/nativeAi';
 import { useBrandAssets, type BrandAsset } from '@/hooks/useBrandAssets';
 import type { SlideCode } from './SlideCodeEditor';
 
@@ -43,7 +44,7 @@ const isPhoto = (a: BrandAsset) => a.fileType.startsWith('image/');
 const ORIGEM_FOTO = new Set(['upload', 'drive', 'canva', 'asana']);
 const ordemOrigem = (a: BrandAsset) => (ORIGEM_FOTO.has(a.source ?? '') ? 0 : 1);
 
-interface Framing { mode: 'manual' | 'kept' | 'auto' | 'center'; faceVisible?: number | null }
+interface Framing { mode: 'manual' | 'kept' | 'auto' | 'center'; faceVisible?: number | null; aiOff?: boolean }
 
 /** O que dizer à pessoa sobre o enquadramento que o servidor escolheu. `null` = nada a dizer. */
 export function framingNotice(f: Framing | undefined): string | null {
@@ -53,6 +54,8 @@ export function framingNotice(f: Framing | undefined): string | null {
       ? 'Enquadrei pelo rosto, mas este espaço é estreito demais para mostrá-lo inteiro. Ajuste o enquadramento ou use outra foto.'
       : 'Enquadrei a foto pelo assunto principal. Se preferir outro corte, ajuste o enquadramento abaixo.';
   }
+  // Sem a ativação da IA o servidor nem tenta localizar o assunto: a foto fica onde estava ou no centro.
+  if (f.aiOff) return 'A foto ficou centralizada. Arraste o enquadramento abaixo, ou use a IA do Designer para enquadrar pelo rosto.';
   if (f.mode === 'center') return 'Não consegui identificar o assunto da foto, então ela ficou centralizada. Confira o corte e ajuste abaixo se precisar.';
   return null;
 }
@@ -64,6 +67,8 @@ export default function PhotoSlotsPanel({ postId, marca, slideIndex, slideHtml, 
   const [ocupado, setOcupado] = useState<string | null>(null); // slot em gravação
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  // Espaço cuja foto ficou no centro porque a IA não estava ativada: oferece enquadrar com ela.
+  const [semIa, setSemIa] = useState<string | null>(null);
   // Enquadramento em edição: só vai ao servidor quando a pessoa solta o controle.
   const [rascunho, setRascunho] = useState<Record<string, { x: number; y: number }>>({});
 
@@ -77,26 +82,35 @@ export default function PhotoSlotsPanel({ postId, marca, slideIndex, slideHtml, 
     return () => { vivo = false; };
   }, [postId, slideIndex, slideHtml]);
 
-  const aplicar = useCallback(async (slot: string, body: Record<string, unknown>) => {
+  const aplicar = useCallback(async (slot: string, body: Record<string, unknown>, comIa = false) => {
     setOcupado(slot);
     setErro(null);
     setAviso(null);
+    setSemIa(null);
     try {
       const r = await api.put<{ slideIndex: number; slide: SlideCode; slots: PhotoSlot[]; framing?: Framing }>(
         `/posts/${postId}/slides/${slideIndex}/photo`,
         { slot, ...body },
+        comIa ? { headers: { [NATIVE_AI_HEADER]: 'on' } } : undefined,
       );
       setSlots(r.slots);
       setAviso(framingNotice(r.framing));
+      setSemIa(r.framing?.aiOff ? slot : null);
       setEscolhendo(null);
       setRascunho((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== slot)));
       onApplied(r.slideIndex, r.slide);
     } catch (e) {
-      setErro(getApiErrorMessage(e, 'Não consegui aplicar a foto — o slide continua como estava.'));
+      if (!isNativeAiDeclined(e)) setErro(getApiErrorMessage(e, 'Não consegui aplicar a foto — o slide continua como estava.'));
     } finally {
       setOcupado(null);
     }
   }, [postId, slideIndex, onApplied]);
+
+  // Enquadrar pelo rosto chama o modelo: só depois de a pessoa ver a expectativa de gasto e ativar.
+  const enquadrarComIa = useCallback(async (slot: string) => {
+    if (!(await confirmNativeAi(['other']))) return;
+    await aplicar(slot, { autoFrame: true }, true);
+  }, [aplicar]);
 
   const enviarFoto = useCallback(async (slot: string, file: File | undefined) => {
     if (!file) return;
@@ -121,13 +135,27 @@ export default function PhotoSlotsPanel({ postId, marca, slideIndex, slideHtml, 
       </p>
 
       {ocupado && (
-        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, background: 'var(--color-brand-light, #fff4ed)', borderRadius: 8, padding: '8px 10px' }}>
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, background: 'var(--color-brand-light, #f3f3f3)', borderRadius: 8, padding: '8px 10px' }}>
           <Loader2 size={14} className="animate-spin" />
           <span>Aplicando a foto no slide… o enquadramento é calculado pelo assunto, pode levar alguns segundos.</span>
         </div>
       )}
       {erro && <div style={{ fontSize: 12, color: '#b91c1c', background: '#fef2f2', borderRadius: 8, padding: '6px 10px' }}>{erro}</div>}
-      {aviso && <div role="status" style={{ fontSize: 12, background: 'var(--color-bg-secondary, #f3f4f6)', borderRadius: 8, padding: '6px 10px' }}>{aviso}</div>}
+      {aviso && (
+        <div role="status" style={{ fontSize: 12, background: 'var(--color-bg-secondary, #f3f4f6)', borderRadius: 8, padding: '6px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span>{aviso}</span>
+          {semIa && (
+            <button
+              type="button"
+              disabled={ocupado !== null}
+              onClick={() => void enquadrarComIa(semIa)}
+              style={{ alignSelf: 'flex-start', fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 6, border: '1px solid var(--color-border, #d4d4d4)', background: 'var(--color-bg, #fff)', cursor: 'pointer' }}
+            >
+              Enquadrar com IA
+            </button>
+          )}
+        </div>
+      )}
 
       {slots && slots.length === 0 && (
         <p style={{ fontSize: 12.5, color: muted, margin: 0 }}>

@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import { api, ApiError } from '@/lib/api/client';
+import type { Brand } from '@/types';
 import modal from '@/styles/modal.module.css';
 import styles from './NewCollabModal.module.css';
 
@@ -25,9 +26,29 @@ export default function NewCollabModal({ parent, onClose, onCreated }: NewCollab
   const [kind, setKind] = useState<'INTERNAL' | 'PARTNERSHIP'>('INTERNAL');
   const [context, setContext] = useState('');
   const [partner, setPartner] = useState('');
+  // Parceiro que já é um projeto: escolhe da lista e o collab usa o logo e a identidade que já
+  // estão cadastrados lá. '' = outra marca, com o nome digitado.
+  const [partnerSlug, setPartnerSlug] = useState('');
+  const [projects, setProjects] = useState<Brand[] | null>(null);
   const [protagonism, setProtagonism] = useState(70);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (kind !== 'PARTNERSHIP' || projects) return;
+    let vivo = true;
+    api.get<Brand[]>('/brands')
+      .then((all) => {
+        if (!vivo) return;
+        // Só projeto-base e nunca a própria base: desdobramento não vira parceiro.
+        setProjects((all ?? []).filter((b) => (b.kind ?? 'BASE') === 'BASE' && b.slug !== parent.slug));
+      })
+      .catch(() => { if (vivo) setProjects([]); });
+    return () => { vivo = false; };
+  }, [kind, projects, parent.slug]);
+
+  const linked = projects?.find((b) => b.slug === partnerSlug) ?? null;
+  const partnerReady = linked ? true : !!partner.trim();
 
   const close = () => {
     if (!saving) onClose();
@@ -42,7 +63,11 @@ export default function NewCollabModal({ parent, onClose, onCreated }: NewCollab
       const ctx = context.trim() ? { context: context.trim() } : {};
       const details =
         kind === 'PARTNERSHIP'
-          ? { ...ctx, partner: { name: partner.trim() }, baseProtagonism: protagonism }
+          ? {
+              ...ctx,
+              partner: linked ? { name: linked.name ?? linked.slug, brandSlug: linked.slug } : { name: partner.trim() },
+              baseProtagonism: protagonism,
+            }
           : ctx;
       await api.post(`/brands/${parent.slug}/collabs`, { name: name.trim(), kind, details });
       onCreated();
@@ -114,14 +139,34 @@ export default function NewCollabModal({ parent, onClose, onCreated }: NewCollab
           {kind === 'PARTNERSHIP' && (
             <>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Marca parceira</label>
-                <input
-                  className={styles.formInput}
-                  value={partner}
-                  onChange={(e) => setPartner(e.target.value)}
-                  placeholder="Nome do parceiro"
-                  required
-                />
+                <label className={styles.formLabel} htmlFor="collab-partner">Marca parceira</label>
+                {projects && projects.length > 0 && (
+                  <select
+                    id="collab-partner"
+                    className={styles.formInput}
+                    value={partnerSlug}
+                    onChange={(e) => setPartnerSlug(e.target.value)}
+                  >
+                    <option value="">Outra marca (digitar o nome)</option>
+                    {projects.map((b) => (
+                      <option key={b.slug} value={b.slug}>{b.name ?? b.slug}</option>
+                    ))}
+                  </select>
+                )}
+                {linked ? (
+                  <span className={styles.hint}>
+                    O collab usa o logo e a identidade já cadastrados em {linked.name ?? linked.slug}, e acompanha quando eles mudarem.
+                  </span>
+                ) : (
+                  <input
+                    className={styles.formInput}
+                    value={partner}
+                    onChange={(e) => setPartner(e.target.value)}
+                    placeholder="Nome do parceiro"
+                    aria-label="Nome do parceiro"
+                    required
+                  />
+                )}
               </div>
               <div className={styles.formGroup}>
                 <label className={styles.formLabel}>
@@ -136,7 +181,7 @@ export default function NewCollabModal({ parent, onClose, onCreated }: NewCollab
                   onChange={(e) => setProtagonism(Number(e.target.value))}
                 />
                 <span className={styles.hint}>
-                  É a força da narrativa e da identidade, não uma divisão exata de área. Logo e guia visual do parceiro entram depois, pela biblioteca do projeto.
+                  É a força da narrativa e da identidade, não uma divisão exata de área.{linked ? '' : ' Logo e guia visual do parceiro entram depois, em Fotos e arquivos.'}
                 </span>
               </div>
             </>
@@ -152,7 +197,7 @@ export default function NewCollabModal({ parent, onClose, onCreated }: NewCollab
             <Button type="button" variant="secondary" size="sm" onClick={close} disabled={saving}>
               Cancelar
             </Button>
-            <Button type="submit" size="sm" disabled={saving || !name.trim() || (kind === 'PARTNERSHIP' && !partner.trim())}>
+            <Button type="submit" size="sm" disabled={saving || !name.trim() || (kind === 'PARTNERSHIP' && !partnerReady)}>
               {saving ? 'Criando...' : 'Criar desdobramento'}
             </Button>
           </div>

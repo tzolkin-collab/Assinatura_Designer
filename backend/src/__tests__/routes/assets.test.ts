@@ -168,5 +168,69 @@ describe('Biblioteca de mídia (assets)', () => {
       expect(res.status).toBe(502);
       expect(prismaMock.asset.create).not.toHaveBeenCalled();
     });
+
+    it('como referência, a página entra com a etiqueta que a IA lê como exemplo de estilo', async () => {
+      (waitForExport as Mock).mockResolvedValue({ job: { status: 'success', urls: ['https://canva-export.com/p1.png'] } });
+      mockFetch.mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+      (prismaMock.asset.create as Mock).mockResolvedValueOnce({ id: 'a1' });
+
+      const res = await auth(
+        request(app).post('/api/brands/marca/assets/import-canva/design-x').send({ title: 'Post aprovado', asReference: true }),
+      );
+
+      expect(res.status).toBe(201);
+      const data = (prismaMock.asset.create as Mock).mock.calls[0]![0].data;
+      expect(data.tags).toEqual(['canva', 'moodboard']);
+      expect(data.source).toBe('canva');
+    });
+
+    it('sem pedir, continua entrando como arquivo comum do Canva', async () => {
+      (waitForExport as Mock).mockResolvedValue({ job: { status: 'success', urls: ['https://canva-export.com/p1.png'] } });
+      mockFetch.mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+      (prismaMock.asset.create as Mock).mockResolvedValueOnce({ id: 'a1' });
+
+      await auth(request(app).post('/api/brands/marca/assets/import-canva/design-x').send({ title: 'Foto' }));
+
+      expect((prismaMock.asset.create as Mock).mock.calls[0]![0].data.tags).toEqual(['canva']);
+    });
+  });
+
+  describe('PATCH /:assetId (marcar como referência)', () => {
+    it('marca sem perder as outras etiquetas', async () => {
+      prismaMock.asset.findFirst.mockResolvedValue({ id: 'a1', tags: ['canva', 'campanha'] });
+      prismaMock.asset.update.mockResolvedValue({ id: 'a1' });
+
+      const res = await auth(request(app).patch('/api/brands/marca/assets/a1').send({ reference: true }));
+
+      expect(res.status).toBe(200);
+      expect((prismaMock.asset.update as Mock).mock.calls[0]![0].data.tags).toEqual(['canva', 'campanha', 'moodboard']);
+    });
+
+    it('desmarca só a referência', async () => {
+      prismaMock.asset.findFirst.mockResolvedValue({ id: 'a1', tags: ['canva', 'moodboard'] });
+      prismaMock.asset.update.mockResolvedValue({ id: 'a1' });
+
+      await auth(request(app).patch('/api/brands/marca/assets/a1').send({ reference: false }));
+
+      expect((prismaMock.asset.update as Mock).mock.calls[0]![0].data.tags).toEqual(['canva']);
+    });
+
+    it('renomear não mexe nas etiquetas', async () => {
+      prismaMock.asset.findFirst.mockResolvedValue({ id: 'a1', tags: ['moodboard'] });
+      prismaMock.asset.update.mockResolvedValue({ id: 'a1' });
+
+      await auth(request(app).patch('/api/brands/marca/assets/a1').send({ name: 'Novo nome' }));
+
+      expect((prismaMock.asset.update as Mock).mock.calls[0]![0].data).not.toHaveProperty('tags');
+    });
+
+    it('arquivo de outra marca não é alterado', async () => {
+      prismaMock.asset.findFirst.mockResolvedValue(null);
+
+      const res = await auth(request(app).patch('/api/brands/marca/assets/alheio').send({ reference: true }));
+
+      expect(res.status).toBe(404);
+      expect(prismaMock.asset.update).not.toHaveBeenCalled();
+    });
   });
 });

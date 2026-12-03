@@ -11,7 +11,7 @@ function OAuthCallbackContent() {
 
   useEffect(() => {
     const token = searchParams.get('token');
-    const nextUrl = searchParams.get('next') || '/galeria';
+    const nextUrl = searchParams.get('next') || '/';
 
     if (token) {
       setAuthSession(token);
@@ -19,7 +19,7 @@ function OAuthCallbackContent() {
       if (isSafeRedirectPath(nextUrl) && !nextUrl.includes('\\')) {
         router.push(nextUrl);
       } else {
-        router.push('/galeria');
+        router.push('/');
       }
     } else {
       router.push('/login?error=oauth_failed');

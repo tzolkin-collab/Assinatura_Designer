@@ -148,7 +148,7 @@ export function PreviewModal({
 
             {/* Seção: Exportar / Downloads */}
             <div className={styles.adobePanelSection}>
-              <h4 className={styles.adobeSectionTitle}>Exportar e Downloads</h4>
+              <h4 className={styles.adobeSectionTitle}>Exportar e baixar</h4>
               <div className={styles.adobeBtnGrid}>
                 {imageUrl && (
                   <button
@@ -157,7 +157,7 @@ export function PreviewModal({
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <LucideImage size={14} style={{ opacity: 0.7 }} />
-                      <span>Baixar Imagem (PNG)</span>
+                      <span>Baixar imagem (PNG)</span>
                     </div>
                     <Download size={14} style={{ opacity: 0.5 }} />
                   </button>
@@ -202,7 +202,7 @@ export function PreviewModal({
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <Folder size={14} style={{ opacity: 0.7 }} />
-                        <span>Imagens Separadas (ZIP)</span>
+                        <span>Imagens separadas (ZIP)</span>
                       </div>
                       {exportando?.postId === post.id && exportando.formato === 'zip' ? (
                         <Loader2 size={14} className={styles.spin} />
@@ -218,7 +218,7 @@ export function PreviewModal({
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <FileDown size={14} style={{ opacity: 0.7 }} />
-                          <span>Código Fonte (HTML)</span>
+                          <span>Código-fonte (HTML)</span>
                         </div>
                         {exportando?.postId === post.id && exportando.formato === 'html' ? (
                           <Loader2 size={14} className={styles.spin} />
@@ -248,7 +248,7 @@ export function PreviewModal({
             {/* Seção: Publicar apresentação */}
             {htmlContent && (
               <div className={styles.adobePanelSection}>
-                <h4 className={styles.adobeSectionTitle}>Publicar Apresentação</h4>
+                <h4 className={styles.adobeSectionTitle}>Publicar apresentação</h4>
                 <PublicHostingInlinePanel
                   publicSlug={post.publicSlug ?? null}
                   autoplay={hostAutoplay}
@@ -274,7 +274,7 @@ export function PreviewModal({
                     value={post.folderId || ''}
                     onChange={(e) => onMoveToFolder(post.id, e.target.value || null)}
                   >
-                    <option value="">Sem Pasta</option>
+                    <option value="">Sem pasta</option>
                     {folders.map(f => (
                       <option key={f.id} value={f.id}>{f.name}</option>
                     ))}

@@ -86,7 +86,7 @@ const setInput = {
   position: z
     .object({ x: z.number().min(0).max(100), y: z.number().min(0).max(100) })
     .optional()
-    .describe('Enquadramento em %, 0 a 100 (50/50 = centro). Sem ele, uma foto nova é enquadrada pelo assunto (rosto/pessoa).'),
+    .describe('Enquadramento em %, 0 a 100 (50/50 = centro). Sem ele a foto fica centralizada: informe a posição para o rosto ou o assunto não ser cortado (retrato com o rosto no alto: y perto de 20).'),
   fit: z.enum(['cover', 'contain']).optional().describe('cover preenche o espaço cortando; contain mostra a foto inteira.'),
 };
 
@@ -94,7 +94,11 @@ const setOutput = {
   postId: z.string(),
   slide: z.number(),
   slots: z.array(slotSchema),
-  framing: z.object({ mode: z.enum(['manual', 'kept', 'auto', 'center']), faceVisible: z.number().nullable().optional() }),
+  framing: z.object({
+    mode: z.enum(['manual', 'kept', 'auto', 'center']),
+    faceVisible: z.number().nullable().optional(),
+    aiOff: z.boolean().optional(),
+  }),
   editorUrl: z.string().nullable(),
 };
 
@@ -103,8 +107,8 @@ export const setSlidePhotoTool: McpToolDefinition<typeof setInput, typeof setOut
   title: 'Colocar ou trocar a foto de um slide',
   description:
     'Coloca, troca, reenquadra ou esvazia a foto de um espaço de um slide, com um arquivo REAL da biblioteca (list_assets) — nunca ' +
-    'uma URL inventada nem uma imagem gerada. A versão anterior é guardada (restore_version). Foto nova é enquadrada pelo assunto ' +
-    'quando você não informa a posição. Só peças que você criou por esta conexão — ou qualquer apresentação/carrossel com ' +
+    'uma URL inventada nem uma imagem gerada. A versão anterior é guardada (restore_version). Informe `position` para enquadrar: sem ela a foto ' +
+    'fica no centro, e o retorno traz `framing.aiOff: true`. Só peças que você criou por esta conexão — ou qualquer apresentação/carrossel com ' +
     'o escopo designer.edit_all.',
   scope: WRITE_SCOPE,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
