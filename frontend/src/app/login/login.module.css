@@ -108,3 +108,258 @@
   background-color: rgba(255, 255, 255, 0.06);
   border-color: var(--color-brand, #FF6B35);
 }
+
+/* ── Minimalist Auth Shell (/login) ── */
+.authShell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  color: #0a0a0a;
+}
+
+.brandHeader {
+  padding: 40px 24px 0;
+  display: flex;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.brandLogo {
+  height: 34px;
+  width: auto;
+  object-fit: contain;
+}
+
+.authMain {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 24px 72px;
+}
+
+@media (max-width: 639px) {
+  .brandHeader {
+    display: none;
+  }
+
+  .authMain {
+    padding: 32px 24px;
+  }
+}
+
+.authContainer {
+  width: 100%;
+  max-width: 356px;
+  display: flex;
+  flex-direction: column;
+}
+
+.heading {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  text-align: center;
+  color: #0a0a0a;
+  margin: 0 0 32px;
+}
+
+.oauthStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.oauthBtn {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 44px;
+  background: #ffffff;
+  color: #0a0a0a;
+  border: 1px solid #e5e5e5;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.oauthBtn:hover {
+  background: #fafafa;
+  border-color: #d4d4d4;
+}
+
+.oauthBtn:active {
+  transform: scale(0.99);
+}
+
+.oauthIcon {
+  position: absolute;
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hairline {
+  width: 100%;
+  height: 1px;
+  background: #ededed;
+  margin: 24px 0;
+}
+
+.loginForm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.labelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fieldLabel {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #0a0a0a;
+  line-height: 1.3;
+}
+
+.fieldInput,
+.fieldInputPassword {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  background: #ffffff;
+  color: #0a0a0a;
+  border: 1px solid #e5e5e5;
+  border-radius: 10px;
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.fieldInputPassword {
+  padding-right: 44px;
+}
+
+.fieldInput:hover,
+.fieldInputPassword:hover {
+  border-color: #d4d4d4;
+}
+
+.fieldInput:focus,
+.fieldInputPassword:focus {
+  border-color: #0a0a0a;
+  box-shadow: 0 0 0 3px rgba(10, 10, 10, 0.06);
+}
+
+.passwordWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.eyeBtn {
+  position: absolute;
+  right: 6px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: #737373;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+
+.eyeBtn:hover {
+  color: #0a0a0a;
+}
+
+.submitBtn {
+  margin-top: 4px;
+  width: 100%;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: #a3a3a3;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 120ms ease, opacity 150ms ease;
+}
+
+.submitBtnReady {
+  background: #0a0a0a;
+}
+
+.submitBtnReady:hover:not(:disabled) {
+  background: #262626;
+}
+
+.submitBtn:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.submitBtn:disabled {
+  cursor: wait;
+  opacity: 0.85;
+}
+
+.footerText {
+  margin-top: 20px;
+  text-align: center;
+  font-size: 13px;
+  color: #525252;
+  line-height: 1.5;
+}
+
+.footerLink {
+  color: #0a0a0a;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: #a3a3a3;
+  transition: text-decoration-color 140ms ease;
+}
+
+.footerLink:hover {
+  text-decoration-color: #0a0a0a;
+}
+
+.statusText {
+  text-align: center;
+  font-size: 13.5px;
+  color: #737373;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
