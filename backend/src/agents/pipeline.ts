@@ -30,6 +30,7 @@ import { runHtmlReviewer } from './reviewer/index.js';
 import type { ReviewResult } from './reviewer/index.js';
 import { editHtmlSlide, generateHtmlDesignBatched, type HtmlDesignSlide } from '../design/htmlDesign.js';
 import { deriveDeckName } from '../design/deckName.js';
+import { measureDeck, measuredSummary, measuredToDeviations } from '../design/measuredQa.js';
 import { onlyProvidedAssets } from '../designerBrain/index.js';
 import { normalizeEmptyPhotoSlots } from '../design/photoSlot.js';
 import { resolveCanvasSize, resolvePostType, type DesignFormat } from '../design/canvasSize.js';
@@ -1094,6 +1095,22 @@ async function runPipelineInner(
         } catch (reviewErr) {
           logger.error('Reviewer HTML falhou; aprovando por segurança (fail-safe)', { error: (reviewErr as Error).message });
           reviewResult = { approved: true, score: 75, deviations: [], feedback: 'Revisão automática indisponível', correctionInstructions: undefined };
+        }
+
+        // Conferência medida: o revisor vê uma amostra e dá uma nota; isto mede TODOS os slides no
+        // render (texto fora do slide, cortado, encostado, letra pequena). Não muda o veredito, para
+        // um falso alarme não reprovar a peça: soma os pontos à análise e avisa a pessoa.
+        try {
+          const medidos = measuredToDeviations(await measureDeck(design));
+          if (medidos.length > 0) {
+            reviewResult = { ...reviewResult, deviations: [...(reviewResult.deviations ?? []), ...medidos] };
+            if (reviewResult.approved) {
+              const linhas = medidos.map((d) => `- Slide ${d.slideIndex + 1}: ${d.description}`).join('\n');
+              ws.token(sessionId, `\n\n${measuredSummary(medidos)}\n${linhas}\n`);
+            }
+          }
+        } catch (measureErr) {
+          logger.warn('Conferência medida falhou; segue sem ela', { error: (measureErr as Error).message });
         }
 
         // O que o laço de correção não conseguiu resolver vira desvio do mesmo formato do reviewer:
