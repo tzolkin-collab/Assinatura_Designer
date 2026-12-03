@@ -15,6 +15,7 @@ const h = vi.hoisted(() => {
     onModelCall: null as null | ((n: number) => Promise<void> | void),
     reviewerBriefs: [] as string[],
     reviewerDeviations: [] as any[],
+    measuredIssues: [] as any[],
     onReviewer: null as null | (() => Promise<void> | void),
     onImages: null as null | (() => Promise<void> | void),
     closedRuns: [] as Array<{ runId: string; params: any }>,
@@ -95,6 +96,15 @@ vi.mock('../../agents/reviewer/index.js', () => ({
     await h.onReviewer?.();
     return { approved: true, score: 90, deviations: h.reviewerDeviations ?? [], feedback: 'ok' };
   }),
+}));
+
+// A conferência medida abre o Chromium de verdade; aqui o que se testa é o fluxo do pipeline.
+vi.mock('../../design/measuredQa.js', () => ({
+  measureDeck: vi.fn(async () => h.measuredIssues ?? []),
+  measuredToDeviations: vi.fn((issues: Array<{ slideIndex: number; kind: string; text: string }>) =>
+    issues.map((i) => ({ type: 'overflow', severity: 'major', slideIndex: i.slideIndex, description: `${i.kind} (medido): "${i.text}"`, fix: 'ajustar' })),
+  ),
+  measuredSummary: vi.fn(() => '**Conferência medida:** pontos encontrados.'),
 }));
 
 vi.mock('../../design/postHelper.js', () => ({
@@ -190,6 +200,7 @@ beforeEach(() => {
   h.contentsSeen.length = 0;
   h.reviewerBriefs.length = 0;
   h.reviewerDeviations = [];
+  h.measuredIssues = [];
   h.closedRuns.length = 0;
   h.postUpdates.length = 0;
   h.postCreates.length = 0;
@@ -751,6 +762,18 @@ describe('cérebro do Designer com a saída de emergência (DESIGNER_BRAIN_GLOBA
     expect(devs.map((d) => d.slideIndex)).toContain(2); // aponta o slide certo
     expect(wsOf('notify')[0]!.args[1]).toMatchObject({ kind: 'needs_review' });
     expect(wsOf('token').map((c) => String(c.args[1])).join('')).toContain('Análise do revisor');
+  });
+
+  it('conferência medida: o ponto entra na análise e no chat, sem mudar o veredito do revisor', async () => {
+    process.env.DESIGNER_BRAIN_BRANDS = 'amanda-coelho';
+    h.session.brandSlug = 'amanda-coelho';
+    h.measuredIssues = [{ slideIndex: 1, kind: 'texto_cortado', text: 'Título', detail: 'passa 40px' }];
+    await rodarComCopia();
+
+    const devs = h.session.pendingReview.deviations as Array<{ slideIndex: number; description: string }>;
+    expect(devs.some((d) => d.slideIndex === 1 && d.description.includes('medido'))).toBe(true);
+    expect(wsOf('notify')[0]!.args[1]).toMatchObject({ kind: 'done' });
+    expect(wsOf('token').map((c) => String(c.args[1])).join('')).toContain('Conferência medida');
   });
 
   it('o aprovado do reviewer visual NÃO apaga o desvio de texto', async () => {
