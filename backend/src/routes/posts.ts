@@ -17,6 +17,8 @@ import { resolveBrandContext } from '../brand/brandContext.js';
 import { mergeSlidesIntoPost, syncPostSlides } from '../design/postHelper.js';
 import { snapshotPost, restorePostVersion } from '../design/postVersions.js';
 import { applySlideCode } from '../design/slideEdit.js';
+import { resolveSlideEditBrand } from '../design/slideEditContext.js';
+import type { DesignFormat } from '../design/canvasSize.js';
 import { applySlidePhoto } from '../design/slidePhoto.js';
 import { CanvaNotConnectedError, readCanvaExportStatus, readDeckExportStatus, requestCanvaExport, requestDeckExport, type ExportablePost } from '../export/exportJobs.js';
 import { withServerOwnedMcp } from '../design/mcpOwnership.js';
@@ -136,13 +138,23 @@ postsRouter.post('/:id/edit-slide', async (req: AuthRequest, res: Response, next
 
     const brand = await resolveBrandContext(post.brand.slug);
     const model = config.models.artist;
+    // As mesmas regras da geração (Cérebro em camadas, fontes próprias), não só o cadastro antigo.
+    // O Cérebro só distingue apresentação de imagem avulsa (carrossel, story e reel são lâminas avulsas).
+    const formato: DesignFormat = String(post.type).toUpperCase() === 'PRESENTATION' ? 'presentation' : 'single';
+    const regras = await resolveSlideEditBrand(brand, formato);
 
     const edited = await editHtmlSlide(
       async (si, up) =>
         (await generateWithRetry(getGeminiClient(), {
           model,
           contents: up,
-          config: { systemInstruction: si, responseMimeType: 'application/json', maxOutputTokens: 32768 },
+          config: {
+            systemInstruction: si,
+            responseMimeType: 'application/json',
+            maxOutputTokens: 32768,
+            // Sem o teto, o raciocínio comia a saída e o JSON vinha cortado (o mesmo da geração).
+            ...(config.geminiThinkingBudget >= 0 ? { thinkingConfig: { thinkingBudget: config.geminiThinkingBudget } } : {}),
+          },
         }, model)).text ?? '{}',
       {
         slide: content.slides[idx],
@@ -152,8 +164,9 @@ postsRouter.post('/:id/edit-slide', async (req: AuthRequest, res: Response, next
           name: brand.name,
           colors: brand.colors,
           primaryFonts: brand.primaryFonts,
-          guidelines: brand.guidelines,
-          agentPrompt: brand.agentPrompt,
+          ownFonts: regras.ownFonts,
+          guidelines: regras.guidelines,
+          agentPrompt: regras.agentPrompt,
         },
         width: content.width ?? 1080,
         height: content.height ?? 1080,
@@ -231,6 +244,8 @@ const photoSlotSchema = z.object({
   assetUrl: z.string().url().max(2048).nullable().optional(),
   position: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
   fit: z.enum(['cover', 'contain']).optional(),
+  // Enquadrar pelo assunto a foto que já está no espaço. Usa a IA nativa: só roda com a ativação.
+  autoFrame: z.boolean().optional(),
 });
 
 postsRouter.get('/:id/slides/:index/photo-slots', async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -270,6 +285,7 @@ postsRouter.put('/:id/slides/:index/photo', async (req: AuthRequest, res: Respon
       assetUrl: body.assetUrl,
       position: body.position,
       fit: body.fit,
+      autoFrame: body.autoFrame,
       userId: req.user?.userId,
       source: 'EDITOR',
     });

@@ -1,5 +1,7 @@
 import sharp from 'sharp';
 import { getGeminiClient } from '../ai/geminiClient.js';
+import { assertWithinBudget, recordUsage } from '../ai/aiBudget.js';
+import { isNativeAiAllowed } from '../ai/nativeAiGate.js';
 import { config } from '../config.js';
 import { logger } from '../infra/logger.js';
 import {
@@ -61,6 +63,10 @@ export type { Analysis };
 export async function analyzePhoto(url: string, deps: FramingDeps = {}): Promise<Analysis | null> {
   const hit = cache.get(url);
   if (hit) return hit;
+  // Localizar o assunto é uma chamada ao modelo, paga. Sem a ativação da IA nativa ela nem sai:
+  // a foto fica no centro e quem chamou avisa a pessoa (ver slidePhoto). Antes isto chamava o
+  // modelo direto, por fora da ativação e do teto de gasto.
+  if (!deps.client && !isNativeAiAllowed()) return null;
   try {
     const raw = await (deps.fetchImage ?? defaultFetchImage)(url);
     const meta = await sharp(raw).metadata();
@@ -70,12 +76,17 @@ export async function analyzePhoto(url: string, deps: FramingDeps = {}): Promise
       .resize({ width: DETECT_MAX_DIM, height: DETECT_MAX_DIM, fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 85 })
       .toBuffer({ resolveWithObject: true });
+    if (!deps.client) await assertWithinBudget();
+    const model = deps.model ?? config.models.fast;
     const client = deps.client ?? (getGeminiClient() as unknown as FocusClient);
     const focus = await detectSubjectFocus({
       client,
       base64: small.data.toString('base64'),
       mimeType: 'image/jpeg',
-      model: deps.model ?? config.models.fast,
+      model,
+      onUsage: deps.client
+        ? undefined
+        : (usage) => void recordUsage(model, usage as Parameters<typeof recordUsage>[1]).catch(() => undefined),
     });
     if (!focus) return null;
     const analysis = { focus, aspect: small.info.width / small.info.height };

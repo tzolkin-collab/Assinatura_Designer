@@ -38,6 +38,14 @@ export function nativeAiFromHeader(value: unknown): boolean {
   return typeof value === 'string' && value.trim().toLowerCase() === 'on';
 }
 
+/**
+ * A operação em curso pode usar a IA nativa? Para quem tem um caminho SEM IA (o enquadramento de foto
+ * cai no centro): pergunta antes e nem chama o modelo, em vez de tomar a recusa.
+ */
+export function isNativeAiAllowed(): boolean {
+  return !isNativeAiGateOn() || getAiContext().nativeAi === true;
+}
+
 /** Recusa a chamada ao modelo quando a operação em curso não foi ativada pela pessoa. */
 export function assertNativeAiActivated(): void {
   if (!isNativeAiGateOn()) return;

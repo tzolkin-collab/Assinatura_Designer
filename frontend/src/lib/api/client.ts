@@ -33,6 +33,11 @@ export class ApiError extends Error {
   }
 }
 
+/** A pessoa viu a expectativa de gasto e escolheu não usar a IA do Designer. Não é falha: nada a avisar em vermelho. */
+export function isNativeAiDeclined(e: unknown): boolean {
+  return e instanceof ApiError && e.code === NATIVE_AI_NOT_ACTIVATED;
+}
+
 /**
  * 403 = autenticado, mas sem permissão na marca. Diferente de 401 (sessão inválida),
  * NÃO desloga: deslogar alguém por tentar uma ação acima do seu papel seria absurdo.

@@ -18,7 +18,7 @@ import {
   Film, History, ImagePlus, Loader2, MessageSquareText, Play, Presentation, RotateCcw, Smartphone, Sparkles, X,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { api, getApiErrorMessage } from '@/lib/api/client';
+import { api, getApiErrorMessage, isNativeAiDeclined } from '@/lib/api/client';
 import Button from '@/components/ui/Button';
 import styles from './editorPost.module.css';
 import HtmlSlideRenderer from '@/components/design-document/HtmlSlideRenderer';
@@ -145,7 +145,9 @@ export default function EditorPage() {
   // IA (mesmo endpoint do chat da Fábrica: editHtmlSlide sanitizado no servidor)
   const [instrucao, setInstrucao] = useState('');
   const [editando, setEditando] = useState(false);
-  const [editLog, setEditLog] = useState<string[]>([]);
+  // Por slide: a instrução dada num slide não é passado de outro ("aumenta o título" do 1 não é
+  // referência para "diminui um pouco" no 2).
+  const [editLogs, setEditLogs] = useState<Record<number, string[]>>({});
   const [erroEdicao, setErroEdicao] = useState<string | null>(null);
   // Cada edição por IA gasta tokens: sobe este contador para o chip de custo reler o rastro.
   const [custoKey, setCustoKey] = useState(0);
@@ -315,7 +317,7 @@ export default function EditorPage() {
           instruction: texto,
           // Sem isto cada edição chegava sem passado: "agora um pouco menor" não
           // tinha a que se referir e obrigava a reescrever a frase inteira.
-          previousInstructions: editLog,
+          previousInstructions: editLogs[safeSlide] ?? [],
           ...(alvo ? { target: alvo } : {}),
         },
       );
@@ -323,15 +325,17 @@ export default function EditorPage() {
       // O step da edição é gravado em segundo plano (fail-open, sem await): reler na hora
       // podia pegar o rastro sem ele. Um respiro curto resolve sem virar polling.
       setTimeout(() => setCustoKey((k) => k + 1), 1200);
-      setEditLog(prev => [...prev.slice(-5), alvo?.identifier ? `[${alvo.identifier}] ${texto}` : texto]);
+      const feita = alvo?.identifier ? `[${alvo.identifier}] ${texto}` : texto;
+      setEditLogs(prev => ({ ...prev, [resp.slideIndex]: [...(prev[resp.slideIndex] ?? []).slice(-5), feita] }));
       setInstrucao('');
       setAlvo(null); // alvo consumido — o elemento pode nem existir mais após a edição
     } catch (e) {
-      setErroEdicao(getApiErrorMessage(e, 'A edição falhou — o slide continua como estava.'));
+      // Recusar a ativação da IA não é falha: o pedido fica no campo e nada aparece em vermelho.
+      if (!isNativeAiDeclined(e)) setErroEdicao(getApiErrorMessage(e, 'A edição falhou — o slide continua como estava.'));
     } finally {
       setEditando(false);
     }
-  }, [instrucao, editando, content, postId, safeSlide, aplicarSlide, alvo, editLog]);
+  }, [instrucao, editando, content, postId, safeSlide, aplicarSlide, alvo, editLogs]);
 
   const restaurar = useCallback(async (versionId: string) => {
     setRestaurando(versionId);
@@ -819,10 +823,10 @@ export default function EditorPage() {
                   </p>
                 )}
 
-                {editLog.length > 0 && (
+                {(editLogs[safeSlide]?.length ?? 0) > 0 && (
                   <div className={styles.logBlock}>
-                    <div className={styles.logTitle}>Pedidos já aplicados</div>
-                    {editLog.map((m, i) => (
+                    <div className={styles.logTitle}>Pedidos já aplicados neste slide</div>
+                    {(editLogs[safeSlide] ?? []).map((m, i) => (
                       <div key={i} className={styles.log}><Check size={12} /> <span>{m}</span></div>
                     ))}
                     <div className={styles.fine}>A IA recebe esses pedidos como contexto: dá para dizer &quot;agora um pouco menos&quot;.</div>
