@@ -3,13 +3,9 @@
 import { clearAuthSession, getAuthToken, isSafeRedirectPath } from './authSession';
 import { NATIVE_AI_HEADER, NATIVE_AI_NOT_ACTIVATED, confirmNativeAi, nativeAiFeatureOf } from './nativeAi';
 
-// Sem a variável definida, o site publicado fala com o backend do Easypanel e o local com a porta 4000.
-const DEFAULT_API_BASE =
-  process.env.NODE_ENV === 'production'
-    ? 'https://assinatura-designerv2.rzkso2.easypanel.host/api'
-    : 'http://localhost:4000/api';
-
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_BASE;
+// O endereço do backend vem só de API_URL, já normalizado (com /api) pelo `next.config.ts`, que o
+// grava no bundle no build. O reserva abaixo só vale fora do Next (testes).
+export const API_BASE = process.env.API_URL || 'http://localhost:4000/api';
 
 /**
  * Endereço do login que volta para a tela atual depois de entrar (ex.: o link de consentimento de um
