@@ -137,6 +137,53 @@ export function sanitizeSlideCss(css: string): string {
     .replace(/javascript:/gi, '');
 }
 
+// ── Contêiner sem elemento ──────────────────────────────────────────────────────
+// O artista escreve o conteúdo INTERNO do `.slide-root`. O modelo padrão da arte às vezes estiliza
+// um contêiner próprio (`.s2-root { background; padding; color }`) e não escreve esse elemento no
+// HTML: fundo, respiro e cor do slide não se aplicam, e o texto escuro fica sobre o fundo que o
+// navegador pintar (medição de 03/12/2026: 2 de 3 slides ilegíveis num deck). Quando o CSS tem UM
+// seletor desses, ele só pode ser o contêiner do slide, e o reparo dá esse nome ao `.slide-root`,
+// que já existe e tem o tamanho do slide. Com mais de um não dá para saber qual era: fica como veio.
+
+/** Classe terminada em "root" num seletor (`.s2-root`, `.root`, `.s1SlideRoot`). */
+const ROOT_CLASS_SELECTOR = /\.(-?[_a-zA-Z][\w-]*root)(?![\w-])/gi;
+
+function classNamesInHtml(html: string): Set<string> {
+  const tpl = purifyWindow.document.createElement('template');
+  tpl.innerHTML = html;
+  const names = new Set<string>();
+  for (const el of tpl.content.querySelectorAll('[class]')) {
+    for (const c of (el.getAttribute('class') ?? '').split(/\s+/)) if (c) names.add(c);
+  }
+  return names;
+}
+
+export interface OrphanRootRepair {
+  slide: HtmlDesignSlide;
+  /** Seletores de contêiner (classe terminada em "root") que o CSS usa e o HTML não tem. */
+  orphans: string[];
+  /** A classe que passou a ser `.slide-root`; null quando o slide ficou como veio. */
+  renamed: string | null;
+}
+
+export function repairOrphanRootContainer(slide: HtmlDesignSlide): OrphanRootRepair {
+  const css = slide.css ?? '';
+  // Comentário, texto entre aspas e url() não são seletor: `url(x.root)` não conta.
+  const selectors = css
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""')
+    .replace(/url\([^)]*\)/gi, 'url()');
+  const inCss = new Set([...selectors.matchAll(ROOT_CLASS_SELECTOR)].map((m) => m[1]!));
+  inCss.delete('slide-root');
+  if (inCss.size === 0) return { slide, orphans: [], renamed: null };
+  const inHtml = classNamesInHtml(slide.html ?? '');
+  const orphans = [...inCss].filter((c) => !inHtml.has(c));
+  if (orphans.length !== 1) return { slide, orphans, renamed: null };
+  const name = orphans[0]!;
+  const selector = new RegExp(`\\.${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g');
+  return { slide: { ...slide, css: css.replace(selector, '.slide-root') }, orphans, renamed: name };
+}
+
 // ── Google Fonts ────────────────────────────────────────────────────────────────
 
 /**
@@ -812,7 +859,23 @@ export async function generateHtmlDesignBatched(
       const rec = isRecord(s) ? s : {};
       const html = typeof rec.html === 'string' ? sanitizeSlideHtml(rec.html) : '';
       const css = typeof rec.css === 'string' ? sanitizeSlideCss(rec.css) : undefined;
-      if (html.trim()) out.push({ html, css });
+      if (!html.trim()) continue;
+      // Reparo antes de emitir: o slide salvo já sai certo, e a prévia do editor, o raster e a
+      // exportação (cada um monta o próprio documento) mostram a mesma coisa.
+      const repair = repairOrphanRootContainer({ html, css });
+      const slideNumber = startIndex + out.length + 1;
+      if (repair.renamed) {
+        logger.warn('[htmlDesign] contêiner do slide estilizado sem elemento no HTML; CSS aplicado ao .slide-root', {
+          slide: slideNumber,
+          classe: repair.renamed,
+        });
+      } else if (repair.orphans.length > 1) {
+        logger.warn('[htmlDesign] mais de um contêiner estilizado sem elemento no HTML; slide fica como veio', {
+          slide: slideNumber,
+          classes: repair.orphans,
+        });
+      }
+      out.push(repair.slide);
     }
     if (out.length === 0) throw new HtmlDesignValidationError(`lote de slides ${startIndex + 1} sem html válido`);
     return out;
