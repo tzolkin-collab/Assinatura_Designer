@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { measuredSummary, measuredToDeviations, QA_SCRIPT } from '../../design/measuredQa.js';
+import { EXTRA_QA_SCRIPT, measuredSummary, measuredToDeviations, NATIVE_QA_SCRIPT, QA_SCRIPT } from '../../design/measuredQa.js';
 import { extractOverflowSlides } from '../../designerBrain/index.js';
 import { QA_SCRIPT as MCP_SCRIPT } from '../../mcp/tools/renderSlides.js';
 
@@ -44,5 +44,20 @@ describe('conferência medida no render', () => {
     expect(
       measuredSummary(measuredToDeviations([{ slideIndex: 3, kind: 'texto_cortado', text: 't', detail: 'd' }])),
     ).toContain('no slide 4');
+  });
+
+  it('margem e contraste são pontos menores, só da geração do Designer, e não contam como estouro', () => {
+    const devs = measuredToDeviations([
+      { slideIndex: 0, kind: 'margem_apertada', text: 'Rodapé', detail: 'a 6px da borda; o respiro mínimo neste formato é 22px' },
+      { slideIndex: 0, kind: 'contraste_baixo', text: 'Legenda', detail: 'texto #dddddd sobre fundo #ffffff, contraste 1.4:1' },
+    ]);
+    expect(devs.map((d) => [d.type, d.severity])).toEqual([['visual', 'minor'], ['visual', 'minor']]);
+    expect(devs[0]!.description).toContain('Texto colado na borda');
+    expect(devs[1]!.description).toContain('Texto com pouco contraste');
+    expect(extractOverflowSlides(devs)).toEqual([]);
+    // O agente externo continua com a régua comum; a do Designer é a comum mais as duas medições.
+    expect(MCP_SCRIPT).not.toContain('contraste_baixo');
+    expect(NATIVE_QA_SCRIPT).toContain(QA_SCRIPT);
+    expect(NATIVE_QA_SCRIPT).toContain(EXTRA_QA_SCRIPT);
   });
 });

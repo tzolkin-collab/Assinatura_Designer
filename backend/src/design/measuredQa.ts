@@ -68,7 +68,92 @@ export const QA_SCRIPT = String.raw`(() => {
   return issues.slice(0, 20);
 })()`;
 
-export type MeasuredKind = 'fora_do_canvas' | 'texto_cortado' | 'texto_sobreposto' | 'letra_pequena';
+/**
+ * Medições a mais, só da geração do próprio Designer (o agente externo continua recebendo QA_SCRIPT):
+ * margem (texto colado na borda do slide) e contraste (texto sobre cor chapada com pouca diferença).
+ * Contraste só é medido quando o fundo é uma cor sólida conhecida: sobre foto, degradê ou imagem não
+ * dá para medir sem opinião, então fica de fora em vez de acusar errado.
+ */
+export const EXTRA_QA_SCRIPT = String.raw`(() => {
+  const W = window.innerWidth, H = window.innerHeight;
+  const root = document.querySelector('.slide-root') || document.body;
+  const base = Math.min(W, H);
+  const minMargin = Math.round(base * 0.02);
+  const issues = [];
+  const snip = (el) => (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+  const parse = (c) => {
+    const m = /rgba?\(([^)]+)\)/.exec(c || '');
+    if (!m) return null;
+    const p = m[1].split(/[,\s\/]+/).filter(Boolean).map(Number);
+    if (p.length < 3 || p.slice(0, 3).some((n) => Number.isNaN(n))) return null;
+    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 && !Number.isNaN(p[3]) ? p[3] : 1 };
+  };
+  const lum = (c) => {
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  };
+  const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+  const hex = (c) => '#' + [c.r, c.g, c.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+  // Fundo sólido sob o elemento, ou null quando não dá para saber (imagem, degradê, filtro, mistura).
+  const solidBehind = (el, cx, cy) => {
+    const stack = document.elementsFromPoint(cx, cy);
+    const layers = [];
+    for (const node of stack) {
+      const tag = node.tagName.toLowerCase();
+      const cs = getComputedStyle(node);
+      if (tag === 'img' || tag === 'video' || tag === 'canvas' || tag === 'svg' || node.closest('svg')) { if (node !== el && !el.contains(node)) return null; continue; }
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
+      if (cs.mixBlendMode !== 'normal' || (cs.backdropFilter && cs.backdropFilter !== 'none') || (cs.filter && cs.filter !== 'none')) return null;
+      const bg = parse(cs.backgroundColor);
+      if (!bg || bg.a === 0) continue;
+      const op = Number(cs.opacity);
+      layers.push({ ...bg, a: bg.a * (Number.isNaN(op) ? 1 : op) });
+      if (bg.a === 1 && op === 1) break;
+    }
+    let color = { r: 255, g: 255, b: 255, a: 1 };
+    for (let i = layers.length - 1; i >= 0; i--) color = over(layers[i], color);
+    return color;
+  };
+  const own = [...root.querySelectorAll('*')].filter((el) => {
+    if (el.closest('svg')) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+    return [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+  });
+  for (const el of own) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const r = range.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    if (r.left < 0 || r.top < 0 || r.right > W || r.bottom > H) continue; // já acusado como fora do canvas
+    const text = snip(el);
+    const cs = getComputedStyle(el);
+    const size = parseFloat(cs.fontSize) || 0;
+    const gap = Math.min(r.left, r.top, W - r.right, H - r.bottom);
+    // Texto gigante encostando na borda é recurso de composição; margem vale para texto de leitura.
+    if (gap < minMargin && size < base * 0.08) {
+      issues.push({ kind: 'margem_apertada', text, detail: 'a ' + Math.round(gap) + 'px da borda; o respiro mínimo neste formato é ' + minMargin + 'px' });
+    }
+    // Opacidade acumulada dos ancestrais: marca d'água e numeral decorativo são fracos de propósito.
+    let opacity = 1;
+    for (let a = el; a && a !== document.body; a = a.parentElement) opacity *= Number(getComputedStyle(a).opacity) || 1;
+    const fg = parse(cs.color);
+    if (!fg || opacity < 0.9 || fg.a < 0.9 || size >= base * 0.08) continue;
+    if (cs.webkitTextFillColor && parse(cs.webkitTextFillColor) && parse(cs.webkitTextFillColor).a < 0.9) continue;
+    if (cs.backgroundClip === 'text' || cs.webkitBackgroundClip === 'text') continue;
+    const bg = solidBehind(el, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    if (!bg) continue;
+    const l1 = lum(over(fg, bg)), l2 = lum(bg);
+    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    if (ratio < 2.5) issues.push({ kind: 'contraste_baixo', text, detail: 'texto ' + hex(over(fg, bg)) + ' sobre fundo ' + hex(bg) + ', contraste ' + ratio.toFixed(1) + ':1 (abaixo de 2,5:1 a leitura falha)' });
+  }
+  return issues.slice(0, 20);
+})()`;
+
+/** O que a geração do Designer mede: a régua comum mais margem e contraste. */
+export const NATIVE_QA_SCRIPT = `(() => { const a = ${QA_SCRIPT}; let b = []; try { b = ${EXTRA_QA_SCRIPT}; } catch (e) { b = []; } return (a || []).concat(b || []); })()`;
+
+export type MeasuredKind = 'fora_do_canvas' | 'texto_cortado' | 'texto_sobreposto' | 'letra_pequena' | 'margem_apertada' | 'contraste_baixo';
 
 export interface MeasuredIssue {
   slideIndex: number;
@@ -113,7 +198,7 @@ async function measureSlide(
     const found = await scanHtmlLayout<Array<{ kind: string; text: string; detail: string }> | null>(
       buildSlideDocument(content.slides[i]!, content.fonts, content.width, content.height, ownFaces),
       { width: content.width, height: content.height },
-      QA_SCRIPT,
+      NATIVE_QA_SCRIPT,
     );
     return (Array.isArray(found) ? found : []).map((f) => ({ slideIndex: i, ...f }));
   } catch (err) {
@@ -136,6 +221,8 @@ const RULES: Record<string, { type: 'visual' | 'overflow'; severity: 'minor' | '
   // Menor: aspas decorativas e títulos com entrelinha apertada também se tocam de propósito.
   texto_sobreposto: { type: 'visual', severity: 'minor', what: 'Texto encostando em outro texto', fix: 'Se não for intencional, separar os dois blocos: mover um deles ou reduzir o tamanho.' },
   letra_pequena: { type: 'visual', severity: 'minor', what: 'Letra pequena demais', fix: 'Aumentar o corpo até o mínimo legível deste formato.' },
+  margem_apertada: { type: 'visual', severity: 'minor', what: 'Texto colado na borda', fix: 'Afastar o texto da borda até o respiro mínimo do formato.' },
+  contraste_baixo: { type: 'visual', severity: 'minor', what: 'Texto com pouco contraste', fix: 'Escurecer ou clarear o texto (ou o fundo) até a leitura ficar confortável, dentro da paleta do projeto.' },
 };
 
 /**

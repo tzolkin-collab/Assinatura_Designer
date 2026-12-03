@@ -10,6 +10,7 @@
 // decks futuros da mesma marca reaproveitarem em vez de gerar de novo — é a regra de
 // "reaproveitar, não repetir" pedida pelo dono do produto.
 
+import { NANO_BANANA_BASE_PROMPT } from '../designerBrain/prompts.js';
 import { ensureRun, recordStep } from '../ai/generationTracing.js';
 import { getGeminiClient } from '../ai/geminiClient.js';
 import { config } from '../config.js';
@@ -232,15 +233,12 @@ Retorne APENAS um array JSON:
   }
 }
 
-// ── Passo 2a: gera uma foto/cena via modelo de imagem (bytes crus, sem upload) ──
-export async function generatePhotoBuffer(
-  prompt: string,
-  brandName: string,
-  width: number,
-  height: number,
-): Promise<{ buffer: Buffer; mimeType: string } | null> {
-  const aspectRatio = inferAspectRatio(width, height);
-  const creativePrompt = `Crie uma imagem premium, realista e comercial para usar como elemento visual num design de apresentação/social media.
+/**
+ * Prompt enviado ao motor de imagem. O prompt-base da Gabriela (Cérebro de IA §6.1) vai ANTES da
+ * instrução específica de cada geração, como ela pediu, palavra por palavra.
+ */
+export function buildImageEnginePrompt(prompt: string, brandName: string, aspectRatio: string): string {
+  const specific = `Crie uma imagem premium, realista e comercial para usar como elemento visual num design de apresentação/social media.
 
 CENA: ${prompt}
 
@@ -251,6 +249,21 @@ REGRAS:
 - Deixe área respirável para o layout receber texto por cima se precisar.
 - Estética premium, editorial, comercial, alta resolução, foco visual único.
 - Resultado em proporção ${aspectRatio}.`;
+  return `${NANO_BANANA_BASE_PROMPT}
+
+INSTRUÇÃO ESPECÍFICA DESTA GERAÇÃO:
+${specific}`;
+}
+
+// ── Passo 2a: gera uma foto/cena via modelo de imagem (bytes crus, sem upload) ──
+export async function generatePhotoBuffer(
+  prompt: string,
+  brandName: string,
+  width: number,
+  height: number,
+): Promise<{ buffer: Buffer; mimeType: string } | null> {
+  const aspectRatio = inferAspectRatio(width, height);
+  const creativePrompt = buildImageEnginePrompt(prompt, brandName, aspectRatio);
 
   // Antes esta função chamava ai.models.generateContent direto, por fora do
   // generateWithRetry — passava batido pelo teto de gasto (assertWithinBudget) E
