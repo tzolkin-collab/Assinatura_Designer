@@ -802,3 +802,18 @@
 .aoVivoFechar:focus-visible {
   opacity: 1;
 }
+
+/* Aviso de rascunho: informa, não é erro. */
+.notice {
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-secondary);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.notice strong {
+  color: var(--color-text);
+  font-weight: 600;
+}

@@ -16,7 +16,7 @@ import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft, ArrowLeftToLine, ArrowRightToLine, Check, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Clock, Copy,
   CopyPlus, Crosshair, Download, Film, History, ImagePlus, Loader2, MessageSquareText, Play, Presentation, Redo2,
-  RotateCcw, Smartphone, Sparkles, Trash2, Undo2, X,
+  RotateCcw, Send, Smartphone, Sparkles, Trash2, Undo2, X,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { api, getApiErrorMessage, isNativeAiDeclined } from '@/lib/api/client';
@@ -39,6 +39,10 @@ import { showToast } from '@/components/ui/AppFeedbackProvider';
 import LiveDeckPlayer, { type LiveDeckHandle } from '@/components/live-deck/LiveDeckPlayer';
 import { normalizeLiveDeck, type LiveDeck } from '@/lib/live-deck/spec';
 import { baixarSlide, exportarDeck, type DeckFileFormat } from '@/lib/design/deckFile';
+import { exportPostToCanva } from '@/lib/api/canvaExport';
+import { entregarOuConfirmarRascunho, readFinalGate } from '@/lib/design/finalGate';
+import { publishPost, unpublishPost } from '@/lib/design/presentationHosting';
+import { PublicHostingModal } from '@/components/shared/PublicHostingPanel';
 import type { HtmlDesignPostContent } from '@/types';
 import {
   DEFAULT_INSTAGRAM_REEL_MOTION,
@@ -79,6 +83,8 @@ interface Post {
   name?: string | null;
   type?: string;
   content: unknown;
+  publicSlug?: string | null;
+  publishedAt?: string | null;
 }
 
 type VersionSource = 'MANUAL' | 'EDITOR' | 'AI' | 'RESTORE';
@@ -212,6 +218,13 @@ export default function EditorPage() {
   const [exportando, setExportando] = useState<{ formato: string; done: number; total: number } | null>(null);
   const [duplicando, setDuplicando] = useState(false);
   const [menuBaixar, setMenuBaixar] = useState(false);
+  // Entrega: Canva e link público, sem sair do editor.
+  const [menuEnviar, setMenuEnviar] = useState(false);
+  const [hostAberto, setHostAberto] = useState(false);
+  const [hostAutoplay, setHostAutoplay] = useState(false);
+  const [hostShowCounter, setHostShowCounter] = useState(true);
+  const [publicando, setPublicando] = useState(false);
+  const [hostErro, setHostErro] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -501,7 +514,9 @@ export default function EditorPage() {
     setMenuBaixar(false);
     setExportando({ formato, done: 0, total: slideCount });
     try {
-      await exportarDeck(postId, formato, (done, total) => setExportando({ formato, done, total }));
+      // Peça em rascunho: o servidor recusa, a pessoa lê o motivo e decide se entrega assim mesmo.
+      await entregarOuConfirmarRascunho((confirmar) =>
+        exportarDeck(postId, formato, (done, total) => setExportando({ formato, done, total }), {}, confirmar));
     } catch (e) {
       setErro(getApiErrorMessage(e, `Não consegui gerar o ${formato.toUpperCase()}.`));
     } finally {
@@ -554,6 +569,57 @@ export default function EditorPage() {
       setExportando(null);
     }
   }, [normalizedContent, postId, motionDraft, postName, slideCount]);
+
+  const enviarCanva = useCallback(async (mode: 'png' | 'pptx') => {
+    setMenuEnviar(false);
+    setErro(null);
+    setExportando({ formato: 'canva', done: 0, total: slideCount });
+    try {
+      const r = await entregarOuConfirmarRascunho((confirmar) =>
+        exportPostToCanva(postId, {
+          ...(mode === 'pptx' ? { mode } : {}),
+          confirmarRascunho: confirmar,
+          onProgress: (done, total) => setExportando({ formato: 'canva', done, total: total || slideCount }),
+        }));
+      if (!r) return;
+      if (r.designUrl) window.open(r.designUrl, '_blank', 'noopener');
+      showToast(mode === 'pptx' ? 'Design editável criado no seu Canva.' : 'Slides enviados para o seu Canva.');
+    } catch (e) {
+      setErro(getApiErrorMessage(e, 'Não consegui enviar para o Canva. Confira em Integrações se o Canva está conectado.'));
+    } finally {
+      setExportando(null);
+    }
+  }, [postId, slideCount]);
+
+  const publicar = useCallback(async () => {
+    setPublicando(true);
+    setHostErro(null);
+    try {
+      const r = await entregarOuConfirmarRascunho((confirmar) =>
+        publishPost(postId, { autoplay: hostAutoplay, showCounter: hostShowCounter }, confirmar));
+      if (r) setPost((p) => (p ? { ...p, publicSlug: r.publicSlug, publishedAt: r.publishedAt } : p));
+    } catch (e) {
+      setHostErro(getApiErrorMessage(e, 'Não consegui publicar a apresentação.'));
+    } finally {
+      setPublicando(false);
+    }
+  }, [postId, hostAutoplay, hostShowCounter]);
+
+  const despublicar = useCallback(async () => {
+    setPublicando(true);
+    setHostErro(null);
+    try {
+      await unpublishPost(postId);
+      setPost((p) => (p ? { ...p, publicSlug: null, publishedAt: null } : p));
+    } catch (e) {
+      setHostErro(getApiErrorMessage(e, 'Não consegui tirar o link do ar.'));
+    } finally {
+      setPublicando(false);
+    }
+  }, [postId]);
+
+  // O que impede a peça de ser final (texto não aprovado, foto pendente): gravado pelo servidor.
+  const pendencias = useMemo(() => readFinalGate(content), [content]);
 
   const salvarAnimacao = useCallback(async (nextMotion: DeckMotionConfig) => {
     if (!content) return;
@@ -733,7 +799,36 @@ export default function EditorPage() {
           <div className={styles.menuWrap}>
             <button
               type="button"
-              onClick={() => setMenuBaixar(v => !v)}
+              onClick={() => { setMenuBaixar(false); setMenuEnviar(v => !v); }}
+              disabled={exportando !== null}
+              aria-haspopup="menu"
+              aria-expanded={menuEnviar}
+              className={styles.btn}
+            >
+              <Send size={14} /> Enviar <ChevronDown size={13} />
+            </button>
+            {menuEnviar && (
+              <div className={styles.menu} role="menu">
+                <button type="button" role="menuitem" className={styles.menuItem} onClick={() => { setMenuEnviar(false); setHostErro(null); setHostAberto(true); }}>
+                  {post?.publicSlug ? 'Link público (no ar)' : 'Link público'}
+                  <small>Página navegável, sem login, para mandar a quem vai ver</small>
+                </button>
+                <div className={styles.menuRule} />
+                <button type="button" role="menuitem" className={styles.menuItem} onClick={() => void enviarCanva('pptx')}>
+                  Canva, editável
+                  <small>Um design só, com o texto ainda editável</small>
+                </button>
+                <button type="button" role="menuitem" className={styles.menuItem} onClick={() => void enviarCanva('png')}>
+                  Canva, como imagens
+                  <small>Cada slide vira uma imagem fiel ao que está aqui</small>
+                </button>
+              </div>
+            )}
+          </div>
+          <div className={styles.menuWrap}>
+            <button
+              type="button"
+              onClick={() => { setMenuEnviar(false); setMenuBaixar(v => !v); }}
               disabled={exportando !== null}
               aria-haspopup="menu"
               aria-expanded={menuBaixar}
@@ -745,9 +840,13 @@ export default function EditorPage() {
             </button>
             {menuBaixar && (
               <div className={styles.menu} role="menu">
+                <button type="button" role="menuitem" onClick={() => void baixarDeck('mp4')} className={styles.menuItem}>
+                  Vídeo MP4
+                  <small>Com o movimento da peça, pronto para Instagram e WhatsApp. Leva alguns minutos.</small>
+                </button>
                 <button type="button" role="menuitem" onClick={() => void baixarVideoWebm()} className={styles.menuItem}>
-                  Vídeo animado (WebM)
-                  <small>Renderiza slides + motion no navegador</small>
+                  Vídeo rápido (WebM)
+                  <small>Gravado aqui no navegador, com a animação do vídeo</small>
                 </button>
                 {([
                   ['zip', isInstagramCreative ? 'Pack Instagram (PNGs em ordem)' : 'ZIP com PNGs', 'Imagens em alta'],
@@ -773,6 +872,13 @@ export default function EditorPage() {
       </header>
 
       {erro && <div className={styles.alert} role="alert">{erro}</div>}
+      {pendencias && (
+        <div className={styles.notice} role="status">
+          <strong>{pendencias.blocking.length > 0 ? 'Rascunho.' : 'Atenção.'}</strong>{' '}
+          {[...pendencias.blocking, ...pendencias.notes].join(' ')}
+          {pendencias.blocking.length > 0 && ' Baixar, enviar ou publicar pede a sua confirmação.'}
+        </div>
+      )}
 
       <div className={[styles.body, slideCount > 1 ? '' : styles.bodySolo].join(' ')}>
         <section className={styles.stage} aria-label="Palco de edição do slide">
@@ -1151,6 +1257,21 @@ export default function EditorPage() {
           </div>
         </div>
       </div>
+
+      {hostAberto && (
+        <PublicHostingModal
+          publicSlug={post?.publicSlug ?? null}
+          autoplay={hostAutoplay}
+          showCounter={hostShowCounter}
+          onAutoplayChange={setHostAutoplay}
+          onShowCounterChange={setHostShowCounter}
+          publishing={publicando}
+          error={hostErro}
+          onPublish={publicar}
+          onUnpublish={despublicar}
+          onClose={() => setHostAberto(false)}
+        />
+      )}
 
       {aoVivo && liveAtual && normalizedContent && (
         <div ref={aoVivoRef} className={styles.aoVivo} role="dialog" aria-label="Apresentação ao vivo">
