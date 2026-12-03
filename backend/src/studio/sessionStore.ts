@@ -32,6 +32,12 @@ export interface ChatMessage {
   timestamp: number;
   attachments?: ChatAttachment[];
   toolCall?: { name: string; args: object };
+  /**
+   * Resposta de controle a uma pausa do pipeline ("sim, pode seguir", o clique em
+   * "Aprovar roteiro e gerar"). Aparece no chat como qualquer mensagem, mas não é
+   * pedido de design: fica fora do briefing das próximas gerações.
+   */
+  pauseReply?: boolean;
 }
 
 export interface FabricaSession {

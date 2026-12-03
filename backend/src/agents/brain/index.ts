@@ -33,6 +33,7 @@ import { editHtmlSlide, type HtmlDesignSlide } from '../../design/htmlDesign.js'
 import { enqueuePipeline } from '../../infra/queue.js';
 import { uploadFileToR2 } from '../../infra/r2.js';
 import { buildMessageParts } from '../../studio/chatMessageParts.js';
+import { classifyImageChoice, classifyPauseReply, pauseNoteForModel, type PauseKind } from '../../studio/pauseReply.js';
 import { uploadChatAttachments, stripUploadedBase64 } from '../../studio/chatAttachments.js';
 import { buildBrainSystemPrompt } from './prompts.js';
 import { parseFontRefs } from '../../brand/customFonts.js';
@@ -740,6 +741,15 @@ function keepAdviceScopes(session: FabricaSession): string[] {
   return ids.filter((id): id is string => typeof id === 'string' && id.length > 0);
 }
 
+/** A pausa do pipeline que está esperando resposta. Elas são sequenciais: só uma por vez. */
+function pausaAberta(session: FabricaSession): { kind: PauseKind } | null {
+  if (session.pendingPhotoRule) return { kind: 'foto-real' };
+  if (session.pendingPlan) return { kind: 'roteiro' };
+  if (session.pendingStyleProof) return { kind: 'amostra-de-estilo' };
+  if (session.pendingImageCandidates) return { kind: 'candidatos-de-imagem' };
+  return null;
+}
+
 async function handleUserMessageInner(
   sessionId: string,
   userId: string | undefined,
@@ -781,12 +791,31 @@ async function handleUserMessageInner(
   }
   const persistedAttachments = stripUploadedBase64(attachments);
 
+  // ── Há uma pausa do pipeline na tela? A resposta é lida AQUI, sem modelo (regra 3) ──
+  // Roteiro, amostra de estilo, regra de foto real e candidatos de imagem só entendiam o
+  // rótulo exato do botão (ou uma regex curta). Quem respondia conversando — "sim, pode
+  // seguir" — perdia a pausa e via a pergunta voltar depois de um replanejamento. Agora
+  // a mensagem digitada vale: aprovação clara aprova, dúvida mantém a pausa aberta, e o
+  // resto segue como sempre (a pausa morre e o modelo responde). Ver studio/pauseReply.ts.
+  const pausa = pausaAberta(session);
+  const temAnexo = (attachments?.length ?? 0) > 0;
+  const veredito = pausa ? classifyPauseReply(userMessage, pausa.kind, { hasAttachments: temAnexo }) : null;
+  const aprovou = (kind: PauseKind): boolean => pausa?.kind === kind && veredito === 'approve';
+  // Dúvida não é decisão. A pausa continua aberta e o MESMO cartão segue gravado na sessão
+  // durante o turno inteiro: nunca existe pausa viva sem o cartão dela.
+  const pausaMantida: { kind: PauseKind; question: FabricaQuestion } | null =
+    pausa && veredito === 'undecided' && session.activeQuestion?.source === 'system'
+      ? { kind: pausa.kind, question: session.activeQuestion }
+      : null;
+
   // Persiste mensagem do usuário
   await appendMessage(sessionId, {
     role: 'user',
     content: userMessage,
     timestamp: Date.now(),
     attachments: persistedAttachments,
+    // Aprovar uma pausa é resposta de controle, não pedido de design: fica fora do briefing.
+    ...(veredito === 'approve' ? { pauseReply: true } : {}),
   });
   // ── A pergunta ativa fecha AQUI, com qualquer mensagem (regra 3) ─────────────
   // Vale o clique na opção, o texto livre, o "pular" e — o caso que estava quebrado —
@@ -800,7 +829,7 @@ async function handleUserMessageInner(
   // imagem) ficam fora do registro: são pontos de decisão do pipeline, com máquina de
   // estado própria (pending*), e recusar uma delas não é uma decisão fechada.
   let answerNote: string | undefined;
-  if (session.activeQuestion) {
+  if (session.activeQuestion && !pausaMantida) {
     const respondida = session.activeQuestion;
     const doModelo = respondida.source !== 'system';
     // "Pular" é "decida você": o sistema não pergunta mais nada nesta conversa (regra 1).
@@ -812,35 +841,38 @@ async function handleUserMessageInner(
     });
     if (doModelo) answerNote = answerNoteForModel(respondida, userMessage);
   }
+  // A pergunta de uma pausa é um cartão, não uma mensagem: ela não está no histórico. Sem
+  // esta nota o modelo recebe "não quero essa regra" sem saber de que regra se fala.
+  if (pausa && veredito && veredito !== 'approve') {
+    answerNote = pauseNoteForModel(pausa.kind, pausaMantida ? 'undecided' : 'decline');
+  }
 
-  // ── Regra de foto real: a resposta é um dos botões, sem passar pelo LLM ──────
-  // Confirmou/ativou → a regra vale para a conversa inteira e a geração pedida segue exatamente
-  // como foi pedida. Qualquer outra resposta cancela a pausa e a conversa continua; o próximo
-  // pedido de geração pergunta de novo.
+  // ── Regra de foto real: a confirmação não passa pelo LLM ─────────────────────
+  // Confirmou/ativou (no botão ou digitando "sim", "pode ativar") → a regra vale para a
+  // conversa inteira e a geração pedida segue exatamente como foi pedida. Dúvida mantém a
+  // pausa. Qualquer outra resposta cancela a pausa e a conversa continua; o próximo pedido
+  // de geração pergunta de novo.
   if (session.pendingPhotoRule) {
     const pedido = session.pendingPhotoRule;
-    const msg = userMessage.trim().toLowerCase();
-    if (msg === PHOTO_RULE_CONFIRM_LABEL.toLowerCase() || msg === PHOTO_RULE_ACTIVATE_LABEL.toLowerCase()) {
+    if (aprovou('foto-real')) {
       await updateSession(sessionId, { photoRule: 'on', pendingPhotoRule: null, activeQuestion: null });
       ws.end(sessionId);
       const retomada = await getSession(sessionId);
       if (retomada) await executeDispatch(sessionId, retomada, pedido);
       return;
     }
-    await updateSession(sessionId, { pendingPhotoRule: null });
+    if (pausaMantida?.kind !== 'foto-real') await updateSession(sessionId, { pendingPhotoRule: null });
   }
 
   // ── Pausa do fluxo copy-first: a aprovação do roteiro é DETERMINÍSTICA ───────
   // O roteiro pendente foi mostrado no chat; a resposta não passa pelo LLM (que
   // poderia "decidir" replanejar). Aprovou → gera com o roteiro exato aprovado.
+  // Dúvida ("quantos slides são?") → o roteiro continua valendo e o cartão segue na tela.
   // Qualquer outra resposta → o plano pendente morre e a conversa segue; um
   // próximo [DISPATCH] replaneja com o contexto novo.
   if (session.pendingPlan) {
     const plan = session.pendingPlan;
-    const msg = userMessage.trim();
-    const aprovou = msg.toLowerCase() === APROVAR_ROTEIRO_LABEL.toLowerCase()
-      || /^(aprovado|aprovo|aprovar|pode gerar|gera|manda ver|perfeito,? pode gerar)[.!]?$/i.test(msg);
-    if (aprovou) {
+    if (aprovou('roteiro')) {
       await updateSession(sessionId, { pendingPlan: null, activeQuestion: null, phase: 'ready', workerStatus: 'running', lastApprovedSkeleton: plan.skeleton });
       const aprovada = await getSession(sessionId);
       if (aprovada) emitSessionState(sessionId, aprovada);
@@ -857,15 +889,13 @@ async function handleUserMessageInner(
       }, 'roteiro aprovado');
       return;
     }
-    await updateSession(sessionId, { pendingPlan: null });
+    if (pausaMantida?.kind !== 'roteiro') await updateSession(sessionId, { pendingPlan: null });
   }
 
   // ── Pausa estratégica (Amostra de Estilo) ────────────────────────────────────
   if (session.pendingStyleProof) {
     const proof = session.pendingStyleProof;
-    const msg = userMessage.trim();
-    const aprovou = msg.toLowerCase() === 'aprovado' || /^(aprovado|aprovo|aprovar|pode gerar|gera|manda ver|perfeito,? pode gerar)[.!]?$/i.test(msg);
-    if (aprovou) {
+    if (aprovou('amostra-de-estilo')) {
       await updateSession(sessionId, { pendingStyleProof: null, activeQuestion: null, phase: 'ready', workerStatus: 'running' });
       const aprovada = await getSession(sessionId);
       if (aprovada) emitSessionState(sessionId, aprovada);
@@ -884,17 +914,20 @@ async function handleUserMessageInner(
       return;
     }
     // Se não aprovou, o fluxo morre aqui e o LLM responde (podendo disparar outro DISPATCH).
-    await updateSession(sessionId, { pendingStyleProof: null });
+    // Dúvida não é reprovação: a amostra continua esperando.
+    if (pausaMantida?.kind !== 'amostra-de-estilo') await updateSession(sessionId, { pendingStyleProof: null });
   }
 
   // ── Bundle de candidatos de imagem ambíguos (reaproveitamento "meio-termo") ──
-  // Resposta é sempre um dos dois botões da activeQuestion (allowFreeform:false),
-  // então compara pelo label exato em vez de um regex livre feito para texto solto.
+  // O cartão só tem os dois botões (allowFreeform:false), mas a caixa do chat continua
+  // aberta: "usa as da biblioteca" digitado é a mesma escolha. Aqui a peça já está pela
+  // metade, então quem não escolheu NÃO perde a pausa — só uma desistência dita com todas
+  // as letras ("cancela") a encerra.
   if (session.pendingImageCandidates) {
     const pending = session.pendingImageCandidates;
-    const msg = userMessage.trim().toLowerCase();
-    const aceitouBiblioteca = msg === 'usar as fotos da biblioteca';
-    const pediuNovas = msg === 'gerar novas fotos';
+    const escolha = aprovou('candidatos-de-imagem') ? classifyImageChoice(userMessage) : null;
+    const aceitouBiblioteca = escolha === 'library';
+    const pediuNovas = escolha === 'new';
 
     if (aceitouBiblioteca || pediuNovas) {
       await updateSession(sessionId, { pendingImageCandidates: null, activeQuestion: null, phase: 'ready', workerStatus: 'running' });
@@ -920,9 +953,8 @@ async function handleUserMessageInner(
       }, 'decisão de imagens');
       return;
     }
-    // Resposta inesperada (não deveria acontecer com allowFreeform:false, mas por
-    // segurança não deixa a sessão travada num bundle morto).
-    await updateSession(sessionId, { pendingImageCandidates: null });
+    // Desistência: não deixa a sessão travada num bundle morto.
+    if (pausaMantida?.kind !== 'candidatos-de-imagem') await updateSession(sessionId, { pendingImageCandidates: null });
   }
 
   const latestSession = await getSession(sessionId);
@@ -1137,7 +1169,9 @@ async function handleUserMessageInner(
         ws.token(sessionId, marcador);
         await appendMessage(sessionId, { role: 'assistant', content: parcial + marcador, timestamp: Date.now() });
       }
-      await updateSession(sessionId, { activeQuestion: null });
+      // Com pausa mantida o cartão fica: a mensagem nova que motivou a parada é a próxima
+      // resposta a ela.
+      if (!pausaMantida) await updateSession(sessionId, { activeQuestion: null });
       ws.end(sessionId);
       return;
     }
@@ -1148,6 +1182,13 @@ async function handleUserMessageInner(
     // perguntado. Era o que fazia a mesma pergunta voltar. Agora o que fica registrado é
     // a pergunta que ele fez, com as opções que ofereceu. Texto vazio sem pergunta
     // (ex.: resposta que era só um [DISPATCH]) não entra no histórico.
+    //
+    // Pausa mantida (a pessoa perguntou em vez de decidir): se o modelo só respondeu, o
+    // MESMO cartão segue na tela e uma pergunta nova dele não disputa o lugar. Se o modelo
+    // agiu ([DISPATCH] ou [EDIT]), a pausa antiga é descartada inteira antes da ação.
+    const modeloAgiu = Boolean(parseDispatchTag(fullResponse) || extractBracketedJson(fullResponse, 'EDIT'));
+    const pausaSegue = pausaMantida !== null && !modeloAgiu;
+    if (pausaSegue) activeQuestion = null;
     const textoLimpo = stripQuestionTag(fullResponse).trim();
     const assistantMessage = textoLimpo || (activeQuestion ? questionAsHistoryText(activeQuestion) : '');
 
@@ -1156,7 +1197,10 @@ async function handleUserMessageInner(
       await appendMessage(sessionId, { role: 'assistant', content: assistantMessage, timestamp: Date.now() });
     }
     await updateSession(sessionId, {
-      activeQuestion,
+      ...(pausaSegue ? {} : { activeQuestion }),
+      ...(pausaMantida && modeloAgiu
+        ? { pendingPlan: null, pendingStyleProof: null, pendingImageCandidates: null, pendingPhotoRule: null }
+        : {}),
       ...(activeQuestion?.source === 'model'
         ? { modelQuestionCount: (latestSession.modelQuestionCount ?? 0) + 1 }
         : {}),
@@ -1173,6 +1217,12 @@ async function handleUserMessageInner(
 
   } catch (err) {
     ws.error(sessionId, humanizeGeminiError(err));
+    // A tela fechou o cartão ao enviar. Com a pausa mantida ele continua gravado, e
+    // pergunta gravada é pergunta mostrada (regra 5): devolve o estado para ele voltar.
+    if (pausaMantida) {
+      const atual = await getSession(sessionId).catch(() => null);
+      if (atual) emitSessionState(sessionId, atual);
+    }
   }
 }
 
@@ -1354,7 +1404,7 @@ async function executeDispatch(
   // Concatena as intenções do usuário para formar o brief completo (essencial para edições)
   const rawBrief = session.messages
     // O clique na pergunta da regra de foto real é uma resposta de controle, não um pedido de design.
-    .filter(m => m.role === 'user' && ![PHOTO_RULE_CONFIRM_LABEL, PHOTO_RULE_ACTIVATE_LABEL].includes(m.content.trim()))
+    .filter(m => m.role === 'user' && !m.pauseReply && ![PHOTO_RULE_CONFIRM_LABEL, PHOTO_RULE_ACTIVATE_LABEL].includes(m.content.trim()))
     .map(m => m.content)
     .join(`\n\n${BRIEF_MESSAGE_SEPARATOR}\n`);
   // O briefing carrega a mensagem colada inteira. Com o cérebro global (com ou sem ficha) o [INTERNO] e o

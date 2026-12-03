@@ -47,6 +47,32 @@ Vale como resposta **qualquer** coisa que a pessoa mande enquanto há pergunta a
   responde conversando respondeu. O sistema não exige o clique no botão;
 - mandar um anexo (a foto é a resposta de "que imagem você quer?").
 
+#### Nas pausas do pipeline
+
+As pausas (roteiro, amostra de estilo, regra de foto real, candidatos de imagem) decidem
+se uma geração começa ou continua, e geração custa dinheiro. Por isso a resposta digitada
+é lida no servidor, sem modelo, e cai em um de três casos:
+
+- **Aprovação clara aprova.** "sim", "pode seguir", "tá ótimo, pode gerar", um joinha.
+  Só vale quando a mensagem inteira é feita de palavras de aprovação: qualquer ressalva
+  ("sim, mas…"), número, pedido de mudança ou ponto de interrogação impede. Mensagem com
+  anexo nunca aprova. Na dúvida, não aprova.
+- **Dúvida não é decisão.** "quantos slides são?" — o modelo responde e o **mesmo** cartão
+  continua na tela, com o mesmo roteiro. A pessoa aprova depois sem replanejar nada. Se o
+  modelo, em vez de só responder, dispara uma geração, a pausa antiga é descartada
+  inteira: nunca existe pausa viva sem o cartão dela.
+- **O resto encerra a pausa**, como sempre foi: pedido de mudança, recusa, outro assunto.
+  O modelo recebe uma nota dizendo diante de que pausa a pessoa estava — a pergunta de uma
+  pausa é um cartão, não uma mensagem, e não está no histórico.
+
+Nos **candidatos de imagem** a resposta é uma escolha entre dois caminhos ("usa as da
+biblioteca" / "gera novas"). A peça já está pela metade, então quem não escolheu não perde
+a pausa: só uma desistência dita com todas as letras ("cancela") a encerra. Negar um
+caminho não escolhe o outro — "essas não" não gera foto nova por dedução.
+
+A mensagem que aprova uma pausa é resposta de controle: aparece no chat, mas fica fora do
+briefing das próximas gerações.
+
 ### 4. Quando a pergunta está respondida — e nunca volta
 
 No instante em que a resposta chega:
@@ -65,6 +91,8 @@ na mensagem seguinte, nem depois de um F5, nem depois de uma queda de rede.
   interrompe.
 - O cartão só puxa a tela para si **na primeira vez** que aquela pergunta aparece.
 - Reemissão da mesma pergunta não existe (regra 4), então não há como o cartão voltar.
+- Pausa mantida não é pergunta repetida: quando a pessoa tira uma dúvida em vez de decidir
+  (regra 3), o que continua na tela é a mesma decisão, ainda aberta, no mesmo cartão.
 - Reconexão não ressuscita pergunta: o estado que o servidor manda ao reconectar é o
   mesmo que ele tem, e pergunta respondida já não está nele.
 - **Pergunta gravada é pergunta mostrada.** Todo `session:state` leva a pergunta ativa
@@ -98,5 +126,6 @@ O modelo pode pedir uma pergunta; quem decide se ela aparece é o servidor, pela
 | Campos da sessão (`answeredQuestions`, contador) | `backend/src/studio/sessionStore.ts` |
 | Portão da tag `[QUESTION]`, fechamento e nota ao modelo | `backend/src/agents/brain/index.ts` |
 | Perguntas do sistema (pausas do pipeline) | `backend/src/agents/pipeline.ts` |
+| Resposta digitada nas pausas (aprovou, dúvida, recusou) | `backend/src/studio/pauseReply.ts` |
 | Texto das regras para o modelo | `backend/src/agents/brain/prompts.ts` |
 | Cartão na thread | `frontend/src/app/[marca]/fabrica/page.tsx` |
