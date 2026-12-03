@@ -9,7 +9,7 @@ Oi, Gabi! Reorganizei o Designer seguindo o seu documento do Cérebro e os print
 **O que ficou como você desenhou**
 - Tudo organizado por projeto: dentro de cada um, Visão geral, Criar, Cérebro da IA, Identidade visual e Fotos e arquivos. O Designer já abre no último projeto em que você trabalhou, e você troca de projeto por um seletor no topo do menu.
 - Menos botões: equipe, gastos e configurações ficaram numa tela só, separada.
-- Na Visão geral dá para abrir "Nova apresentação", "Nova imagem" e "Novo e-book A4" direto, e os materiais recentes aparecem com a capa.
+- Na Visão geral há um bloco "Criar" com cada tipo de peça: para Instagram, Post, Carrossel, Story e Reels com movimento; e Apresentação e E-book A4. Os materiais recentes aparecem com a capa.
 - O bloco "Referências" está na Visão geral, com as peças que você subiu como referência de estilo.
 - Briefing em formulário, com os campos do seu documento para cada tipo de peça (apresentação, imagem avulsa e e-book A4): objetivo, público, ocasião, fotos disponíveis, observações de ritmo e destaque, e os demais.
 - E-book A4: você manda o texto página por página e baixa um PDF em A4 (210 × 297 mm).

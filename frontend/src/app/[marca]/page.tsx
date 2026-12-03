@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { CREATE_GROUPS, createHref } from '@/lib/studio/createLinks';
 import { useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { BookOpen, ChevronRight, Images, Image as ImageIcon, MonitorPlay, Plus } from 'lucide-react';
@@ -210,16 +211,6 @@ export default function ProjectOverviewPage() {
               <Plus size={16} /> Novo collab
             </button>
           )}
-          {canGenerate && (
-            <Link href={`/${slug}/fabrica?formato=ig-single-4x5`} className={styles.btnGhost}>
-              <Plus size={16} /> Nova imagem
-            </Link>
-          )}
-          {canGenerate && (
-            <Link href={`/${slug}/fabrica?formato=ebook-a4`} className={styles.btnGhost}>
-              <Plus size={16} /> Novo e-book A4
-            </Link>
-          )}
           {canGenerate ? (
             <Link href={`/${slug}/fabrica?formato=presentation-16x9`} className={styles.btnPrimary}>
               <Plus size={16} /> Nova apresentação
@@ -234,6 +225,31 @@ export default function ProjectOverviewPage() {
 
       <div className={styles.layout}>
         <div className={styles.main}>
+          {/* Criar: cada tipo de peça abre a tela Criar já no formato. Instagram vem primeiro. */}
+          {canGenerate && (
+            <section aria-labelledby="sec-criar">
+              <div className={styles.sectionHead}>
+                <h2 id="sec-criar" className={styles.sectionTitle}>Criar</h2>
+                <span className={styles.sectionNote}>Toda peça pode ganhar movimento e sair em vídeo: no editor, aba Animação e Baixar, Vídeo MP4.</span>
+              </div>
+              <div className={styles.createList}>
+                {CREATE_GROUPS.map((group) => (
+                  <div key={group.label} className={styles.createRow}>
+                    <span className={styles.createLabel}>{group.label}</span>
+                    <span className={styles.createItems}>
+                      {group.items.map((item) => (
+                        <Link key={item.preset} href={createHref(slug, item.preset)} className={styles.createItem}>
+                          {item.label}
+                          <span className={styles.createBadge}>{item.badge}</span>
+                        </Link>
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Materiais recentes: o que a pessoa volta aqui para encontrar */}
           <section aria-labelledby="sec-recentes">
             <div className={styles.sectionHead}>

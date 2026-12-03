@@ -5,6 +5,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import Button from '@/components/ui/Button';
 import { Download, Loader2, Maximize2, Folder, FolderPlus, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Sparkles, MessageSquareText, Edit3, PenLine, Send, Presentation, Globe, Search } from 'lucide-react';
 import Link from 'next/link';
+import { INSTAGRAM_CREATE_LINKS, createHref } from '@/lib/studio/createLinks';
 import Image from 'next/image';
 import styles from './brand-galeria.module.css';
 import { PreviewModal } from '../../../components/gallery/PreviewModal';
@@ -676,7 +677,7 @@ export default function BrandGaleriaPage() {
             onClick={() => setActiveBundle('DESIGNS')}
           >
             <LayoutGrid size={16} />
-            Designs
+            Instagram
             <span className={styles.tabCount}>{designCount}</span>
           </button>
         </div>
@@ -784,9 +785,22 @@ export default function BrandGaleriaPage() {
       ) : posts.length === 0 ? (
         <div className={styles.empty}>Nenhum material ainda. Abra a tela Criar para fazer o primeiro.</div>
       ) : filteredPosts.length === 0 ? (
-        <div className={styles.empty}>
-          {query.trim() ? `Nenhuma arte com “${query.trim()}” no nome.` : 'Nenhuma arte encontrada nesta pasta.'}
-        </div>
+        activeBundle === 'DESIGNS' && designCount === 0 && !query.trim() ? (
+          <div className={styles.emptyCreate}>
+            <span>Nenhuma peça de Instagram neste projeto ainda. Comece por um formato:</span>
+            <span className={styles.emptyCreateLinks}>
+              {INSTAGRAM_CREATE_LINKS.map((item) => (
+                <Link key={item.preset} href={createHref(slug, item.preset)} className={styles.emptyCreateLink}>
+                  {item.label} <span className={styles.emptyCreateBadge}>{item.badge}</span>
+                </Link>
+              ))}
+            </span>
+          </div>
+        ) : (
+          <div className={styles.empty}>
+            {query.trim() ? `Nenhuma arte com “${query.trim()}” no nome.` : 'Nenhuma arte encontrada nesta pasta.'}
+          </div>
+        )
       ) : viewMode === 'grid' ? (
         <div className={`${styles.grid} ${activeBundle === 'PRESENTATION' ? styles.gridPresentations : styles.gridDesigns}`}>
           {filteredPosts.map((post, index) => {
