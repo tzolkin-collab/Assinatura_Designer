@@ -1,13 +1,28 @@
 import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
+import { logger } from './infra/logger.js';
 
-// Carrega .env.local primeiro (prioridade)
-if (fs.existsSync(path.resolve(process.cwd(), '.env.local'))) {
-  dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
+const backendDir = path.resolve(__dirname, '..');
+const repoRootDir = path.resolve(backendDir, '..');
+
+// Carrega .env.local e .env do backend primeiro, depois o .env da raiz (ex.: root=dev) sem sobrescrever.
+// Nos testes (Vitest) nenhum .env é lido: a suíte não pode depender dos segredos locais nem
+// herdar MCP_ENABLED/DATABASE_URL de produção da máquina de quem roda.
+const envPaths = process.env.VITEST
+  ? new Set<string>()
+  : new Set([
+      path.resolve(process.cwd(), '.env.local'),
+      path.resolve(process.cwd(), '.env'),
+      path.resolve(backendDir, '.env.local'),
+      path.resolve(backendDir, '.env'),
+      path.resolve(repoRootDir, '.env'),
+    ]);
+for (const envPath of envPaths) {
+  if (fs.existsSync(envPath)) {
+    dotenv.config({ path: envPath });
+  }
 }
-// Fallback para .env padrão (variáveis que já foram carregadas pelo .env.local não serão sobrescritas)
-dotenv.config();
 
 /**
  * Preço por modelo, em USD por 1M de tokens, com input e output SEPARADOS — no Gemini
@@ -37,6 +52,8 @@ const DEFAULT_MODEL_PRICES: Record<string, ModelPrice> = {
   'gemini-3-pro-image': { input: 2.0, output: 120.0 },
 };
 
+let invalidModelPricesEnv = false;
+
 function parseModelPrices(raw: string | undefined): Record<string, ModelPrice> {
   const merged: Record<string, ModelPrice> = { ...DEFAULT_MODEL_PRICES };
   if (!raw) return merged;
@@ -51,7 +68,8 @@ function parseModelPrices(raw: string | undefined): Record<string, ModelPrice> {
     }
   } catch {
     // JSON inválido no env não pode derrubar o boot: fica só com os defaults.
-    console.warn('⚠️  AI_MODEL_PRICES não é um JSON válido; usando a tabela de preço padrão.');
+    // Registrado em validateConfig() para evitar dependência circular no load do módulo.
+    invalidModelPricesEnv = true;
   }
   return merged;
 }
@@ -61,6 +79,9 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL || '',
   jwtSecret: process.env.JWT_SECRET || 'fallback-dev-secret',
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+  // Vídeo MP4: de onde o worker baixa o player de movimento (/live-deck/ do frontend). Vazio = primeira origem do CORS.
+  liveDeckAssetsUrl: process.env.LIVE_DECK_ASSETS_URL || '',
+  ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   // ── Modelos por PAPEL ──
   // A escolha de modelo estava espalhada por ~10 arquivos como string solta:
@@ -106,6 +127,10 @@ export const config = {
   // 0 = sem limite.
   aiDailyTokenBudget: parseInt(process.env.AI_DAILY_TOKEN_BUDGET || '20000000', 10),
   aiBrandDailyTokenBudget: parseInt(process.env.AI_BRAND_DAILY_TOKEN_BUDGET || '5000000', 10),
+  // Teto opcional em USD por dia (0 = desativado, usa só teto em tokens). Protege contra
+  // modelos caros (imagem / Pro) que consomem muitos dólares com poucos tokens.
+  aiDailyUsdBudget: parseFloat(process.env.AI_DAILY_USD_BUDGET || '0'),
+  aiBrandDailyUsdBudget: parseFloat(process.env.AI_BRAND_DAILY_USD_BUDGET || '0'),
   // Teto de imagens GERADAS (não reaproveitadas da biblioteca) por deck — cada uma é uma
   // chamada de modelo de imagem, mais cara e lenta que texto. 0 = nunca gera, só reaproveita.
   maxGeneratedImagesPerDeck: parseInt(process.env.MAX_GENERATED_IMAGES_PER_DECK || '6', 10),
@@ -205,7 +230,45 @@ export const config = {
   // Unsplash a gerar mais uma foto por IA. 0 = nunca usa esse gatilho (só a
   // autoverificação de qualidade decide).
   aiPhotoFallbackUsageRatio: parseFloat(process.env.AI_PHOTO_FALLBACK_USAGE_RATIO || '0.8'),
-} as const;
+  // ── Google OAuth / Drive (getters permitem override em testes) ──
+  get googleClientId() {
+    return process.env.GOOGLE_CLIENT_ID || '';
+  },
+  get googleClientSecret() {
+    return process.env.GOOGLE_CLIENT_SECRET || '';
+  },
+  get googleOauthRedirectUri() {
+    return process.env.GOOGLE_OAUTH_REDIRECT_URI || 'http://localhost:4000/api/google/callback';
+  },
+  get googleOauthLoginRedirectUri() {
+    return process.env.GOOGLE_OAUTH_LOGIN_REDIRECT_URI || '';
+  },
+  get googleAllowedEmails() {
+    return process.env.GOOGLE_ALLOWED_EMAILS || '';
+  },
+  // Cadastro livre (/api/auth/register): ferramenta interna, então só abre em dev/teste ou com
+  // ALLOW_OPEN_REGISTRATION=true. NODE_ENV ausente conta como fechado — nunca abre por omissão.
+  get openRegistrationAllowed() {
+    if (process.env.ALLOW_OPEN_REGISTRATION === 'true') return true;
+    return process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+  },
+  // Projeto privado por padrão (pedido da Gabriela em 02/10/2026): só entra quem criou, quem foi
+  // convidado ou quem teve o pedido de acesso aceito. `INTERNAL_TEAM_AUTO_MEMBERSHIP=true` volta à
+  // regra antiga de ferramenta interna, em que toda conta vira membro de todo projeto.
+  get internalTeamAutoMembership() {
+    return process.env.INTERNAL_TEAM_AUTO_MEMBERSHIP === 'true';
+  },
+  get rasterConcurrency() {
+    return parseInt(process.env.RASTER_CONCURRENCY || '0', 10);
+  },
+  get logLevel() {
+    return process.env.LOG_LEVEL;
+  },
+  // ── Observabilidade / Sentry ──
+  sentryDsn: process.env.SENTRY_DSN || '',
+  sentryEnvironment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development',
+  sentryRelease: process.env.SENTRY_RELEASE || '',
+};
 
 /** URI Redis pode conter usuário/senha; logs mostram apenas host e porta. */
 export function redisEndpointForLogs(value: string = config.redisUrl): string {
@@ -224,6 +287,10 @@ export function redisEndpointForLogs(value: string = config.redisUrl): string {
 const INSECURE_JWT_FALLBACK = 'fallback-dev-secret';
 
 export function validateConfig(): void {
+  if (invalidModelPricesEnv) {
+    logger.warn('AI_MODEL_PRICES não é um JSON válido; usando a tabela de preço padrão');
+  }
+
   const problems: string[] = [];
 
   if (!config.jwtSecret || config.jwtSecret === INSECURE_JWT_FALLBACK) {
@@ -249,5 +316,5 @@ export function validateConfig(): void {
     throw new Error(`${header}\n${list}\n\nDefina as variáveis de ambiente obrigatórias antes de iniciar em produção.`);
   }
 
-  console.warn(`\n⚠️  ${header}\n${list}\n   (permitido em desenvolvimento; obrigatório em produção)\n`);
+  logger.warn(`${header} ${problems.join(' | ')} (permitido em desenvolvimento; obrigatório em produção)`);
 }

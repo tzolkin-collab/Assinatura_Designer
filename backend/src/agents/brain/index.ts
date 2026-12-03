@@ -1,46 +1,47 @@
-import { GoogleGenAI } from '@google/genai';
 import { randomUUID } from 'crypto';
 import { config } from '../../config.js';
+import { getGeminiClient } from '../../ai/geminiClient.js';
+import { resolveLibraryBrandIds } from '../../brand/libraryBrands.js';
 import {
   getSession,
   updateSession,
   appendMessage,
   getRecentSession,
-  touchRecentBrand,
   createSession,
   type ChatAttachment,
   type ChatMessage,
   type FabricaSession,
-} from '../../lib/redis.js';
-import type { FabricaQuestion, PresentationConfig, ReviewMode } from '../../lib/fabricaSession.js';
-import { ws, onWsMessage, type WsAttachment } from '../../lib/websocket.js';
-import { generateStreamWithRetry, generateWithRetry, humanizeGeminiError, GenerationAbortedError } from '../../lib/geminiRetry.js';
-import { consumePendingAdvice, expirePendingAdvice, brainAdviceBlock, listAdvice, pruneAdvice, ADVICE_SCOPE_CHAT, type AdviceItem } from '../../lib/advice.js';
+} from '../../studio/sessionStore.js';
+import { touchRecentBrand } from '../../brand/memoryStore.js';
+import type { FabricaQuestion, PresentationConfig, ReviewMode } from '../../studio/sessionState.js';
+import { ws, onWsMessage, type WsAttachment } from '../../infra/websocket.js';
+import { generateStreamWithRetry, generateWithRetry, humanizeGeminiError, GenerationAbortedError } from '../../ai/geminiRetry.js';
+import { consumePendingAdvice, expirePendingAdvice, brainAdviceBlock, listAdvice, pruneAdvice, ADVICE_SCOPE_CHAT, type AdviceItem } from '../../studio/advice.js';
 import { beginBrainTurn } from './turnRegistry.js';
 import { initAdviceHandlers, isSessionBusy, settleAdviceAfterBrainTurn } from './adviceHandlers.js';
-import { extractJsonObject } from '../../lib/jsonHelper.js';
-import { editHtmlSlide, type HtmlDesignSlide } from '../../lib/htmlDesign.js';
-import { enqueuePipeline } from '../../lib/queue.js';
-import { uploadFileToR2 } from '../../lib/r2.js';
-import { buildMessageParts } from '../../lib/chatMessageParts.js';
-import { uploadChatAttachments } from '../../lib/chatAttachments.js';
-import { BRAIN_SYSTEM_PROMPT, DESIGNER_BRAIN_CHAT_NOTE, PHOTO_RULE_CHAT_NOTE } from './prompts.js';
-import { COPY_MIN_CHARS, dropStrayTagFragments, isPastedCopy } from './entradaChat.js';
-import { BRIEF_MESSAGE_SEPARATOR, briefForBrain, isBrainActiveForBrand, parseCopyBlocks } from '../../lib/designerBrain/index.js';
-import prisma from '../../lib/prisma.js';
+import { extractJsonObject } from '../../infra/jsonHelper.js';
+import { editHtmlSlide, type HtmlDesignSlide } from '../../design/htmlDesign.js';
+import { enqueuePipeline } from '../../infra/queue.js';
+import { uploadFileToR2 } from '../../infra/r2.js';
+import { buildMessageParts } from '../../studio/chatMessageParts.js';
+import { uploadChatAttachments, stripUploadedBase64 } from '../../studio/chatAttachments.js';
+import { buildBrainSystemPrompt } from './prompts.js';
+import { parseFontRefs } from '../../brand/customFonts.js';
+import { COPY_MIN_CHARS, dropStrayTagFragments, isPastedCopy } from './chatInput.js';
+import { BRIEF_MESSAGE_SEPARATOR, briefForBrain, isBrainActiveForBrand, parseCopyBlocks } from '../../designerBrain/index.js';
+import prisma from '../../infra/prisma.js';
 import { executeTool } from '../tools/index.js';
-import { mergeSlidesIntoPost, persistPostContent } from '../../lib/postHelper.js';
-import { snapshotPost } from '../../lib/postVersions.js';
-import { runWithAiContext, enrichAiContext } from '../../lib/aiContext.js';
-import { logger } from '../../lib/logger.js';
+import { mergeSlidesIntoPost, persistPostContent } from '../../design/postHelper.js';
+import { snapshotPost } from '../../design/postVersions.js';
+import { runWithAiContext, enrichAiContext } from '../../ai/aiContext.js';
+import { logger } from '../../infra/logger.js';
 import { runPlanner, type SlideSkeletonItem } from '../planner/index.js';
 import { parseRequestedSlideCount } from '../pipeline.js';
-import { extractBracketedJson, stripBracketedJson, mapDeviationsToEdits } from '../../lib/tagExtract.js';
-import { parseDispatchTag, stripDispatchTag, type ParsedDispatchTag } from '../../lib/dispatchTag.js';
+import { extractBracketedJson, stripBracketedJson, mapDeviationsToEdits } from '../../studio/tagExtract.js';
+import { parseDispatchTag, stripDispatchTag, type ParsedDispatchTag } from '../../studio/dispatchTag.js';
+import type { DesignFormat } from '../../design/canvasSize.js';
 import { brainTools, executeSkill } from './skills.js';
-import { generatePhotoBuffer } from '../../lib/imageResolver.js';
-
-const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+import { generatePhotoBuffer } from '../../media/imageResolver.js';
 
 /** A fila falhou antes do worker receber o job; não deixe a sessão ocupada. */
 async function enqueuePipelineOrFailSession(
@@ -205,7 +206,9 @@ const BRAIN_MODEL = config.models.brain;
 
 function decodeTextAttachment(a: ChatAttachment): string | null {
   const isText = (a.mimeType ?? '').startsWith('text/') || /\.(txt|md|markdown|csv)$/i.test(a.name ?? '');
-  if (!isText || !a.dataBase64) return null;
+  if (!isText) return null;
+  if (a.textContent) return a.textContent;
+  if (!a.dataBase64) return null;
   try {
     return Buffer.from(a.dataBase64, 'base64').toString('utf8');
   } catch {
@@ -248,7 +251,7 @@ const APROVAR_ROTEIRO_LABEL = 'Aprovar roteiro e gerar';
 async function planAndAskApproval(
   sessionId: string,
   session: NonNullable<Awaited<ReturnType<typeof getSession>>>,
-  format: 'presentation' | 'carousel',
+  format: DesignFormat,
   fullBrief: string,
   sourceCopy: string,
   aspectRatio?: string,
@@ -339,15 +342,25 @@ async function planAndAskApproval(
 
 function normalizeAttachments(value: unknown): ChatAttachment[] | undefined {
   if (!Array.isArray(value)) return undefined;
+  const MAX_BASE64_CHARS = 12 * 1024 * 1024; // ~9MB binário
 
   const attachments = value
     .filter((item) => item && typeof item === 'object')
     .map((item) => item as WsAttachment)
-    .filter((item) => typeof item.name === 'string'
-      && typeof item.mimeType === 'string'
-      && (item.mimeType.startsWith('image/') || item.mimeType === 'application/pdf')
-      && typeof item.dataBase64 === 'string'
-      && item.dataBase64.trim().length > 0)
+    .filter((item) => {
+      if (typeof item.name !== 'string' || typeof item.mimeType !== 'string') return false;
+      const isSupportedType =
+        item.mimeType.startsWith('image/') ||
+        item.mimeType === 'application/pdf' ||
+        item.mimeType.startsWith('text/') ||
+        /\.(txt|md|markdown|csv)$/i.test(item.name);
+      if (!isSupportedType) return false;
+      return (
+        typeof item.dataBase64 === 'string' &&
+        item.dataBase64.trim().length > 0 &&
+        item.dataBase64.length <= MAX_BASE64_CHARS
+      );
+    })
     .slice(0, 5)
     .map((item) => ({
       name: item.name,
@@ -529,7 +542,7 @@ export function initBrainHandlers(): void {
 
     // Cancela/remove os jobs correspondentes na fila do BullMQ
     try {
-      const { pipelineQueue } = await import('../../lib/queue.js');
+      const { pipelineQueue } = await import('../../infra/queue.js');
       const jobs = await pipelineQueue.getJobs(['active', 'waiting', 'delayed']);
       for (const job of jobs) {
         if (job.id?.startsWith(`${sessionId}-`)) {
@@ -609,8 +622,8 @@ export async function reconnectSession(sessionId: string, userId?: string) {
           session.phase = 'done';
           if (content.pages) {
             session.currentDesign = content.pages;
-          } else if ((content as any).kind === 'html-design') {
-            session.currentDesign = [content as any];
+          } else if ((content as { kind?: unknown }).kind === 'html-design') {
+            session.currentDesign = [content];
           }
           await updateSession(sessionId, session);
           logger.info('Sessão recuperada a partir do Post', { sessionId, postId: post.id });
@@ -720,17 +733,20 @@ async function handleUserMessageInner(
   enrichAiContext({ brandSlug: session.brandSlug });
 
   // Sobe cada foto anexada pro R2 assim que chega (com SVG higienizado) — ver
-  // lib/chatAttachments.ts pelo porquê.
+  // lib/chatAttachments.ts pelo porquê. Após subir pro R2, limpamos dataBase64
+  // na versão persistida (Redis/WS/Postgres), mantendo em memória apenas para
+  // este turno do Gemini enxergar os pixels.
   if (attachments && attachments.length > 0) {
     await uploadChatAttachments(attachments, session.brandSlug);
   }
+  const persistedAttachments = stripUploadedBase64(attachments);
 
   // Persiste mensagem do usuário
   await appendMessage(sessionId, {
     role: 'user',
     content: userMessage,
     timestamp: Date.now(),
-    attachments,
+    attachments: persistedAttachments,
   });
   if (session.activeQuestion) {
     await updateSession(sessionId, { activeQuestion: null });
@@ -853,21 +869,28 @@ async function handleUserMessageInner(
 
   const brandContextSummary = getSessionBrandContextSummary(latestSession);
 
-  // Constrói histórico para o LLM (apenas user + assistant)
-  const history = latestSession.messages
-    .filter(m => m.role === 'user' || m.role === 'assistant')
-    .map(m => ({
-      role: m.role === 'user' ? 'user' : 'model' as const,
-      parts: buildMessageParts(m.content, m.attachments),
-    }));
-
-  // Remove a última (já está em userMessage)
-  const historyWithoutLast = history.slice(0, -1);
-  const currentTurnContents: any[] = [
+  // Constrói histórico para o LLM (apenas user + assistant) limitado a uma
+  // janela recente e sem reenviar blobs base64 antigos de turnos passados.
+  const MAX_HISTORY_MESSAGES = 24;
+  const MAX_INLINE_MEDIA_TURNS = 2;
+  const allDialogMessages = latestSession.messages
+    .filter(m => m.role === 'user' || m.role === 'assistant');
+  // Remove a última (já está em userMessage abaixo) antes de aplicar a janela.
+  const previousDialogMessages = allDialogMessages.slice(0, -1);
+  const windowedMessages = previousDialogMessages.slice(-MAX_HISTORY_MESSAGES);
+  const mediaCutoff = Math.max(0, windowedMessages.length - MAX_INLINE_MEDIA_TURNS);
+  const historyWithoutLast = windowedMessages.map((m, idx) => ({
+    role: (m.role === 'user' ? 'user' : 'model') as 'user' | 'model',
+    parts: buildMessageParts(
+      m.content,
+      idx < mediaCutoff ? stripUploadedBase64(m.attachments) : m.attachments,
+    ),
+  }));
+  const currentTurnContents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [
     ...historyWithoutLast,
     // A nota de interrupção vai só neste turno do modelo; a mensagem PERSISTIDA (e o que
     // o usuário vê no chat) continua sendo exatamente o que ele digitou.
-    { role: 'user', parts: buildMessageParts(
+    { role: 'user' as const, parts: buildMessageParts(
       `[FASE: ${latestSession.phase.toUpperCase()}]\n\n${interruptionNote ? `[CONTEXTO DO SISTEMA]\n${interruptionNote}\n\n[MENSAGEM DO USUÁRIO]\n` : ''}${userMessage}`,
       attachments,
     ) },
@@ -883,7 +906,7 @@ async function handleUserMessageInner(
 
     // Agent Loop (máximo de 3 iterações para evitar loop infinito com tools)
     for (let iteration = 0; iteration < 3; iteration++) {
-      let functionCallsToExecute: Array<{ name: string; args: any }> = [];
+      const functionCallsToExecute: Array<{ name: string; args: Record<string, unknown> }> = [];
       let stepResponse = '';
 
       if (signal?.aborted) { aborted = true; break; }
@@ -898,14 +921,13 @@ async function handleUserMessageInner(
 
       const brainActive = await isBrainActiveForBrand(latestSession.brandSlug);
       try {
-        const stream = await generateStreamWithRetry(ai, {
+        const stream = await generateStreamWithRetry(getGeminiClient(), {
           model: BRAIN_MODEL,
           contents: currentTurnContents,
           config: {
             systemInstruction: [
-              BRAIN_SYSTEM_PROMPT,
+              buildBrainSystemPrompt({ brainActive, photoRuleOn: latestSession.photoRule === 'on' }),
               brandContextSummary ? `## Contexto atual da marca\n${brandContextSummary}` : '',
-              brainActive ? DESIGNER_BRAIN_CHAT_NOTE : latestSession.photoRule === 'on' ? PHOTO_RULE_CHAT_NOTE : '',
               brainAdviceBlock(adviceTexts),
             ].filter(Boolean).join('\n\n'),
             temperature: 0.7,
@@ -928,8 +950,9 @@ async function handleUserMessageInner(
           // "Pausar e enviar": para de consumir e mantém o que já foi emitido.
           if (signal?.aborted) break;
           for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
-            if ((part as any).functionCall) {
-              functionCallsToExecute.push((part as any).functionCall);
+            const fnCall = (part as { functionCall?: { name?: string; args?: Record<string, unknown> } }).functionCall;
+            if (fnCall?.name) {
+              functionCallsToExecute.push({ name: fnCall.name, args: fnCall.args ?? {} });
               continue;
             }
 
@@ -957,7 +980,7 @@ async function handleUserMessageInner(
 
       // Adiciona o que o modelo disse até agora no histórico da iteração
       if (stepResponse || functionCallsToExecute.length > 0) {
-        const assistantParts: any[] = [];
+        const assistantParts: Array<Record<string, unknown>> = [];
         if (stepResponse) assistantParts.push({ text: stepResponse });
         for (const call of functionCallsToExecute) {
           assistantParts.push({ functionCall: call });
@@ -972,7 +995,7 @@ async function handleUserMessageInner(
       }
 
       // Executa as tools e devolve para o modelo
-      const functionResponseParts: any[] = [];
+      const functionResponseParts: Array<Record<string, unknown>> = [];
       for (const call of functionCallsToExecute) {
         // Não dispara ferramenta nova depois do "Pausar e enviar"; a que já está em
         // andamento termina (não há como desfazê-la no meio).
@@ -1006,7 +1029,14 @@ async function handleUserMessageInner(
             });
           } else {
             result = await executeSkill(call.name, call.args, { userId: latestSession.userId, brandSlug: latestSession.brandSlug });
-            ws.emit(sessionId, 'agent:tool_result', { name: call.name, ok: true });
+            const resRec = result && typeof result === 'object' ? (result as Record<string, unknown>) : null;
+            const skillOk = !(resRec && (resRec.success === false || resRec.ok === false));
+            const skillDetail = resRec && typeof resRec.error === 'string' ? resRec.error : undefined;
+            ws.emit(sessionId, 'agent:tool_result', {
+              name: call.name,
+              ok: skillOk,
+              ...(skillDetail ? { detail: skillDetail } : {}),
+            });
           }
         } catch (err) {
           // Antes só havia o aviso de ABERTURA: uma skill que falhava deixava
@@ -1164,7 +1194,7 @@ async function countLibraryImages(brandSlug: string): Promise<number | null> {
     if (!brand) return null;
     return await prisma.asset.count({
       where: {
-        brandId: { in: [brand.id, ...(brand.parentBrandId ? [brand.parentBrandId] : [])] },
+        brandId: { in: resolveLibraryBrandIds(brand) },
         fileType: { in: ['image/jpeg', 'image/png', 'image/webp'] },
         source: { in: ['upload', 'drive', 'asana'] },
         NOT: { tags: { hasSome: ['LOGOTYPE', 'GRAPHIC_ELEMENT', 'ILLUSTRATION', 'brandbook', 'logo'] } },
@@ -1347,6 +1377,7 @@ async function applySlideEdits(
     kind?: string;
     width?: number;
     height?: number;
+    fontFaces?: unknown;
     slides?: HtmlDesignSlide[];
   } | null;
 
@@ -1356,6 +1387,7 @@ async function applySlideEdits(
   }
   const htmlSlides = content!.slides!;
   const total = htmlSlides.length;
+  const ownFonts = [...new Set(parseFontRefs(content?.fontFaces).map((f) => f.family))];
 
   // Congela o design de ANTES da IA mexer — depois do loop o estado anterior não
   // existe em lugar nenhum. Uma vez só, cobrindo o turno inteiro.
@@ -1373,8 +1405,15 @@ async function applySlideEdits(
   const revising = await getSession(sessionId);
   if (revising) emitSessionState(sessionId, revising);
 
-  const brand = postRow.brand as { name?: string; colors?: string[]; primaryFonts?: string[]; guidelines?: string | null; agentPrompt?: string | null } | null;
+  const brand = postRow.brand as { slug?: string; name?: string; colors?: string[]; primaryFonts?: string[]; guidelines?: string | null; agentPrompt?: string | null } | null;
   const brandColors = brand?.colors ?? [];
+  const editBrainActive = brand?.slug ? await isBrainActiveForBrand(brand.slug) : false;
+  const editAgentPrompt = [
+    brand?.agentPrompt ?? undefined,
+    editBrainActive
+      ? 'REGRAS DO CÉREBRO DO DESIGNER: preserve literalmente o texto aprovado existente no slide (só altere texto se a instrução pedir explicitamente); mantenha espaços de foto reservados com data-photo-slot e jamais invente URLs de fotos.'
+      : undefined,
+  ].filter(Boolean).join('\n\n') || undefined;
 
   // Envelope leve do delta: o front (useFabricaWs) acumula os slides por índice e só
   // reseta o acúmulo se o `postId` mudar. Emitindo com o postId do próprio deck, o
@@ -1389,25 +1428,32 @@ async function applySlideEdits(
   // do resto do produto (tier estética preservada pelo preferredModel).
   const editModel = config.models.artist;
   const generateText = async (systemInstruction: string, userPrompt: string): Promise<string> => {
-    const response = await generateWithRetry(ai, {
+    const response = await generateWithRetry(getGeminiClient(), {
       model: editModel,
       contents: userPrompt,
-      config: { systemInstruction, responseMimeType: 'application/json', maxOutputTokens: 16384 },
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        maxOutputTokens: 16384,
+        ...(config.geminiThinkingBudget >= 0 ? { thinkingConfig: { thinkingBudget: config.geminiThinkingBudget } } : {}),
+      },
     }, editModel);
     return response.text ?? '{}';
   };
 
   let changed = 0;
+  let completedEdits = 0;
   const falhas: string[] = [];
+  const EDIT_CONCURRENCY = Math.min(2, edits.length);
+  let editCursor = 0;
 
-  for (let i = 0; i < edits.length; i++) {
-    const { index, instruction } = edits[i]!;
-    const idx = Math.min(index, total - 1);
+  await Promise.all(Array.from({ length: EDIT_CONCURRENCY }, async () => {
+    while (editCursor < edits.length) {
+      const { index, instruction } = edits[editCursor++]!;
+      const idx = Math.min(index, total - 1);
 
-    ws.progress(sessionId, 40 + Math.round(((i + 1) / edits.length) * 50), `Ajustando slide ${idx + 1}...`);
-
-    try {
-      const slide = htmlSlides[idx];
+      try {
+        const slide = htmlSlides[idx];
         if (!slide) continue;
         const novo = await editHtmlSlide(generateText, {
           slide,
@@ -1416,12 +1462,16 @@ async function applySlideEdits(
             name: brand?.name ?? '',
             colors: brandColors,
             primaryFonts: brand?.primaryFonts ?? [],
+            ownFonts,
             guidelines: brand?.guidelines ?? undefined,
-            agentPrompt: brand?.agentPrompt ?? undefined,
+            agentPrompt: editAgentPrompt,
           },
           width: content?.width ?? 1080,
           height: content?.height ?? 1080,
         }, extractJsonObject);
+
+        completedEdits++;
+        ws.progress(sessionId, 40 + Math.round((completedEdits / edits.length) * 50), `Ajustando slide ${idx + 1}...`);
 
         if (!novo.html.trim()) {
           falhas.push(`slide ${idx + 1}`);
@@ -1431,11 +1481,13 @@ async function applySlideEdits(
         htmlSlides[idx] = novo;
         changed++;
         ws.designSlide(sessionId, { index: idx, total, slide: novo, envelope: envelopeDelta });
-    } catch (err) {
-      falhas.push(`slide ${idx + 1}`);
-      logger.error('Edição de slide por IA falhou', { slide: idx + 1, error: (err as Error).message });
+      } catch (err) {
+        completedEdits++;
+        falhas.push(`slide ${idx + 1}`);
+        logger.error('Edição de slide por IA falhou', { slide: idx + 1, error: (err as Error).message });
+      }
     }
-  }
+  }));
 
   if (changed === 0) {
     await updateSession(sessionId, { phase: 'done', workerStatus: 'idle' });
@@ -1511,7 +1563,7 @@ async function handleImageGeneration(
     prompt = data.prompt;
     id = data.id || randomUUID().slice(0, 8);
     if (!prompt) throw new Error('Sem prompt');
-  } catch (err) {
+  } catch {
     logger.warn('JSON inválido na tag GENERATE_IMAGE', { payload });
     return;
   }

@@ -4,18 +4,13 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Loader2, Mail, LogOut } from 'lucide-react';
-import { api } from '@/lib/api';
+import type { UserProfile } from '@/types';
+import { api } from '@/lib/api/client';
+import { clearAuthSession } from '@/lib/api/authSession';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import styles from '../configuracoes.module.css';
-
-interface UserProfile {
-  id: string;
-  name: string;
-  email: string;
-  role: 'ADMIN' | 'DESIGNER';
-}
 
 export default function PerfilPage() {
   const router = useRouter();
@@ -30,8 +25,6 @@ export default function PerfilPage() {
 
   const loadProfile = async () => {
     try {
-      setLoading(true);
-      setErrorMsg('');
       const data = await api.get<UserProfile>('/settings/perfil');
       setProfile(data);
       setName(data.name);
@@ -44,7 +37,25 @@ export default function PerfilPage() {
   };
 
   useEffect(() => {
-    loadProfile();
+    let cancelled = false;
+    api
+      .get<UserProfile>('/settings/perfil')
+      .then((data) => {
+        if (cancelled) return;
+        setProfile(data);
+        setName(data.name);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error(err);
+        setErrorMsg('Não foi possível carregar as informações do perfil.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleUpdate = async (e: React.FormEvent) => {
@@ -77,8 +88,7 @@ export default function PerfilPage() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('auth_token');
-    document.cookie = 'auth_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT;';
+    clearAuthSession();
     router.push('/login');
   };
 
@@ -99,7 +109,7 @@ export default function PerfilPage() {
       </Link>
 
       <PageHeader
-        title="Meu Perfil"
+        title="Perfil"
         description="Gerencie suas credenciais de conta e configurações pessoais."
       />
 
@@ -118,7 +128,7 @@ export default function PerfilPage() {
             </div>
 
             <div className={styles.formGroup}>
-              <label className={styles.label}>Nome de Exibição</label>
+              <label className={styles.label}>Nome de exibição</label>
               <input 
                 type="text" 
                 required 
@@ -129,7 +139,7 @@ export default function PerfilPage() {
             </div>
 
             <div className={styles.formGroup}>
-              <label className={styles.label}>Nova Senha</label>
+              <label className={styles.label}>Nova senha</label>
               <input 
                 type="password" 
                 className={styles.input}
@@ -140,7 +150,7 @@ export default function PerfilPage() {
             </div>
 
             <Button type="submit" disabled={actionLoading} style={{ alignSelf: 'flex-start' }}>
-              {actionLoading ? <Loader2 size={14} className={styles.spin} /> : 'Salvar Alterações'}
+              {actionLoading ? <Loader2 size={14} className={styles.spin} /> : 'Salvar alterações'}
             </Button>
           </form>
 
@@ -148,7 +158,7 @@ export default function PerfilPage() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <h4 style={{ fontSize: '14px', fontWeight: 700, margin: 0 }}>Sair da conta</h4>
+              <h4 style={{ fontSize: '14px', fontWeight: 600, margin: 0 }}>Sair da conta</h4>
               <p style={{ fontSize: '12px', color: 'var(--color-text-secondary)', margin: '2px 0 0 0' }}>Encerra a sessão ativa neste navegador.</p>
             </div>
             <button onClick={handleLogout} className={styles.disconnectBtn} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

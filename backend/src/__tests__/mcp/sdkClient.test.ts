@@ -6,7 +6,7 @@
 //  2. OAuth COMPLETO conduzido pelo próprio SDK (descoberta via WWW-Authenticate →
 //     protected-resource → authorization-server, DCR, PKCE S256, resource, token, refresh).
 //     Só o "navegador" é simulado: o consentimento é um POST autenticado na nossa API.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -82,12 +82,12 @@ describe('cliente MCP oficial com token', () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       'create_version', 'end_frontend_session', 'export_file', 'export_to_canva', 'get_brand_kit', 'get_brand_profile', 'get_canva_export_status',
       'get_design', 'get_designer_brief', 'get_export_status', 'get_integrations_status', 'get_photo_slots', 'list_assets',
-      'list_brands', 'list_designs', 'list_versions', 'restore_version', 'save_presentation', 'set_slide_photo', 'start_frontend_session', 'update_brand_profile', 'update_slide',
+      'list_brands', 'list_designs', 'list_versions', 'render_slides', 'restore_version', 'save_presentation', 'set_live_motion', 'set_slide_photo', 'start_frontend_session', 'update_brand_profile', 'update_slide',
       'upload_asset',
     ]);
     for (const tool of tools) {
       expect(tool.annotations).toMatchObject({
-        readOnlyHint: !['save_presentation', 'update_slide', 'create_version', 'restore_version', 'set_slide_photo', 'upload_asset', 'update_brand_profile', 'export_file', 'export_to_canva', 'start_frontend_session', 'end_frontend_session'].includes(tool.name),
+        readOnlyHint: !['save_presentation', 'update_slide', 'set_live_motion', 'create_version', 'restore_version', 'set_slide_photo', 'upload_asset', 'update_brand_profile', 'export_file', 'export_to_canva', 'start_frontend_session', 'end_frontend_session'].includes(tool.name),
         destructiveHint: tool.name === 'restore_version' || tool.name === 'update_brand_profile',
         openWorldHint: tool.name.includes('export'),
       });

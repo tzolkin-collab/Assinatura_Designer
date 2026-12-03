@@ -1,22 +1,24 @@
 import { Router, Response, NextFunction } from 'express';
 import { z } from 'zod';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
 import multer from 'multer';
-import sharp from 'sharp';
-import { uploadFileToR2, deleteFromR2 } from '../lib/r2.js';
+import { deleteFromR2 } from '../infra/r2.js';
 import { createError } from '../middleware/errorHandler.js';
 import { requireBrandRole, ANY_MEMBER, EDITORS, type BrandRequest } from '../middleware/brandAccess.js';
-import { parseBody } from '../lib/validate.js';
-import { exportDesign, waitForExport } from '../lib/canvaClient.js';
-import { InvalidSvgError } from '../lib/svgSanitize.js';
-import { storeBrandAsset } from '../lib/assetStore.js';
+import { parseBody } from '../infra/validate.js';
+import { CanvaExportStageError, exportCanvaDesignImages } from '../integrations/canvaDesignImages.js';
+import { InvalidSvgError } from '../media/svgSanitize.js';
+import { storeBrandAsset } from '../media/assetStore.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { SVG_SANITIZE_RATE_LIMIT } from '../lib/svgSanitizeRateLimit.js';
+import { SVG_SANITIZE_RATE_LIMIT } from '../media/svgSanitizeRateLimit.js';
+import { logger } from '../infra/logger.js';
 
 export const assetsRouter = Router({ mergeParams: true });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+/** Etiqueta que a tela usa para 'referência visual': a mesma que o Cérebro lê como moodboard. */
+const REFERENCE_TAG = 'moodboard';
 
 const importBase64Schema = z.object({
   attachments: z.array(z.object({
@@ -34,10 +36,16 @@ const importBase64Schema = z.object({
 assetsRouter.get('/', requireBrandRole(ANY_MEMBER), async (req: BrandRequest, res: Response, next: NextFunction) => {
   try {
     const brand = req.brand!;
+    const rawLimit = Number.parseInt(String(req.query.limit ?? ''), 10);
+    const rawOffset = Number.parseInt(String(req.query.offset ?? ''), 10);
+    const take = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 500;
+    const skip = Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
 
     const assets = await prisma.asset.findMany({
       where: { brandId: brand.id },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { createdAt: 'desc' },
+      take,
+      skip,
     });
     res.json({ data: assets });
   } catch (error) {
@@ -105,7 +113,10 @@ assetsRouter.post('/import-base64', rateLimit(SVG_SANITIZE_RATE_LIMIT), requireB
         });
       } catch (err) {
         if (err instanceof InvalidSvgError) {
-          console.warn(`[Assets] import-base64: "${att.name}" ignorado — ${err.message}`);
+          logger.warn('[Assets] import-base64: anexo ignorado', {
+            fileName: att.name,
+            error: err.message,
+          });
           continue;
         }
         throw err;
@@ -131,57 +142,35 @@ assetsRouter.post('/import-canva/:designId', requireBrandRole(EDITORS), async (r
     const brand = req.brand!;
     const designId = req.params.designId as string;
     const title = typeof req.body?.title === 'string' && req.body.title.trim() ? req.body.title.trim() : `Canva ${designId.slice(0, 8)}`;
+    // Como referência, o design entra para a IA VER a linguagem (etiqueta moodboard) e fica fora das fotos usáveis.
+    const asReference = req.body?.asReference === true;
 
-    let exportJob: { job?: { id?: string } };
+    let pages;
     try {
-      exportJob = (await exportDesign(userId, designId, 'png')) as { job?: { id?: string } };
+      pages = await exportCanvaDesignImages(userId, designId);
     } catch (err) {
-      throw createError(502, `Falha ao iniciar export do Canva: ${(err as Error).message}`);
+      if (err instanceof CanvaExportStageError) {
+        const prefix = err.stage === 'start'
+          ? 'Falha ao iniciar export do Canva: '
+          : err.stage === 'job'
+            ? 'Export do Canva falhou: '
+            : '';
+        throw createError(502, `${prefix}${err.message}`);
+      }
+      throw err;
     }
-    const exportId = exportJob.job?.id;
-    if (!exportId) throw createError(502, 'Canva não retornou o id do job de export');
-
-    let exported: Record<string, unknown>;
-    try {
-      exported = await waitForExport(userId, exportId);
-    } catch (err) {
-      throw createError(502, `Export do Canva falhou: ${(err as Error).message}`);
-    }
-    const urls = ((exported.job as Record<string, unknown> | undefined)?.urls as string[] | undefined) ?? [];
-    if (urls.length === 0) throw createError(502, 'Canva não retornou nenhum arquivo exportado.');
 
     const created = [];
-    for (let i = 0; i < urls.length; i++) {
-      const fileRes = await fetch(urls[i]!);
-      if (!fileRes.ok) continue; // uma página falhar não derruba o design inteiro
-      const buffer = Buffer.from(await fileRes.arrayBuffer());
-
-      let width: number | undefined;
-      let height: number | undefined;
-      try {
-        const meta = await sharp(buffer).metadata();
-        width = meta.width;
-        height = meta.height;
-      } catch {
-        // segue sem dimensões
-      }
-
-      const name = urls.length > 1 ? `${title} - página ${i + 1}.png` : `${title}.png`;
-      const url = await uploadFileToR2(buffer, name, 'image/png', `brands/${brand.id}`);
-
-      const asset = await prisma.asset.create({
-        data: {
-          brandId: brand.id,
-          uploadedBy: userId,
-          name,
-          url,
-          fileType: 'image/png',
-          sizeBytes: buffer.length,
-          width,
-          height,
-          source: 'canva',
-          tags: ['canva'],
-        },
+    for (const page of pages) {
+      const name = pages.length > 1 ? `${title} - página ${page.index + 1}.png` : `${title}.png`;
+      const asset = await storeBrandAsset({
+        brandId: brand.id,
+        userId,
+        buffer: page.buffer,
+        fileName: name,
+        mimeType: 'image/png',
+        source: 'canva',
+        tags: asReference ? ['canva', REFERENCE_TAG] : ['canva'],
       });
       created.push(asset);
     }
@@ -215,7 +204,10 @@ assetsRouter.delete('/:assetId', requireBrandRole(EDITORS), async (req: BrandReq
     try {
       await deleteFromR2(asset.url);
     } catch (r2Err) {
-      console.error(`[Assets] falha ao apagar ${asset.url} no R2:`, (r2Err as Error).message);
+      logger.error('[Assets] falha ao apagar objeto no R2', {
+        url: asset.url,
+        error: (r2Err as Error).message,
+      });
     }
 
     res.json({ message: 'Asset deletado.' });
@@ -228,17 +220,19 @@ assetsRouter.delete('/:assetId', requireBrandRole(EDITORS), async (req: BrandReq
 const patchAssetSchema = z.object({
   name: z.string().trim().min(1).optional(),
   folderId: z.string().nullable().optional(),
+  /** true marca o arquivo como referência visual (a IA vê, não usa num slide); false desmarca. */
+  reference: z.boolean().optional(),
 });
 
 assetsRouter.patch('/:assetId', requireBrandRole(EDITORS), async (req: BrandRequest, res: Response, next: NextFunction) => {
   try {
     const assetId = req.params.assetId as string;
     const brand = req.brand!;
-    const { name, folderId } = parseBody(patchAssetSchema, req.body);
+    const { name, folderId, reference } = parseBody(patchAssetSchema, req.body);
 
     const asset = await prisma.asset.findFirst({
       where: { id: assetId, brandId: brand.id },
-      select: { id: true },
+      select: { id: true, tags: true },
     });
     if (!asset) throw createError(404, 'Asset não encontrado nesta marca.');
 
@@ -252,7 +246,17 @@ assetsRouter.patch('/:assetId', requireBrandRole(EDITORS), async (req: BrandRequ
 
     const updated = await prisma.asset.update({
       where: { id: asset.id },
-      data: { name, folderId },
+      data: {
+        name,
+        folderId,
+        ...(reference === undefined
+          ? {}
+          : {
+              tags: reference
+                ? [...new Set([...(asset.tags ?? []), REFERENCE_TAG])]
+                : (asset.tags ?? []).filter((t) => t !== REFERENCE_TAG),
+            }),
+      },
     });
 
     res.json({ data: updated });
@@ -279,7 +283,7 @@ assetsRouter.post('/:assetId/export-canva', requireBrandRole(EDITORS), async (re
     const buffer = Buffer.from(await fileRes.arrayBuffer());
 
     // 2. Fazer upload para o Canva (requer que o usuário tenha vinculado o Canva)
-    const { uploadAssetAndWait, createDesign, parseDesignResponse } = await import('../lib/canvaClient.js');
+    const { uploadAssetAndWait, createDesign, parseDesignResponse } = await import('../integrations/canvaClient.js');
     let canvaAssetId: string;
     try {
       canvaAssetId = await uploadAssetAndWait(userId, buffer, asset.name, asset.fileType || 'image/png');

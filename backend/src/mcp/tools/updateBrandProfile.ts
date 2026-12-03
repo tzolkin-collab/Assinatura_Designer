@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { brandProfileSchema, profileCompleteness, type BrandProfileData } from '../../lib/brandProfile.js';
-import { ProfileFilesError, loadBrandProfile, saveBrandProfile } from '../../lib/brandProfileStore.js';
-import { legacyContextOf, reviewLegacyNotes } from '../../lib/legacyConflicts.js';
+import { brandProfileSchema, profileCompleteness, type BrandProfileData } from '../../brand/brandProfile.js';
+import { ProfileFilesError, loadBrandProfile, saveBrandProfile } from '../../brand/brandProfileStore.js';
+import { legacyContextOf, reviewLegacyNotes } from '../../brand/legacyConflicts.js';
 import { BRAND_SCOPE } from '../config.js';
 import { ToolUserError, type McpToolDefinition } from './types.js';
 

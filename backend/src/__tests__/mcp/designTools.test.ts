@@ -1,24 +1,24 @@
 // Ferramentas que fazem o AGENTE trabalhar (brief, salvar peça, listar, ler) e a política de clientes.
 // Tudo passa pelo transporte real (POST /mcp) com o OAuth completo do harness; só o banco é em memória.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type request from 'supertest';
-import { prismaMock } from '../client';
+import { prismaMock } from '../helpers/client';
 import { buildHarness, callTool, connect, mcpPost, type Harness } from './harness';
 
 // syncPostSlides fala com a tabela de slides; aqui interessa o que a ferramenta ENTREGA a ele.
-vi.mock('../../lib/postHelper', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../lib/postHelper')>();
+vi.mock('../../design/postHelper', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../design/postHelper')>();
   return { ...actual, syncPostSlides: vi.fn(async () => undefined) };
 });
-import { syncPostSlides } from '../../lib/postHelper';
+import { syncPostSlides } from '../../design/postHelper';
 
 // O histórico de versões tem teste próprio; aqui interessa QUANDO a ferramenta o aciona.
-vi.mock('../../lib/postVersions', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../lib/postVersions')>();
+vi.mock('../../design/postVersions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../design/postVersions')>();
   return { ...actual, snapshotPost: vi.fn(async () => ({ id: 'versao-1' })) };
 });
-import { snapshotPost } from '../../lib/postVersions';
+import { snapshotPost } from '../../design/postVersions';
 
 let h: Harness;
 
@@ -190,6 +190,18 @@ describe('save_presentation', () => {
     expect(snapshotOrder).toBeLessThan(updateOrder);
     expect(snapshotOrder).toBeLessThan(syncOrder);
     expect(r.structuredContent!.versionId).toBe('versao-1');
+  });
+
+  it('refazer o deck mantém o roteiro ao vivo (set_live_motion) e avisa para conferir', async () => {
+    const flow = await writer();
+    const postId = '11111111-1111-4111-8111-111111111111';
+    const live = { version: 1, slides: [{ enter: [{ fx: 'lines', target: 'h1' }] }] };
+    prismaMock.post.findFirst.mockResolvedValueOnce({ id: postId, content: { mcp: { userId: 'user-1' }, live } } as never);
+    const r = result(
+      await mcpPost(h.app, flow.accessToken, callTool('save_presentation', { brandSlug: 'marca-a', postId, slides: [slide('Oi')] })),
+    );
+    expect((prismaMock.post.update.mock.calls[0]![0] as any).data.content.live).toEqual(live);
+    expect(r.content[0]!.text).toContain('roteiro ao vivo da peça foi mantido');
   });
 
   it('B3: peça nova não gera versão', async () => {

@@ -13,10 +13,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import type { Prisma } from '@prisma/client';
-import prisma from '../src/lib/prisma.js';
-import { uploadFileToR2 } from '../src/lib/r2.js';
-import { brandProfileSchema, type BrandProfileData } from '../src/lib/brandProfile.js';
-import { REFERENCE_ASSET_TAGS } from '../src/lib/designerBrain/referenceTags.js';
+import prisma from '../src/infra/prisma.js';
+import { uploadFileToR2 } from '../src/infra/r2.js';
+import { brandProfileSchema, type BrandProfileData } from '../src/brand/brandProfile.js';
+import { REFERENCE_ASSET_TAGS } from '../src/designerBrain/referenceTags.js';
 
 const SLUG = 'amanda-coelho';
 const arg = (name: string) => {

@@ -1,4 +1,4 @@
-import { logger } from '../lib/logger.js';
+import { logger } from '../infra/logger.js';
 import { randomSecret, sha256Hex } from './auth/crypto.js';
 import type { McpCallLog, McpOAuthStore, PreviewSessionRecord } from './store.js';
 

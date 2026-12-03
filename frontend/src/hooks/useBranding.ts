@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { useConfig } from '@/lib/hooks';
+import { useConfig } from '@/hooks';
+import { loadGoogleFontsStylesheet } from '@/lib/design/fontFamilies';
 
 export function useBranding(slug: string) {
   const { config, loading, error } = useConfig(slug);
@@ -24,24 +25,7 @@ export function useBranding(slug: string) {
     document.documentElement.style.setProperty('--font-heading', headingFont);
     document.documentElement.style.setProperty('--font-body', bodyFont);
 
-    // Dynamically load font files from Google Fonts
-    const fontId = 'dynamic-brand-fonts';
-    let linkEl = document.getElementById(fontId) as HTMLLinkElement | null;
-    if (!linkEl) {
-      linkEl = document.createElement('link');
-      linkEl.id = fontId;
-      linkEl.rel = 'stylesheet';
-      document.head.appendChild(linkEl);
-    }
-
-    const families = [headingFont, bodyFont]
-      .filter((f, index, self) => typeof f === 'string' && f.trim() && self.indexOf(f) === index)
-      .map((f) => `family=${encodeURIComponent(f.trim())}:wght@400;500;600;700;800`)
-      .join('&');
-
-    if (families) {
-      linkEl.href = `https://fonts.googleapis.com/css2?${families}&display=swap`;
-    }
+    loadGoogleFontsStylesheet([headingFont, bodyFont], { linkId: 'dynamic-brand-fonts' });
   }, [config]);
 
   return { config, loading, error };

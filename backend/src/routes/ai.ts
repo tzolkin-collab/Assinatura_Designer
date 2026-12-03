@@ -1,14 +1,27 @@
 import { Router, Response, NextFunction } from 'express';
-import { GoogleGenAI } from '@google/genai';
 import { config } from '../config.js';
-import prisma from '../lib/prisma.js';
+import { getGeminiClient } from '../ai/geminiClient.js';
+import { stripCodeFences } from '../infra/jsonHelper.js';
 import { createError } from '../middleware/errorHandler.js';
-import { AuthRequest } from '../middleware/auth.js';
-import { normalizeImage, isSupportedMimeType } from '../lib/imageNormalizer.js';
-import { generateWithRetry } from '../lib/geminiRetry.js';
+import { normalizeImage, isSupportedMimeType } from '../media/imageNormalizer.js';
+import { generateWithRetry } from '../ai/geminiRetry.js';
 import { requireBrandRole, EDITORS, type BrandRequest } from '../middleware/brandAccess.js';
+import { estimateNativeAiMany, isNativeAiGateOn, toNativeAiFeature } from '../ai/nativeAiGate.js';
 
 export const aiRouter = Router();
+
+// GET /api/ai/native/estimate?features=chat,pipeline
+// Expectativa de gasto da IA nativa, mostrada ANTES de a pessoa ativar o uso. Só devolve números
+// agregados (mediana do histórico ou valor de referência); não expõe peça nem projeto.
+aiRouter.get('/native/estimate', async (req, res: Response, next: NextFunction) => {
+  try {
+    const raw = String(req.query.features ?? req.query.feature ?? 'other');
+    const features = raw.split(',').map((f) => toNativeAiFeature(f.trim())).slice(0, 5);
+    res.json({ data: { required: isNativeAiGateOn(), estimates: await estimateNativeAiMany(features) } });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // Toda rota com :slug exige vínculo de edição com a marca (todas aqui geram ou editam
 // design). Ficando no `param`, uma rota nova com :slug já nasce protegida — antes o
@@ -17,18 +30,13 @@ aiRouter.param('slug', (req, res, next) =>
   requireBrandRole(EDITORS)(req as BrandRequest, res as Response, next as NextFunction),
 );
 
-const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
-
 // POST /api/ai/:slug/generate-briefing
-aiRouter.post('/:slug/generate-briefing', async (req: AuthRequest, res: Response, next: NextFunction) => {
+aiRouter.post('/:slug/generate-briefing', async (req: BrandRequest, res: Response, next: NextFunction) => {
   try {
     const { industry, audience, keywords } = req.body;
-    const slug = req.params.slug as string;
+    const brand = req.brand!;
 
     if (!industry || !audience) throw createError(400, 'Industry and audience are required');
-
-    const brand = await prisma.brand.findUnique({ where: { slug } });
-    if (!brand) throw createError(404, 'Brand not found');
 
     const prompt = `
 Como um Diretor de Arte Especialista em IA, crie as diretrizes de marca (Brand Guidelines) e as instruções do Agente de IA para a marca "${brand.name}".
@@ -45,13 +53,12 @@ Sua resposta deve estar ESTRITAMENTE no formato JSON com as seguintes chaves:
 Não retorne Markdown ou outras tags de formatação ao redor do JSON. Apenas o texto JSON puro validável.
 `;
 
-    const response = await generateWithRetry(ai, {
+    const response = await generateWithRetry(getGeminiClient(), {
       model: config.models.utility,
       contents: prompt,
     });
 
-    let rawText = response.text ?? '{}';
-    rawText = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
+    const rawText = stripCodeFences(response.text ?? '{}');
 
     let parsedData;
     try {
@@ -67,17 +74,13 @@ Não retorne Markdown ou outras tags de formatação ao redor do JSON. Apenas o 
 });
 
 // POST /api/ai/:slug/extract-from-logo
-aiRouter.post('/:slug/extract-from-logo', async (req: AuthRequest, res: Response, next: NextFunction) => {
+aiRouter.post('/:slug/extract-from-logo', async (req: BrandRequest, res: Response, next: NextFunction) => {
   try {
     const { logoData, mimeType } = req.body;
-    const slug = req.params.slug as string;
 
     if (!logoData || typeof logoData !== 'string') throw createError(400, 'logoData is required');
     if (!mimeType || typeof mimeType !== 'string') throw createError(400, 'mimeType is required');
     if (!isSupportedMimeType(mimeType)) throw createError(400, `Tipo não suportado: ${mimeType}`);
-
-    const brand = await prisma.brand.findUnique({ where: { slug } });
-    if (!brand) throw createError(404, 'Brand not found');
 
     // Normaliza para formato aceito pelo Gemini (SVG → PNG, HEIC → JPEG, etc.)
     const inputBuffer = Buffer.from(logoData, 'base64');
@@ -91,7 +94,7 @@ aiRouter.post('/:slug/extract-from-logo', async (req: AuthRequest, res: Response
 }
 Extraia as 5 cores dominantes reais presentes no logo como hex codes. Sugira uma fonte que harmonize com o estilo do logo. Retorne apenas JSON puro, sem markdown.`;
 
-    const response = await generateWithRetry(ai, {
+    const response = await generateWithRetry(getGeminiClient(), {
       model: config.models.utility,
       contents: {
         role: 'user',
@@ -102,8 +105,7 @@ Extraia as 5 cores dominantes reais presentes no logo como hex codes. Sugira uma
       },
     });
 
-    let rawText = response.text ?? '{}';
-    rawText = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
+    const rawText = stripCodeFences(response.text ?? '{}');
 
     let parsedData: { colors?: string[]; fontRecommendation?: string };
     try {

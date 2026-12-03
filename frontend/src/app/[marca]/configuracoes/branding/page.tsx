@@ -1,32 +1,19 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import Link from 'next/link';
-import { ArrowLeft, Save, Check, X, Loader2, Sparkles } from 'lucide-react';
+import { Save, Check, X, Loader2, Sparkles } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import Toast from '@/components/ui/Toast';
-import BrandbookUploaderModal from '@/components/Brandbook/BrandbookUploaderModal';
+import Modal from '@/components/ui/Modal';
+import BrandbookUploaderModal from '@/components/brandbook/BrandbookUploaderModal';
 import styles from './branding.module.css';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { api, ApiError } from '@/lib/api';
-
-interface PresentationConfig {
-  autoMode?: boolean;
-  requirePaletteConfirmation?: boolean;
-  paletteApproved?: string[];
-  paletteDirection?: string;
-  paletteNotes?: string;
-  visualVibe?: string;
-  boldness?: 'safe' | 'balanced' | 'bold';
-  photoPreference?: 'minimal' | 'balanced' | 'high';
-  imageryStyle?: string;
-  allowGeneratedGraphics?: boolean;
-  allowSvgLayouts?: boolean;
-  notes?: string;
-}
+import { api, ApiError } from '@/lib/api/client';
+import { loadGoogleFontsStylesheet } from '@/lib/design/fontFamilies';
+import type { PresentationConfig } from '@/types';
 
 interface BrandConfig {
   colors: string[];
@@ -47,11 +34,11 @@ interface LogoSuggestions {
 // sistema lê "a cor de índice 3 é a de texto". Por isso a paleta deixou de ser
 // presa a esta lista: ela dá nome às primeiras e o resto é livre.
 const COLOR_ROLES = [
-  { label: 'Cor Primária', desc: 'Direção principal da marca' },
-  { label: 'Cor Secundária', desc: 'Apoio e contraste' },
-  { label: 'Cor de Superfície', desc: 'Cards, caixas e áreas de respiro' },
-  { label: 'Cor de Texto', desc: 'Base de leitura e contraste' },
-  { label: 'Cor de Destaque', desc: 'CTA, badges e pontos de energia visual' },
+  { label: 'Cor primária', desc: 'Direção principal da marca' },
+  { label: 'Cor secundária', desc: 'Apoio e contraste' },
+  { label: 'Cor de superfície', desc: 'Cards, caixas e áreas de respiro' },
+  { label: 'Cor de texto', desc: 'Base de leitura e contraste' },
+  { label: 'Cor de destaque', desc: 'CTA, badges e pontos de energia visual' },
 ];
 
 const POPULAR_FONTS = [
@@ -73,7 +60,7 @@ export default function BrandingPage() {
   const [fonteAberta, setFonteAberta] = useState<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [guidelinesData, setGuidelinesData] = useState({
-    name: 'Nome da Marca',
+    name: 'Nome da marca',
     history: 'Resumo sobre o que a marca faz e sua essência',
     website: 'https://',
     instagram: '@',
@@ -108,27 +95,34 @@ export default function BrandingPage() {
   
   const isDirty = initialStateStr !== '' && currentStateStr !== initialStateStr;
 
+  const fontTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+
   const loadGoogleFont = (fontName: string) => {
-    if (!fontName || typeof window === 'undefined') return;
-    const formattedName = fontName.trim().replace(/\s+/g, '+');
-    const url = `https://fonts.googleapis.com/css2?family=${formattedName}:wght@400;500;600;700&display=swap`;
-    if (!document.querySelector(`link[href="${url}"]`)) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = url;
-      document.head.appendChild(link);
+    if (!fontName) return;
+    loadGoogleFontsStylesheet([fontName], { weights: '400;500;600;700' });
+  };
+
+  const scheduleGoogleFontLoad = (index: number, fontName: string) => {
+    const prevTimer = fontTimersRef.current.get(index);
+    if (prevTimer) clearTimeout(prevTimer);
+    if (!fontName.trim()) {
+      fontTimersRef.current.delete(index);
+      return;
     }
+    const timer = setTimeout(() => {
+      fontTimersRef.current.delete(index);
+      loadGoogleFont(fontName);
+    }, 350);
+    fontTimersRef.current.set(index, timer);
   };
 
   useEffect(() => {
-    const families = POPULAR_FONTS.map(f => `family=${f.replace(/\s+/g, '+')}:wght@400;500;600`).join('&');
-    const preloadUrl = `https://fonts.googleapis.com/css2?${families}&display=swap`;
-    if (!document.querySelector(`link[href="${preloadUrl}"]`)) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = preloadUrl;
-      document.head.appendChild(link);
-    }
+    loadGoogleFontsStylesheet(POPULAR_FONTS, { weights: '400;500;600' });
+    const timers = fontTimersRef.current;
+    return () => {
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
+    };
   }, []);
 
   useEffect(() => {
@@ -173,7 +167,7 @@ export default function BrandingPage() {
           },
           ignoreAiCostLimit: cfg.ignoreAiCostLimit ?? false,
           guidelinesData: cfg.guidelines || JSON.stringify({
-            name: 'Nome da Marca',
+            name: 'Nome da marca',
             history: 'Resumo sobre o que a marca faz e sua essência',
             website: 'https://',
             instagram: '@',
@@ -315,13 +309,21 @@ export default function BrandingPage() {
       : colors;
 
     const newPrimaryFont = logoSuggestions.fontRecommendation || fonts[0] || 'Inter';
+    const nextFonts = logoSuggestions.fontRecommendation
+      ? [newPrimaryFont, ...fonts.slice(1)]
+      : fonts;
+    const nextPresentationConfig = {
+      ...presentationConfig,
+      paletteApproved: newColors,
+    };
 
     setColors(newColors);
     if (logoSuggestions.fontRecommendation) {
       // A recomendação do logo substitui a PRIMEIRA da lista, sem apagar as demais.
-      setFonts((prev) => [newPrimaryFont, ...prev.slice(1)]);
+      setFonts(nextFonts);
       loadGoogleFont(newPrimaryFont);
     }
+    setPresentationConfig(nextPresentationConfig);
     setLogoSuggestions(null);
 
     // Salva diretamente com os novos valores (evita estado desatualizado)
@@ -329,15 +331,19 @@ export default function BrandingPage() {
     try {
       await api.put(`/settings/${slug}/config`, {
         colors: newColors,
-        primaryFonts: [newPrimaryFont, ...fonts.slice(1)].map((f) => f.trim()).filter(Boolean),
+        primaryFonts: nextFonts.map((f) => f.trim()).filter(Boolean),
         guidelines: JSON.stringify(guidelinesData),
         logoUrl,
-        presentationConfig: {
-          ...presentationConfig,
-          paletteApproved: newColors,
-        },
+        presentationConfig: nextPresentationConfig,
       });
-      setInitialStateStr(currentStateStr);
+      setInitialStateStr(JSON.stringify({
+        colors: newColors,
+        primaryFonts: nextFonts.map((f) => f.trim()).filter(Boolean),
+        logoUrl,
+        presentationConfig: nextPresentationConfig,
+        ignoreAiCostLimit,
+        guidelinesData: JSON.stringify(guidelinesData),
+      }));
       setToast({ message: 'Paleta e fonte atualizadas com base no logo!', type: 'success' });
     } catch {
       setToast({ message: 'Erro ao salvar configurações. Tente novamente.', type: 'error' });
@@ -354,19 +360,14 @@ export default function BrandingPage() {
         <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />
       )}
 
-      <Link href={`/${params.marca}/configuracoes`} className={styles.backLink}>
-        <ArrowLeft size={16} />
-        Voltar para configurações
-      </Link>
-
       <PageHeader
-        title="Branding"
-        description="Identidade visual da marca — cores, tipografia e diretrizes."
+        title="Identidade visual"
+        description="Logo, cores, tipografia e diretrizes deste projeto."
         actions={
           <div style={{ display: 'flex', gap: '8px' }}>
             <Button size="sm" variant="secondary" onClick={() => setIsBrandbookModalOpen(true)}>
               <Sparkles size={14} />
-              Importar Brandbook
+              Importar brandbook
             </Button>
             <Button size="sm" onClick={handleSave} disabled={saving}>
               <Save size={14} />
@@ -436,7 +437,7 @@ export default function BrandingPage() {
         </Card>
 
         <Card variant="section" padding="md">
-          <h3 className={styles.sectionTitle}>Paleta de Cores</h3>
+          <h3 className={styles.sectionTitle}>Paleta de cores</h3>
           <div className={styles.colorGrid}>
             {colors.map((cor, i) => (
               <div key={i} className={styles.colorItem}>
@@ -476,10 +477,10 @@ export default function BrandingPage() {
         </Card>
 
         <Card variant="section" padding="md">
-          <h3 className={styles.sectionTitle}>Direção de Geração</h3>
+          <h3 className={styles.sectionTitle}>Direção de geração</h3>
           <div className={styles.guidelinesGrid}>
             <div className={styles.inputGroup}>
-              <label className={styles.inputLabel}>Vibe Visual</label>
+              <label className={styles.inputLabel}>Clima visual</label>
               <input
                 className={styles.textInput}
                 value={presentationConfig.visualVibe ?? ''}
@@ -488,7 +489,7 @@ export default function BrandingPage() {
               />
             </div>
             <div className={styles.inputGroup}>
-              <label className={styles.inputLabel}>Direção de Paleta</label>
+              <label className={styles.inputLabel}>Direção de paleta</label>
               <input
                 className={styles.textInput}
                 value={presentationConfig.paletteDirection ?? ''}
@@ -497,7 +498,7 @@ export default function BrandingPage() {
               />
             </div>
             <div className={styles.inputGroup}>
-              <label className={styles.inputLabel}>Nível de Ousadia</label>
+              <label className={styles.inputLabel}>Nível de ousadia</label>
               <select
                 className={styles.textInput}
                 value={presentationConfig.boldness ?? 'balanced'}
@@ -509,7 +510,7 @@ export default function BrandingPage() {
               </select>
             </div>
             <div className={styles.inputGroup}>
-              <label className={styles.inputLabel}>Uso de Fotos</label>
+              <label className={styles.inputLabel}>Uso de fotos</label>
               <select
                 className={styles.textInput}
                 value={presentationConfig.photoPreference ?? 'balanced'}
@@ -521,7 +522,7 @@ export default function BrandingPage() {
               </select>
             </div>
             <div className={styles.inputGroup}>
-              <label className={styles.inputLabel}>Estilo de Imagem</label>
+              <label className={styles.inputLabel}>Estilo de imagem</label>
               <input
                 className={styles.textInput}
                 value={presentationConfig.imageryStyle ?? ''}
@@ -530,7 +531,7 @@ export default function BrandingPage() {
               />
             </div>
             <div className={styles.inputGroup} style={{ gridColumn: '1 / -1' }}>
-              <label className={styles.inputLabel}>Notas para a Paleta</label>
+              <label className={styles.inputLabel}>Notas para a paleta</label>
               <input
                 className={styles.textInput}
                 value={presentationConfig.paletteNotes ?? ''}
@@ -539,7 +540,7 @@ export default function BrandingPage() {
               />
             </div>
             <div className={styles.inputGroup} style={{ gridColumn: '1 / -1' }}>
-              <label className={styles.inputLabel}>Preferências Operacionais</label>
+              <label className={styles.inputLabel}>Preferências de geração</label>
               <div className={styles.typeRow}>
                 <label className={styles.textInput} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <input
@@ -583,7 +584,7 @@ export default function BrandingPage() {
                     checked={ignoreAiCostLimit}
                     onChange={(e) => setIgnoreAiCostLimit(e.target.checked)}
                   />
-                  Ignorar Limite de Custo de IA
+                  Ignorar limite de custo de IA
                 </label>
               </div>
             </div>
@@ -602,7 +603,7 @@ export default function BrandingPage() {
                   <input
                     className={styles.textInput}
                     value={fonte}
-                    onChange={(e) => { setFonte(i, e.target.value); loadGoogleFont(e.target.value); }}
+                    onChange={(e) => { setFonte(i, e.target.value); scheduleGoogleFontLoad(i, e.target.value); }}
                     onFocus={() => setFonteAberta(i)}
                     onBlur={() => setFonteAberta((atual) => (atual === i ? null : atual))}
                     style={{ fontFamily: `'${fonte}', sans-serif`, flex: 1 }}
@@ -659,10 +660,10 @@ export default function BrandingPage() {
         </Card>
 
         <Card variant="section" padding="md">
-          <h3 className={styles.sectionTitle}>Identidade e Diretrizes da Marca</h3>
+          <h3 className={styles.sectionTitle}>Identidade e diretrizes</h3>
           <div className={styles.guidelinesGrid}>
             <div className={styles.inputGroup}>
-              <label className={styles.inputLabel}>Nome Comercial</label>
+              <label className={styles.inputLabel}>Nome comercial</label>
               <input
                 className={styles.textInput}
                 value={guidelinesData.name}
@@ -680,7 +681,7 @@ export default function BrandingPage() {
               />
             </div>
             <div className={styles.inputGroup} style={{ gridColumn: '1 / -1' }}>
-              <label className={styles.inputLabel}>História e Essência</label>
+              <label className={styles.inputLabel}>História e essência</label>
               <textarea
                 className={styles.textarea}
                 rows={3}
@@ -699,7 +700,7 @@ export default function BrandingPage() {
               />
             </div>
             <div className={styles.inputGroup}>
-              <label className={styles.inputLabel}>Estilo Visual</label>
+              <label className={styles.inputLabel}>Estilo visual</label>
               <input
                 className={styles.textInput}
                 value={guidelinesData.style}
@@ -728,21 +729,25 @@ export default function BrandingPage() {
           </div>
           <Button onClick={handleSave} disabled={saving}>
             <Save size={16} />
-            {saving ? 'Salvando...' : 'Salvar Alterações'}
+            {saving ? 'Salvando...' : 'Salvar alterações'}
           </Button>
         </div>
       )}
 
       {/* Modal via portal — escapa do stacking context do <main> */}
       {logoSuggestions && !extracting && createPortal(
-        <div className={styles.modalOverlay} onClick={() => setLogoSuggestions(null)}>
-          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+        <Modal
+          onClose={() => setLogoSuggestions(null)}
+          ariaLabelledBy="logo-suggestions-title"
+          overlayClassName={styles.modalOverlay}
+          contentClassName={styles.modal}
+        >
             <div className={styles.modalHeader}>
               <div className={styles.modalTitleRow}>
                 <Check size={16} className={styles.modalCheckIcon} />
-                <h2 className={styles.modalTitle}>Branding extraído do logo</h2>
+                <h2 id="logo-suggestions-title" className={styles.modalTitle}>Branding extraído do logo</h2>
               </div>
-              <button className={styles.modalClose} onClick={() => setLogoSuggestions(null)}>
+              <button type="button" className={styles.modalClose} onClick={() => setLogoSuggestions(null)} aria-label="Fechar">
                 <X size={18} />
               </button>
             </div>
@@ -774,16 +779,15 @@ export default function BrandingPage() {
             )}
 
             <div className={styles.modalActions}>
-              <button className={styles.modalCancelBtn} onClick={() => setLogoSuggestions(null)}>
+              <button type="button" className={styles.modalCancelBtn} onClick={() => setLogoSuggestions(null)}>
                 Não, manter como estava
               </button>
               <Button size="sm" onClick={applyLogoSuggestions} disabled={saving}>
                 <Check size={14} />
-                {saving ? 'Aplicando...' : 'Aplicar Sugestões'}
+                {saving ? 'Aplicando...' : 'Aplicar sugestões'}
               </Button>
             </div>
-          </div>
-        </div>,
+        </Modal>,
         document.body
       )}
     </div>

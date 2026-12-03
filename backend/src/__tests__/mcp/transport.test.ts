@@ -1,7 +1,7 @@
 // Transporte MCP (POST /mcp) e autorização por requisição: 401/403 com WWW-Authenticate,
 // audiência, expiração, revogação, escopo, isolamento entre marcas (cross-tenant) e queda
 // de acesso quando a associação à marca muda DEPOIS da emissão do token.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { z } from 'zod';
@@ -232,8 +232,10 @@ describe('descoberta (initialize / tools/list)', () => {
       'list_brands',
       'list_designs',
       'list_versions',
+      'render_slides',
       'restore_version',
       'save_presentation',
+      'set_live_motion',
       'set_slide_photo',
       'start_frontend_session',
       'update_brand_profile',
@@ -249,6 +251,7 @@ describe('descoberta (initialize / tools/list)', () => {
       const writeHints: Record<string, { destructiveHint: boolean; idempotentHint: boolean; openWorldHint?: boolean }> = {
         save_presentation: { destructiveHint: false, idempotentHint: false },
         update_slide: { destructiveHint: false, idempotentHint: true },
+        set_live_motion: { destructiveHint: false, idempotentHint: true },
         create_version: { destructiveHint: false, idempotentHint: true },
         restore_version: { destructiveHint: true, idempotentHint: false },
         set_slide_photo: { destructiveHint: false, idempotentHint: true },

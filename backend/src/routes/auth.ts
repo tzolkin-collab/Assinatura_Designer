@@ -1,18 +1,20 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
 import { config } from '../config.js';
+import { signAuthToken } from '../auth/jwt.js';
+import { buildRedirectUri, getFrontendUrl } from '../infra/url.js';
 import { createError } from '../middleware/errorHandler.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { ensureInternalTeamMemberships } from '../lib/internalTeam.js';
-import { hashInviteToken } from '../lib/invites.js';
-import { isRootAdminLogin, rootAdminDbEmail, verifyRootAdminPassword } from '../lib/rootAdmin.js';
+import { ensureInternalTeamMemberships } from '../auth/internalTeam.js';
+import { hashInviteToken } from '../auth/invites.js';
+import { isRootAdminLogin, rootAdminDbEmail, verifyRootAdminPassword } from '../auth/rootAdmin.js';
+import { findDevUser, getDevAutoLoginEmail, isLoopbackAddress } from '../auth/devAutoLogin.js';
 import { z } from 'zod';
-import { parseBody } from '../lib/validate.js';
-import { encryptToken } from '../lib/tokenCrypto.js';
+import { parseBody } from '../infra/validate.js';
+import { encryptToken } from '../infra/tokenCrypto.js';
 import { requireAuth, AuthRequest } from '../middleware/auth.js';
-import { generateOAuthState, exchangeAuthorizationCode } from '../lib/connectorOAuth.js';
+import { generateOAuthState, exchangeAuthorizationCode } from '../integrations/connectorOAuth.js';
 
 export const authRouter = Router();
 
@@ -45,6 +47,13 @@ const DUMMY_PASSWORD_HASH = bcrypt.hashSync('timing-equalizer-not-a-real-passwor
 
 authRouter.post('/register', rateLimit({ windowSec: 3600, max: 5, keyPrefix: 'register' }), async (req: Request, res: Response, next: NextFunction) => {
   try {
+    // Fechado em produção: cadastro aberto = qualquer pessoa na internet criando projeto e gastando
+    // cota (e, com a equipe interna ligada, entrando em TODOS os projetos). Entrada só por
+    // convite ou Google com e-mail em GOOGLE_ALLOWED_EMAILS.
+    if (!config.openRegistrationAllowed) {
+      throw createError(403, 'Cadastro fechado. Entre com o Google (e-mail autorizado) ou pelo link de convite.');
+    }
+
     const { email, password, name } = parseBody(registerSchema, req.body);
 
     const exist = await prisma.user.findUnique({ where: { email } });
@@ -61,10 +70,10 @@ authRouter.post('/register', rateLimit({ windowSec: 3600, max: 5, keyPrefix: 're
       select: { id: true, email: true, name: true, role: true } // don't return password
     });
 
-    // Ferramenta interna: a conta nova já entra vendo todas as marcas da equipe.
+    // Conta nova entra sem projeto até ser convidada. (Com INTERNAL_TEAM_AUTO_MEMBERSHIP=true, em todos.)
     ensureInternalTeamMemberships().catch(() => {});
 
-    const token = jwt.sign({ userId: user.id, role: user.role }, config.jwtSecret, { expiresIn: '7d' });
+    const token = signAuthToken({ userId: user.id, role: user.role });
 
     res.status(201).json({ data: { user, token } });
   } catch (error) {
@@ -176,7 +185,7 @@ authRouter.post('/invite/:token/accept', rateLimit({ windowSec: 3600, max: 10, k
       return created;
     });
 
-    const token = jwt.sign({ userId: user.id, role: user.role }, config.jwtSecret, { expiresIn: '7d' });
+    const token = signAuthToken({ userId: user.id, role: user.role });
     res.status(201).json({ data: { user, token } });
   } catch (error) {
     next(error);
@@ -200,7 +209,7 @@ authRouter.post('/login', rateLimit({ windowSec: 900, max: config.isDev ? 200 : 
         select: { id: true, email: true, name: true, role: true },
       });
       ensureInternalTeamMemberships().catch(() => {});
-      const rootToken = jwt.sign({ userId: root.id, role: root.role }, config.jwtSecret, { expiresIn: '7d' });
+      const rootToken = signAuthToken({ userId: root.id, role: root.role });
       return res.json({ data: { user: root, token: rootToken } });
     }
 
@@ -214,7 +223,7 @@ authRouter.post('/login', rateLimit({ windowSec: 900, max: config.isDev ? 200 : 
     const match = await bcrypt.compare(password, user.password);
     if (!match) throw createError(401, 'Invalid credentials');
 
-    const token = jwt.sign({ userId: user.id, role: user.role }, config.jwtSecret, { expiresIn: '7d' });
+    const token = signAuthToken({ userId: user.id, role: user.role });
 
     res.json({
       data: {
@@ -246,24 +255,14 @@ function parseCookies(req: Request): Record<string, string> {
   return list;
 }
 
-function getFrontendUrl(): string {
-  const corsOrigins = config.corsOrigin.split(',').map((s) => s.trim()).filter(Boolean);
-  return corsOrigins[0] || 'http://localhost:3000';
-}
-
 function getRedirectUri(req: Request): string {
-  if (process.env.GOOGLE_OAUTH_LOGIN_REDIRECT_URI) {
-    return process.env.GOOGLE_OAUTH_LOGIN_REDIRECT_URI;
-  }
-  const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
-  const host = (req.headers['x-forwarded-host'] as string) || req.get('host');
-  return `${proto}://${host}/api/auth/google/callback`;
+  return buildRedirectUri(req, '/api/auth/google/callback', config.googleOauthLoginRedirectUri || undefined);
 }
 
 // GET /api/auth/google/login — inicia fluxo de login via Google OAuth2
 authRouter.get('/google/login', (req: Request, res: Response, next: NextFunction) => {
   try {
-    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientId = config.googleClientId;
     if (!clientId) {
       throw createError(500, 'GOOGLE_CLIENT_ID não está configurado no .env');
     }
@@ -320,8 +319,8 @@ authRouter.get('/google/callback', async (req: Request, res: Response, next: Nex
       throw createError(400, 'Estado OAuth (CSRF) inválido ou expirado. Tente novamente.');
     }
 
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const clientId = config.googleClientId;
+    const clientSecret = config.googleClientSecret;
     const redirectUri = getRedirectUri(req);
 
     if (!clientId || !clientSecret) {
@@ -356,7 +355,7 @@ authRouter.get('/google/callback', async (req: Request, res: Response, next: Nex
     const normalizedEmail = userInfo.email.trim().toLowerCase();
 
     // Validação de domínios/e-mails permitidos (GOOGLE_ALLOWED_EMAILS)
-    const allowedEmailsEnv = process.env.GOOGLE_ALLOWED_EMAILS;
+    const allowedEmailsEnv = config.googleAllowedEmails;
     if (allowedEmailsEnv) {
       const allowedList = allowedEmailsEnv.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
       const isAllowed = allowedList.some((allowed) => {
@@ -396,7 +395,7 @@ authRouter.get('/google/callback', async (req: Request, res: Response, next: Nex
       }
     }
 
-    const token = jwt.sign({ userId: user.id, role: user.role }, config.jwtSecret, { expiresIn: '7d' });
+    const token = signAuthToken({ userId: user.id, role: user.role });
 
     // Limpa o cookie de estado
     res.setHeader('Set-Cookie', 'oauth_login_state=; Path=/; HttpOnly; Max-Age=0');
@@ -404,6 +403,28 @@ authRouter.get('/google/callback', async (req: Request, res: Response, next: Nex
     const frontendUrl = getFrontendUrl();
     const finalRedirect = savedRedirect && savedRedirect.startsWith('/') ? savedRedirect : '/galeria';
     res.redirect(`${frontendUrl}/auth/callback?token=${encodeURIComponent(token)}&next=${encodeURIComponent(finalRedirect)}`);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Auto-login exclusivo de desenvolvimento (NODE_ENV=development + DEV_AUTO_LOGIN_EMAIL ou root=dev).
+// Em qualquer outro ambiente, ou vindo de outra máquina, devolve 404. Só loga uma conta que já
+// existe, com o papel que ela já tem (ver auth/devAutoLogin.ts).
+authRouter.post('/dev-login', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const devEmail = getDevAutoLoginEmail();
+    // socket.remoteAddress, não req.ip: com trust proxy, req.ip vem do X-Forwarded-For.
+    if (!devEmail || !isLoopbackAddress(req.socket.remoteAddress)) {
+      throw createError(404, 'Not found');
+    }
+
+    const user = await findDevUser(devEmail);
+    if (!user) {
+      throw createError(404, `Auto-login: nenhuma conta com o e-mail ${devEmail}. Entre uma vez pelo login normal.`);
+    }
+    const token = signAuthToken({ userId: user.id, role: user.role });
+    res.json({ data: { user, token } });
   } catch (error) {
     next(error);
   }

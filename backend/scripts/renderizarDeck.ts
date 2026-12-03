@@ -2,10 +2,10 @@
 // Uso: OUT_DIR=<pasta> POSTS='{"rotulo":"<prefixo-do-id>"}' pnpm exec tsx scripts/renderizarDeck.ts
 import 'dotenv/config';
 import fs from 'node:fs';
-import prisma from '../src/lib/prisma.js';
-import { buildSlideDocument } from '../src/lib/htmlDesign.js';
-import { renderHtmlToBase64 } from '../src/lib/htmlRaster.js';
-import { parseFontRefs, toDataUriFaces } from '../src/lib/customFonts.js';
+import prisma from '../src/infra/prisma.js';
+import { buildSlideDocument } from '../src/design/htmlDesign.js';
+import { renderHtmlToBase64 } from '../src/export/htmlRaster.js';
+import { parseFontRefs, toDataUriFaces } from '../src/brand/customFonts.js';
 const OUT = process.env.OUT_DIR!;
 const map: Record<string,string> = JSON.parse(process.env.POSTS!);
 (async () => {

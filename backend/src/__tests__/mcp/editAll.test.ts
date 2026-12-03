@@ -1,20 +1,20 @@
 // Acesso total opcional: modo "todas as minhas marcas" e o escopo designer.edit_all.
 // Mesmo harness do restante: OAuth completo, transporte real, banco em memória.
-import '../client';
+import '../helpers/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type request from 'supertest';
-import { prismaMock } from '../client';
+import { prismaMock } from '../helpers/client';
 import { buildHarness, callTool, connect, mcpPost, type Harness } from './harness';
 
-vi.mock('../../lib/postHelper', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../lib/postHelper')>();
+vi.mock('../../design/postHelper', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../design/postHelper')>();
   return { ...actual, syncPostSlides: vi.fn(async () => undefined) };
 });
-vi.mock('../../lib/postVersions', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../lib/postVersions')>();
+vi.mock('../../design/postVersions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../design/postVersions')>();
   return { ...actual, snapshotPost: vi.fn(async () => ({ id: 'versao-1' })) };
 });
-import { snapshotPost } from '../../lib/postVersions';
+import { snapshotPost } from '../../design/postVersions';
 
 let h: Harness;
 const POST = '11111111-1111-4111-8111-111111111111';

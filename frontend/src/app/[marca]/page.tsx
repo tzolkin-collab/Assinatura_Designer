@@ -3,10 +3,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { ChevronRight, Images, Image as ImageIcon, MonitorPlay, Plus } from 'lucide-react';
-import NewCollabModal from '@/components/Collab/NewCollabModal';
+import NewCollabModal from '@/components/collab/NewCollabModal';
 import { useBrandPermissions } from '@/hooks/useBrandPermissions';
-import { api } from '@/lib/api';
+import { api } from '@/lib/api/client';
+import { fetchBrandCached } from '@/lib/brand/brandFetchCache';
 import {
   asList,
   collabKindLabel,
@@ -19,9 +21,12 @@ import {
   type LibraryAsset,
   type ProjectBrand,
   type ProjectProfileResponse,
-} from '@/lib/projectOverview';
-import { deferLoad } from '@/lib/deferLoad';
+} from '@/lib/brand/projectOverview';
 import styles from './project-overview.module.css';
+
+const HtmlSlideRenderer = dynamic(() => import('@/components/design-document/HtmlSlideRenderer'), { ssr: false });
+
+const RECENT_LIMIT = 6;
 
 interface RecentPost {
   id: string;
@@ -29,6 +34,14 @@ interface RecentPost {
   type: string;
   status?: string;
   updatedAt?: string;
+  previewUrl?: string | null;
+  /** Na lista leve (view=gallery) vem só o slide de capa, o bastante para a miniatura. */
+  content?: { kind?: string; width?: number; height?: number; slides?: unknown[] } | null;
+}
+
+function coverOf(p: RecentPost) {
+  const c = p.content;
+  return c && Array.isArray(c.slides) && c.slides.length > 0 && typeof c.width === 'number' && typeof c.height === 'number' ? c : null;
 }
 
 const LAYERS = [
@@ -66,46 +79,75 @@ export default function ProjectOverviewPage() {
   const [parentProfile, setParentProfile] = useState<ProjectProfileResponse | null>(null);
   const [collabOpen, setCollabOpen] = useState(false);
 
+  const applyOverview = useCallback(
+    async (
+      b: PromiseSettledResult<ProjectBrand>,
+      p: PromiseSettledResult<ProjectProfileResponse>,
+      a: PromiseSettledResult<unknown>,
+      all: PromiseSettledResult<unknown>,
+      rec: PromiseSettledResult<unknown>,
+      cancelled: () => boolean,
+    ) => {
+      if (cancelled()) return;
+      if (b.status === 'fulfilled') {
+        setBrand(b.value);
+        setLoadError('');
+      } else {
+        setLoadError(b.reason instanceof Error ? b.reason.message : 'Não foi possível carregar o projeto.');
+      }
+      setProfile(p.status === 'fulfilled' ? p.value : null);
+      setAssets(a.status === 'fulfilled' ? asList<LibraryAsset>(a.value) : null);
+      const all2 = all.status === 'fulfilled' ? asList<ProjectBrand>(all.value) : [];
+      setAllBrands(all2);
+      setRecent(
+        rec.status === 'fulfilled'
+          ? asList<RecentPost>(rec.value)
+              .sort((x, y) => (y.updatedAt ?? '').localeCompare(x.updatedAt ?? ''))
+              .slice(0, RECENT_LIMIT)
+          : [],
+      );
+      // Desdobramento não tem ficha própria: o estado dele é o da base de onde herda.
+      const parentId = b.status === 'fulfilled' ? b.value.parentBrandId : null;
+      const parentBrand = parentId ? all2.find((x) => x.id === parentId) : undefined;
+      if (parentBrand) {
+        try {
+          const parentProf = await api.get<ProjectProfileResponse>(`/brands/${parentBrand.slug}/profile`);
+          if (!cancelled()) setParentProfile(parentProf);
+        } catch {
+          if (!cancelled()) setParentProfile(null);
+        }
+      } else {
+        setParentProfile(null);
+      }
+      if (!cancelled()) setLoading(false);
+    },
+    [],
+  );
+
   const load = useCallback(async () => {
-    // Cada bloco falha sozinho: um erro numa das consultas não derruba a página inteira.
     const [b, p, a, all, rec] = await Promise.allSettled([
-      api.get<ProjectBrand>(`/brands/${slug}`),
+      fetchBrandCached<ProjectBrand>(slug),
       api.get<ProjectProfileResponse>(`/brands/${slug}/profile`),
       api.get<unknown>(`/brands/${slug}/assets`),
       api.get<unknown>('/brands'),
-      api.get<unknown>(`/brands/${slug}/posts?recent=6`),
+      api.get<unknown>(`/brands/${slug}/posts?view=gallery`),
     ]);
-    if (b.status === 'fulfilled') {
-      setBrand(b.value);
-      setLoadError('');
-    } else {
-      setLoadError(b.reason instanceof Error ? b.reason.message : 'Não foi possível carregar o projeto.');
-    }
-    setProfile(p.status === 'fulfilled' ? p.value : null);
-    setAssets(a.status === 'fulfilled' ? asList<LibraryAsset>(a.value) : null);
-    setAllBrands(all.status === 'fulfilled' ? asList<ProjectBrand>(all.value) : []);
-    setRecent(rec.status === 'fulfilled' ? asList<RecentPost>(rec.value) : []);
-    // Desdobramento não tem ficha própria: o estado dele é o da base de onde herda.
-    const all2 = all.status === 'fulfilled' ? asList<ProjectBrand>(all.value) : [];
-    const parentId = b.status === 'fulfilled' ? b.value.parentBrandId : null;
-    const parentBrand = parentId ? all2.find((x) => x.id === parentId) : undefined;
-    if (parentBrand) {
-      try {
-        setParentProfile(await api.get<ProjectProfileResponse>(`/brands/${parentBrand.slug}/profile`));
-      } catch {
-        setParentProfile(null);
-      }
-    } else {
-      setParentProfile(null);
-    }
-    setLoading(false);
-  }, [slug]);
+    await applyOverview(b, p, a, all, rec, () => false);
+  }, [slug, applyOverview]);
 
   useEffect(() => {
-    return deferLoad(() => {
-      void load();
-    });
-  }, [load]);
+    let cancelled = false;
+    Promise.allSettled([
+      fetchBrandCached<ProjectBrand>(slug),
+      api.get<ProjectProfileResponse>(`/brands/${slug}/profile`),
+      api.get<unknown>(`/brands/${slug}/assets`),
+      api.get<unknown>('/brands'),
+      api.get<unknown>(`/brands/${slug}/posts?view=gallery`),
+    ]).then(([b, p, a, all, rec]) => applyOverview(b, p, a, all, rec, () => cancelled));
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, applyOverview]);
 
   if (loading) return <div className={styles.state}>Carregando projeto...</div>;
   if (!brand) {
@@ -163,8 +205,13 @@ export default function ProjectOverviewPage() {
               <Plus size={16} /> Novo collab
             </button>
           )}
+          {canGenerate && (
+            <Link href={`/${slug}/fabrica?formato=ig-single-4x5`} className={styles.btnGhost}>
+              <Plus size={16} /> Nova imagem
+            </Link>
+          )}
           {canGenerate ? (
-            <Link href={`/${slug}/fabrica`} className={styles.btnPrimary}>
+            <Link href={`/${slug}/fabrica?formato=presentation-16x9`} className={styles.btnPrimary}>
               <Plus size={16} /> Nova apresentação
             </Link>
           ) : (
@@ -183,30 +230,39 @@ export default function ProjectOverviewPage() {
               <h2 id="sec-recentes" className={styles.sectionTitle}>Materiais recentes</h2>
               {recent.length > 0 && (
                 <Link href={`/${slug}/galeria`} className={styles.sectionLink}>
-                  Abrir galeria <ChevronRight size={14} />
+                  Ver todos <ChevronRight size={14} />
                 </Link>
               )}
             </div>
             {recent.length > 0 ? (
-              <ul className={styles.recent}>
+              <ul className={styles.recentGrid}>
                 {recent.map((p) => {
                   const type = POST_TYPE[p.type] ?? POST_TYPE.PRESENTATION;
                   const state = p.status ? POST_STATUS[p.status] : undefined;
+                  const cover = coverOf(p);
                   return (
                     <li key={p.id}>
-                      <Link href={`/${slug}/editor/${p.id}`} className={styles.recentItem}>
-                        <type.Icon size={18} className={styles.recentIcon} aria-hidden="true" />
+                      <Link href={`/${slug}/editor/${p.id}`} className={styles.recentCard}>
+                        <span className={styles.recentThumb}>
+                          {cover ? (
+                            <HtmlSlideRenderer content={cover} mode="cover" hideNav />
+                          ) : p.previewUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={p.previewUrl} alt="" className={styles.recentThumbImg} />
+                          ) : (
+                            <type.Icon size={20} className={styles.recentIcon} aria-hidden="true" />
+                          )}
+                        </span>
                         <span className={styles.recentText}>
                           <span className={styles.recentName}>{p.name || 'Sem nome'}</span>
                           <span className={styles.recentMeta}>
                             {type.label}
                             {p.updatedAt ? ` · ${timeAgo(p.updatedAt)}` : ''}
+                            {state && (
+                              <span className={[styles.postState, styles[`postState_${state.tone}`]].join(' ')}> · {state.label}</span>
+                            )}
                           </span>
                         </span>
-                        {state && (
-                          <span className={[styles.postState, styles[`postState_${state.tone}`]].join(' ')}>{state.label}</span>
-                        )}
-                        <ChevronRight size={16} className={styles.recentChevron} aria-hidden="true" />
                       </Link>
                     </li>
                   );

@@ -1,5 +1,5 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
 import { config } from '../config.js';
 import { createError } from '../middleware/errorHandler.js';
 import type { BrandRole } from '@prisma/client';
@@ -9,9 +9,9 @@ import {
   inviteExpiry,
   buildInviteUrl,
   INVITABLE_ROLES,
-} from '../lib/invites.js';
+} from '../auth/invites.js';
 import { z } from 'zod';
-import { parseBody } from '../lib/validate.js';
+import { parseBody } from '../infra/validate.js';
 
 export const teamRouter = Router({ mergeParams: true });
 
@@ -31,12 +31,9 @@ const patchRoleSchema = z.object({
 });
 
 // GET /api/brands/:slug/members
-teamRouter.get('/', requireBrandRole(ANY_MEMBER), async (req: Request, res: Response, next: NextFunction) => {
+teamRouter.get('/', requireBrandRole(ANY_MEMBER), async (req: BrandRequest, res: Response, next: NextFunction) => {
   try {
-    const slug = req.params.brandId as string;
-    const brand = await prisma.brand.findUnique({ where: { slug } });
-    if (!brand) throw createError(404, 'Marca não encontrada');
-    const brandId = brand.id;
+    const brandId = req.brand!.id;
 
     const members = await prisma.brandMember.findMany({
       where: { brandId },
@@ -95,12 +92,9 @@ teamRouter.post('/invite', requireBrandRole(ADMINS), async (req: BrandRequest, r
 });
 
 // PATCH /api/brands/:slug/members/:userId
-teamRouter.patch('/:targetUserId', requireBrandRole(ADMINS), async (req: Request, res: Response, next: NextFunction) => {
+teamRouter.patch('/:targetUserId', requireBrandRole(ADMINS), async (req: BrandRequest, res: Response, next: NextFunction) => {
   try {
-    const slug = req.params.brandId as string;
-    const brand = await prisma.brand.findUnique({ where: { slug } });
-    if (!brand) throw createError(404, 'Marca não encontrada');
-    const brandId = brand.id;
+    const brandId = req.brand!.id;
 
     const targetUserId = req.params.targetUserId as string;
     const { role } = parseBody(patchRoleSchema, req.body);

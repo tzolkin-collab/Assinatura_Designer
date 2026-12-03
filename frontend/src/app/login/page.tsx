@@ -1,22 +1,53 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Mail, Lock } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import { isSafeRedirectPath, setAuthSession } from '@/lib/api/authSession';
 import styles from './login.module.css';
+
+const IS_DEV = process.env.NODE_ENV === 'development';
+// O backend fecha /api/auth/register em produção (ferramenta interna: entrada por convite ou
+// Google autorizado). O link só aparece em dev ou com NEXT_PUBLIC_ALLOW_OPEN_REGISTRATION=true.
+const OPEN_REGISTRATION = IS_DEV || process.env.NEXT_PUBLIC_ALLOW_OPEN_REGISTRATION === 'true';
 
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get('redirect') || searchParams.get('next');
+  const isManual = searchParams.get('manual') === '1';
+  const queryError = searchParams.get('error') || '';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(searchParams.get('error') || '');
+  const [devAutoLogging, setDevAutoLogging] = useState(() => IS_DEV && !isManual && !queryError);
+  const [error, setError] = useState(queryError);
+
+  useEffect(() => {
+    if (!devAutoLogging) return;
+    let cancelled = false;
+    import('@/lib/api/client')
+      .then(({ api }) => api.post<{ token: string }>('/auth/dev-login', {}, { requireAuth: false }))
+      .then(({ token }) => {
+        if (cancelled) return;
+        setAuthSession(token);
+        if (isSafeRedirectPath(redirectTo) && !redirectTo.includes('\\')) {
+          router.replace(redirectTo);
+        } else {
+          router.replace('/');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDevAutoLogging(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [devAutoLogging, redirectTo, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,7 +61,7 @@ function LoginContent() {
     setLoading(true);
 
     try {
-      const { api } = await import('@/lib/api');
+      const { api } = await import('@/lib/api/client');
 
       const response = await api.post<{ token: string }>('/auth/login', {
         email,
@@ -38,14 +69,13 @@ function LoginContent() {
       }, { requireAuth: false });
 
       const { token } = response;
-      localStorage.setItem('auth_token', token);
-      document.cookie = `auth_token=${token}; path=/; max-age=604800`; // 7 dias
+      setAuthSession(token);
 
       // Só caminho do próprio app: "//host" e a barra invertida viram URL de outro site (open redirect).
-      if (redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//') && !redirectTo.includes('\\')) {
+      if (isSafeRedirectPath(redirectTo) && !redirectTo.includes('\\')) {
         router.push(redirectTo);
       } else {
-        router.push('/galeria');
+        router.push('/');
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Falha ao autenticar.';
@@ -60,6 +90,25 @@ function LoginContent() {
     const redirectParam = redirectTo ? `?redirect=${encodeURIComponent(redirectTo)}` : '';
     window.location.href = `${apiBase}/auth/google/login${redirectParam}`;
   };
+
+  if (devAutoLogging) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.card}>
+          <div className={styles.logoArea}>
+            <img
+              src="/assinatura-logo.svg"
+              alt="Assinatura Design Studio"
+              className={styles.logo}
+              width={140}
+              height={40}
+            />
+          </div>
+          <p className={styles.hint}>Entrando como Root Dev…</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.page}>
@@ -130,15 +179,19 @@ function LoginContent() {
           Entrar com o Google
         </button>
 
-        <p className={styles.hint}>
-          Ainda não tem conta?{' '}
-          <Link
-            href={redirectTo ? `/register?redirect=${encodeURIComponent(redirectTo)}` : '/register'}
-            style={{ color: 'var(--color-brand, #FF6B35)', textDecoration: 'underline' }}
-          >
-            Cadastre-se aqui
-          </Link>
-        </p>
+        {OPEN_REGISTRATION ? (
+          <p className={styles.hint}>
+            Ainda não tem conta?{' '}
+            <Link
+              href={redirectTo ? `/register?redirect=${encodeURIComponent(redirectTo)}` : '/register'}
+              style={{ color: 'var(--color-brand, #FF6B35)', textDecoration: 'underline' }}
+            >
+              Cadastre-se aqui
+            </Link>
+          </p>
+        ) : (
+          <p className={styles.hint}>Sem conta? Peça um convite a quem administra a marca.</p>
+        )}
       </div>
     </div>
   );

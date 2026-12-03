@@ -1,31 +1,19 @@
 import { Router, Response, NextFunction } from 'express';
 import bcrypt from 'bcrypt';
-import { S3Client } from '@aws-sdk/client-s3';
-import crypto from 'crypto';
 import { config } from '../config.js';
 import type { Prisma, BrandRole } from '@prisma/client';
-import prisma from '../lib/prisma.js';
-import { getBilling } from '../lib/aiBudget.js';
-import { assertBrandAccess, ANY_MEMBER, EDITORS } from '../middleware/brandAccess.js';
-
-const ADMIN_ROLES: BrandRole[] = ['OWNER', 'ADMIN'];
+import prisma from '../infra/prisma.js';
+import { getBilling } from '../ai/aiBudget.js';
+import { assertBrandAccess, ADMINS, ANY_MEMBER, EDITORS } from '../middleware/brandAccess.js';
 import { createError } from '../middleware/errorHandler.js';
-import { normalizarLogoParaFundoEscuro } from '../lib/logoTransparency.js';
-import { normalizarParaFormulario } from '../lib/brandGuidelines.js';
-import { config as appConfig } from '../config.js';
+import { normalizarLogoParaFundoEscuro } from '../brand/logoTransparency.js';
+import { normalizarParaFormulario } from '../brand/brandGuidelines.js';
+import { syncBrandLogoAsset } from '../brand/logoAssetSync.js';
+import { deriveUserIntegrationsStatus } from '../integrations/integrationsStatus.js';
 import { AuthRequest } from '../middleware/auth.js';
-import { isPublicHttpUrl } from '../lib/validate.js';
+import { isPublicHttpUrl } from '../infra/validate.js';
 
 export const settingsRouter = Router();
-
-const s3 = new S3Client({
-  region: 'auto',
-  endpoint: appConfig.r2Endpoint,
-  credentials: {
-    accessKeyId: appConfig.r2AccessKeyId,
-    secretAccessKey: appConfig.r2SecretAccessKey,
-  },
-});
 
 // Resolve a marca pelo slug exigindo vínculo do usuário (BrandMember).
 // Antes isso comparava `brand.userId`, o que trancava a equipe inteira fora das configurações.
@@ -66,7 +54,7 @@ settingsRouter.put('/:slug/config', async (req: AuthRequest, res: Response, next
     // O teto de custo de IA move gasto da marca: só quem administra decide.
     // A tela de Branding reenvia o valor atual a cada salvamento, então um EDITOR pode salvar com
     // o campo igual ao que já está; mudar o valor é que exige OWNER/ADMIN (recusado, não ignorado).
-    if (!ADMIN_ROLES.includes(role)) {
+    if (!ADMINS.includes(role)) {
       const atual = await prisma.brandConfig.findUnique({
         where: { brandId },
         select: { ignoreAiCostLimit: true },
@@ -116,33 +104,7 @@ settingsRouter.put('/:slug/config', async (req: AuthRequest, res: Response, next
     // o Asset). Mesmo padrão do brands.ts confirm-logo.
     if (typeof logoFinal === 'string' && logoFinal.trim()) {
       const brand = await prisma.brand.findUnique({ where: { id: brandId }, select: { name: true } });
-      const fileName = logoFinal.split('/').pop() ?? 'logo';
-      const existingLogoAsset = await prisma.asset.findFirst({
-        where: { brandId, source: 'branding' },
-      });
-      if (existingLogoAsset) {
-        await prisma.asset.update({
-          where: { id: existingLogoAsset.id },
-          data: { url: logoFinal, name: fileName },
-        });
-      } else {
-        const ext = fileName.split('.').pop()?.toLowerCase() ?? 'svg';
-        const fileType = ext === 'svg' ? 'image/svg+xml'
-          : ext === 'png' ? 'image/png'
-          : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
-          : 'image/png';
-        await prisma.asset.create({
-          data: {
-            brandId,
-            name: `Logo — ${brand?.name ?? req.params.slug}`,
-            url: logoFinal,
-            fileType,
-            sizeBytes: 0,
-            source: 'branding',
-            tags: ['logo', 'branding'],
-          },
-        });
-      }
+      await syncBrandLogoAsset({ id: brandId, name: brand?.name ?? String(req.params.slug) }, logoFinal);
     }
 
     res.json({ data: config });
@@ -170,6 +132,7 @@ settingsRouter.get('/perfil', async (req: AuthRequest, res: Response, next: Next
 
     if (!user) throw createError(404, 'Usuário não encontrado');
 
+    const status = deriveUserIntegrationsStatus(user);
     res.json({
       data: {
         id: user.id,
@@ -177,9 +140,9 @@ settingsRouter.get('/perfil', async (req: AuthRequest, res: Response, next: Next
         email: user.email,
         role: user.role,
         connections: {
-          asana: !!user.asanaToken,
-          googleDrive: !!user.googleAccessToken,
-          canva: !!user.canvaAccessToken,
+          asana: status.asana.connected,
+          googleDrive: status.google.connected,
+          canva: status.canva.connected,
         },
       },
     });

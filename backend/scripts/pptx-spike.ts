@@ -15,8 +15,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../src/config.js';
-import { htmlDocsToPptx } from '../src/lib/htmlToPptx.js';
-import { closeBrowser } from '../src/lib/htmlRaster.js';
+import { htmlDocsToPptx } from '../src/export/htmlToPptx.js';
+import { closeBrowser } from '../src/export/htmlRaster.js';
 
 void config; // garante dotenv carregado antes do prisma
 
@@ -46,9 +46,9 @@ img.foto{position:absolute;right:60px;top:140px;width:280px;height:280px;border-
 
 // Exporta TODOS os posts renderizáveis do banco, um .pptx por deck.
 async function exportAll(destino: string) {
-  const { default: prisma } = await import('../src/lib/prisma.js');
-  const { mergeSlidesIntoPost } = await import('../src/lib/postHelper.js');
-  const { resolveRenderableDeck } = await import('../src/lib/renderableDeck.js');
+  const { default: prisma } = await import('../src/infra/prisma.js');
+  const { mergeSlidesIntoPost } = await import('../src/design/postHelper.js');
+  const { resolveRenderableDeck } = await import('../src/design/renderableDeck.js');
 
   fs.mkdirSync(destino, { recursive: true });
 
@@ -101,9 +101,9 @@ async function main() {
   let kind = 'sintetico';
 
   try {
-    const { default: prisma } = await import('../src/lib/prisma.js');
-    const { mergeSlidesIntoPost } = await import('../src/lib/postHelper.js');
-    const { resolveRenderableDeck } = await import('../src/lib/renderableDeck.js');
+    const { default: prisma } = await import('../src/infra/prisma.js');
+    const { mergeSlidesIntoPost } = await import('../src/design/postHelper.js');
+    const { resolveRenderableDeck } = await import('../src/design/renderableDeck.js');
 
     const candidates = argPostId
       ? await prisma.post.findMany({ where: { id: argPostId }, include: { slides: { orderBy: { position: 'asc' } } } })
@@ -154,7 +154,7 @@ async function main() {
   console.log('Próximo passo manual: importar no Canva (arrastar na home ou POST /url-imports) e comparar com o PNG.');
 
   await closeBrowser();
-  const { default: prisma } = await import('../src/lib/prisma.js').catch(() => ({ default: null as never }));
+  const { default: prisma } = await import('../src/infra/prisma.js').catch(() => ({ default: null as never }));
   await prisma?.$disconnect?.().catch(() => {});
   process.exit(0);
 }

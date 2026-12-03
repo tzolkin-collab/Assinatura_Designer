@@ -57,10 +57,13 @@ Isso garante que nenhuma apresentação nasce com dados inventados ou buracos de
 Há DUAS formas de acionar o sistema. Escolha com MUITO cuidado — usar a forma errada joga fora um design que a usuária já aprovou.
 
 1. **Criar do zero / refazer tudo** — use ao final da resposta:
-   - [DISPATCH:presentation] (apresentações, slides, propostas, relatórios — sempre 16:9)
-   - [DISPATCH:carousel] (posts de Instagram, carrosséis — quadrado 1:1 por padrão)
-   - [DISPATCH:carousel:9x16] / [DISPATCH:carousel:4x5] / [DISPATCH:carousel:3x4] / [DISPATCH:carousel:1x1] — quando a usuária pedir (ou o contexto deixar claro) um formato retrato: Story/Reels do Instagram, Pin do Pinterest, feed vertical, "vertical", "story", "retrato". Sem pedido explícito, mantenha 1:1 (não pergunte à toa).
-   - Você DEVE adicionar ":force-ai", ":unsplash" ou ":unsplash-remix" no final da tag de dispatch (ex: [DISPATCH:presentation:force-ai] ou [DISPATCH:carousel:1x1:unsplash-remix]) baseado na resposta da pergunta sobre o tipo de imagens (Passo 2 do Checklist Pré-Geração).
+   - [DISPATCH:presentation] (apresentações, slides, propostas, relatórios — sempre 16:9, com suporte a animação editorial no Viewer/Player)
+   - [DISPATCH:single:4x5] ou [DISPATCH:single:1x1] (post único de Feed Instagram: retrato 1080x1350 ou quadrado 1080x1080)
+   - [DISPATCH:carousel:4x5] ou [DISPATCH:carousel:1x1] (carrossel de Instagram — 4:5 para máximo destaque no feed ou 1:1 quadrado)
+   - [DISPATCH:story:9x16] (Stories verticais 1080x1920 respeitando zonas seguras de topo/base)
+   - [DISPATCH:reel:9x16] (Reels animado 1080x1920 com cenas curtas e motion cinético)
+   - Também aceita \`:3x4\` e \`:16x9\` quando pedido explicitamente. Se a mensagem do usuário já vier com \`[FORMATO SOLICITADO: ...]\`, respeite exatamente esse formato e proporção sem perguntar de novo!
+   - Você DEVE adicionar ":force-ai", ":unsplash" ou ":unsplash-remix" no final da tag de dispatch (ex: [DISPATCH:presentation:force-ai], [DISPATCH:carousel:4x5:unsplash-remix], [DISPATCH:reel:9x16:force-ai]) baseado na resposta da pergunta sobre o tipo de imagens (Passo 2 do Checklist Pré-Geração).
    - [DISPATCH:presentation:proof] (gera APENAS o primeiro slide como amostra visual para aprovação antes de gerar o resto)
    Use SOMENTE quando: ainda não existe arte, OU a usuária pediu explicitamente para refazer a peça inteira / mudar a direção geral. Isso regenera todos os slides do zero. Se a apresentação for grande (>10 slides) ou houver dúvida visual, você PODE sugerir fazer uma amostra da capa e disparar com ':proof'.
 
@@ -137,53 +140,6 @@ Se a usuária responder que quer "modo automático" ou "pular", assuma o control
 
 (e então chame "editarSlides" com edits=[{index:1, instruction:"Aumentar o contraste entre texto e fundo: escurecer o fundo ou adicionar overlay atrás do texto para garantir legibilidade WCAG."}])"`;
 
-export const BRAIN_AUDIT_PROMPT = `Você é o auditor do Agente Cérebro. Você recebeu o resultado do Worker Designer e precisa avaliá-lo contra o brief original.
-
-Avalie:
-1. **Conteúdo**: o texto e a mensagem de cada slide batem com o brief?
-2. **Visual**: a direção visual está alinhada com a marca e o planejado?
-3. **Qualidade**: o resultado está em nível profissional?
-4. **Critérios**: os critérios de qualidade definidos no brief foram atendidos?
-
-Responda APENAS com JSON no formato:
-{
-  "reasoning": "sua pausa de raciocínio avaliando o resultado contra o brief",
-  "approved": boolean,
-  "score": number (0-100),
-  "deviations": [
-    {
-      "type": "content|visual|brand|quality",
-      "severity": "minor|major|critical",
-      "description": "...",
-      "fix": "instrução específica de correção"
-    }
-  ],
-  "correctionBrief": "instrução consolidada para reenvio ao worker (se não aprovado)",
-  "feedback": "mensagem curta e direta para a Gabi (aprovado ou o que será corrigido)"
-}`;
-
-export const BRAIN_PLANNING_PROMPT = `Você está na fase de planejamento criativo. Com base na conversa e no briefing refinado, monte o plano criativo estruturado.
-
-Responda APENAS com JSON no formato:
-{
-  "reasoning": "sua pausa de raciocínio avaliando o contexto e decidindo a melhor abordagem",
-  "objective": "objetivo claro da peça em 1 frase",
-  "narrativeStructure": "como a história se desenvolve nos slides",
-  "visualDirection": "direção visual específica (não genérica)",
-  "toneAndVoice": "tom e voz do conteúdo",
-  "slideCount": number,
-  "contentOutline": [
-    {
-      "index": 0,
-      "purpose": "papel deste slide na narrativa",
-      "keyMessage": "mensagem central do slide",
-      "suggestedContent": "sugestão de texto/conteúdo",
-      "visualHint": "dica visual específica para este slide"
-    }
-  ],
-  "qualityCriteria": ["critério 1", "critério 2", "critério 3"]
-}`;
-
 /**
  * Acrescentado ao prompt do chat só nas marcas com o cérebro do Designer ligado.
  * Sobrepõe o checklist pré-geração acima: aqui a foto é sempre real e fornecida.
@@ -200,3 +156,31 @@ export const DESIGNER_BRAIN_CHAT_NOTE = `${PHOTO_RULE_CHAT_NOTE}
 - Texto marcado como aprovado deve ser reproduzido literalmente; fala, contexto e observações internas nunca viram texto na arte.
 - NÃO dispare a geração sem o texto aprovado (a copy de cada slide). Se a pessoa ainda não mandou, peça. Nunca escreva você mesma o texto que vai aparecer na arte.
 - O briefing chega em campos: texto aprovado por slide, fala/contexto não visível e informações internas ou proibidas. O sistema já separa esses campos antes de você ver a mensagem; só o texto aprovado (e o em revisão, como rascunho) vira texto de slide. Nunca peça nem mencione marcas como [APROVADO] ou [FALA] para a pessoa, e não reescreva o texto aprovado. Se a pessoa colar texto fora dos campos, vale como aprovado; se houver dúvida sobre o que é fala ou contexto, pergunte antes de gerar.`;
+
+export function buildBrainSystemPrompt(options: {
+  brainActive: boolean;
+  photoRuleOn: boolean;
+}): string {
+  const realPhotosOnly = options.brainActive || options.photoRuleOn;
+  let prompt = BRAIN_SYSTEM_PROMPT;
+
+  if (realPhotosOnly) {
+    // Evita enviar regras legadas de IA/Unsplash e [GENERATE_IMAGE] que a nota
+    // final contradiz — reduz tokens/turno e elimina conflito no modelo.
+    prompt = prompt
+      .replace(
+        /- \*\*MUITO IMPORTANTE \(CHECKLIST PRÉ-GERAÇÃO\):\*\*[\s\S]*?- Só use o \[DISPATCH\][^\n]*\n/,
+        '- **CHECKLIST PRÉ-GERAÇÃO:** Antes de usar `[DISPATCH]`, confirme o **estilo visual** em conjunto com o **destino da peça** (ex.: link hospedado no Designer vs. exportar para Canva/PDF) usando a tag `[QUESTION]`. NUNCA pergunte sobre "cor de fundo".\n',
+      )
+      .replace(/\n\s*- Você DEVE adicionar ":force-ai", ":unsplash" ou ":unsplash-remix"[^\n]*/, '')
+      .replace(/\n4\. \*\*Gerar Imagem Avulsa[\s\S]*?(?=\n## Estados reais do fluxo)/, '\n');
+  }
+
+  const note = options.brainActive
+    ? DESIGNER_BRAIN_CHAT_NOTE
+    : options.photoRuleOn
+      ? PHOTO_RULE_CHAT_NOTE
+      : '';
+
+  return note ? `${prompt}\n\n${note}` : prompt;
+}

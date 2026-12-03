@@ -1,33 +1,49 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { api, ApiError } from '@/lib/api';
+import { ApiError } from '@/lib/api/client';
+import {
+  fetchBrandCached,
+  invalidateBrandCache,
+  subscribeBrandCache,
+  type CachedBrand,
+} from '@/lib/brand/brandFetchCache';
 import {
   can as canDo,
   isReadOnly as roleIsReadOnly,
   permissionHint,
   type BrandAction,
   type BrandRole,
-} from '@/lib/permissions';
+} from '@/lib/navigation/permissions';
 
 interface BrandPermissions {
+  slug: string;
+  brand: CachedBrand | null;
   role: BrandRole | undefined;
   loading: boolean;
+  error: string;
   /** Pode executar a ação nesta marca? Enquanto carrega, retorna false. */
   can: (action: BrandAction) => boolean;
   /** Atalho: o usuário só consegue ver (VIEWER). */
   readOnly: boolean;
   /** Mensagem para tooltip do controle desabilitado. */
   hint: string;
+  refresh: () => void;
 }
 
 const BrandPermissionsContext = createContext<BrandPermissions | null>(null);
 
+interface BrandState {
+  slug: string | null;
+  brand: CachedBrand | null;
+  role: BrandRole | undefined;
+  error: string;
+}
+
 /**
- * Carrega o papel do usuário na marca uma única vez, no layout, e distribui para as
- * páginas. O backend já devolve `myRole` em GET /brands/:slug — o dado sempre esteve
- * lá, a interface é que o ignorava e oferecia botões que voltavam 403.
+ * Carrega os dados e o papel do usuário na marca uma única vez (com deduplicação de fetch),
+ * no layout, e distribui para as páginas.
  */
 export function BrandPermissionsProvider({
   slug,
@@ -36,58 +52,79 @@ export function BrandPermissionsProvider({
   slug: string;
   children: React.ReactNode;
 }) {
-  const [role, setRole] = useState<BrandRole | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<BrandState>({
+    slug: null,
+    brand: null,
+    role: undefined,
+    error: '',
+  });
+  const [refreshTick, setRefreshTick] = useState(0);
   const router = useRouter();
 
   useEffect(() => {
     if (!slug) return;
     let cancelled = false;
 
-    setLoading(true);
-    api
-      .get<{ myRole?: BrandRole }>(`/brands/${slug}`)
+    fetchBrandCached(slug, { force: refreshTick > 0 })
       .then((brand) => {
-        if (!cancelled) setRole(brand.myRole);
-      })
-      .catch((err) => {
         if (cancelled) return;
-        setRole(undefined);
-        // 403 (sem acesso) e 404 (marca não existe) são definitivos — nenhuma
-        // página de marca funciona sem isto, e antes o usuário ficava preso
-        // numa tela quebrada (ex.: Fábrica presa em "Reconectando..." pra
-        // sempre). Erro de rede/servidor (status 0 ou 5xx) NÃO redireciona:
-        // pode ser transitório, e chutar o usuário pra fora por um blip de
-        // conexão seria pior do que a tela ficar carregando mais um pouco.
+        setState({ slug, brand, role: brand.myRole, error: '' });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setState({
+          slug,
+          brand: null,
+          role: undefined,
+          error: err instanceof Error ? err.message : 'Erro inesperado',
+        });
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
           router.replace('/galeria?erro=marca-invalida');
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
       });
+
+    const unsub = subscribeBrandCache((updatedSlug, updatedBrand) => {
+      if (updatedSlug === slug && !cancelled) {
+        setState({ slug, brand: updatedBrand, role: updatedBrand.myRole, error: '' });
+      }
+    });
 
     return () => {
       cancelled = true;
+      unsub();
     };
-  }, [slug, router]);
+  }, [slug, refreshTick, router]);
+
+  const refresh = useCallback(() => {
+    if (slug) invalidateBrandCache(slug);
+    setRefreshTick((n) => n + 1);
+  }, [slug]);
+
+  const loading = Boolean(slug) && state.slug !== slug;
+  const isCurrent = state.slug === slug;
 
   const value = useMemo<BrandPermissions>(
     () => ({
-      role,
+      slug,
+      brand: isCurrent ? state.brand : null,
+      role: isCurrent ? state.role : undefined,
       loading,
-      // Enquanto carrega, nada é permitido: melhor um botão que aparece habilitado
-      // um instante depois do que um que some na cara do usuário.
-      can: (action) => (loading ? false : canDo(role, action)),
-      readOnly: roleIsReadOnly(role),
-      hint: permissionHint(role),
+      error: isCurrent ? state.error : '',
+      can: (action) => (loading ? false : canDo(isCurrent ? state.role : undefined, action)),
+      readOnly: roleIsReadOnly(isCurrent ? state.role : undefined),
+      hint: permissionHint(isCurrent ? state.role : undefined),
+      refresh,
     }),
-    [role, loading],
+    [slug, isCurrent, state.brand, state.role, state.error, loading, refresh],
   );
 
   return (
     <BrandPermissionsContext.Provider value={value}>{children}</BrandPermissionsContext.Provider>
   );
+}
+
+export function useOptionalBrandContext(): BrandPermissions | null {
+  return useContext(BrandPermissionsContext);
 }
 
 export function useBrandPermissions(): BrandPermissions {

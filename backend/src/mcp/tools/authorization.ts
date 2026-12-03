@@ -1,4 +1,4 @@
-import prisma from '../../lib/prisma.js';
+import prisma from '../../infra/prisma.js';
 import { ROLES_FOR_SCOPE, type BrandMode, type McpScope } from '../config.js';
 import type { BrandGrant } from './types.js';
 

@@ -1,19 +1,49 @@
 # Designer Assinatura
 
-O **Designer Assinatura** é uma ferramenta corporativa interna desenvolvida para otimizar e escalar a entrega de criativos visuais (apresentações, propostas comerciais e posts) para o contrato de serviços **Assinatura**.
+O **Designer Assinatura** é uma ferramenta interna do contrato **Assinatura** para produzir criativos visuais (apresentações, propostas e posts) com IA. Não é um SaaS: não há planos, cobrança nem self-service.
 
-O sistema integra a orquestração inteligente de modelos de Inteligência Artificial (Google Gemini) a um editor visual interativo baseado no formato declarativo `DesignIR`, permitindo a co-criação rápida e exportação automatizada para o Canva de marcas parceiras.
+O sistema orquestra modelos Google Gemini para gerar decks no formato `html-design`, oferece um editor visual com histórico de versões, uma Biblioteca de Mídia por marca, um servidor MCP para agentes externos e entrega a arte pronta para o Canva via fila assíncrona.
 
 ---
 
-## 📚 Guias e Documentação
+## 🧱 Stack
 
-Para facilitar a colaboração e a engenharia do projeto, a documentação está organizada nas seguintes frentes:
+| Camada | Tecnologias |
+|---|---|
+| **Backend** (`backend/`) | Node.js, Express, TypeScript (ESM), Prisma + PostgreSQL, Redis, BullMQ, Puppeteer Cluster, servidor MCP (OAuth 2.1) |
+| **Frontend** (`frontend/`) | Next.js 16 (App Router), React 19, TypeScript, CSS Modules |
+| **IA** | Google Gemini (planner, artista, revisor, Cérebro do Designer) |
+| **Armazenamento** | Cloudflare R2 |
 
-### 👥 Para Usuários, designers e Clientes
-- **[Manual do Usuário](file:///d:/C%C3%B3digos/Tzolkin/Projetos/Projeto%20Assinatura/designer/docs/manual_do_usuario.md):** Guia prático ensinando a utilizar todas as funções ativas do aplicativo (Fábrica de IA, Canvas do Editor Visual, Biblioteca de Mídias, Histórico de Versões, Equipe e Exportação Canva).
+### Organização do código
 
-### 🛠️ Para Desenvolvedores e Engenheiros
-- **[Documentação Técnica](file:///d:/C%C3%B3digos/Tzolkin/Projetos/Projeto%20Assinatura/designer/docs/documentacao_tecnica.md):** Detalhamento arquitetural, modelo de banco, controle de sessões no Redis, renderização em cluster de Puppeteer, filas BullMQ e segurança multitenant (RBAC).
-- **[Diretrizes do Projeto (GEMINI.md)](file:///d:/C%C3%B3digos/Tzolkin/Projetos/Projeto%20Assinatura/designer/GEMINI.md):** Regras técnicas fundamentais, padrões de codificação e premissas de negócios essenciais que devem ser respeitadas sem exceção.
-- **[Roadmap Técnico (ROADMAP.md)](file:///d:/C%C3%B3digos/Tzolkin/Projetos/Projeto%20Assinatura/designer/docs/ROADMAP.md):** Histórico de status, fases de entregáveis técnicos e pendências do produto.
+- `backend/src/` em pastas de domínio: `infra/`, `ai/`, `auth/`, `brand/`, `designerBrain/`, `design/`, `media/`, `export/`, `studio/`, `integrations/`, `agents/`, `mcp/`, `routes/`, `middleware/` — testes espelhados em `backend/src/__tests__/<domínio>/`.
+- `frontend/src/` com `types/`, `hooks/`, `lib/{api,brand,design,format,navigation,studio}/`, `components/<área>/` (kebab-case) e `styles/`.
+
+---
+
+## 🚀 Comandos
+
+```bash
+# Backend
+cd backend
+pnpm install
+pnpm run lint && pnpm run build && pnpm test
+
+# Frontend
+cd frontend
+pnpm install
+pnpm exec tsc --noEmit && pnpm run build && pnpm test
+```
+
+---
+
+## 📚 Documentação
+
+- **[Checklist de Finalização](docs/CHECKLIST-FINALIZACAO.md)** — passo a passo simples (Blocos 0 → 7) do que falta para fechar o sistema.
+- **[Auditoria técnica e consultoria (2026-12-01)](docs/audits/2026-12-01-auditoria-e-consultoria.md)** — riscos priorizados e roadmap técnico.
+- **[Índice da documentação](docs/README.md)** — catálogo completo de docs.
+- **[Plano de consolidação](docs/architecture/PLANO-CONSOLIDACAO.md)** — plano canônico de arquitetura.
+- **[Designer como servidor MCP](docs/architecture/MCP-DESIGNER.md)** — OAuth, ferramentas e segurança.
+- **[Diretrizes do projeto (GEMINI.md)](GEMINI.md)** — regras técnicas e de produto obrigatórias.
+- **[Migrações do banco](backend/prisma/MIGRATIONS.md)** — procedimento seguro de schema.

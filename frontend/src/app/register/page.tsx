@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Mail, Lock, User as UserIcon } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import { isSafeRedirectPath, setAuthSession } from '@/lib/api/authSession';
 import styles from '../login/login.module.css';
 
 function RegisterContent() {
@@ -36,7 +37,7 @@ function RegisterContent() {
     setLoading(true);
 
     try {
-      const { api } = await import('@/lib/api');
+      const { api } = await import('@/lib/api/client');
 
       const response = await api.post<{ user: { id: string; email: string }; token: string }>(
         '/auth/register',
@@ -45,11 +46,10 @@ function RegisterContent() {
       );
 
       const { token } = response;
-      localStorage.setItem('auth_token', token);
-      document.cookie = `auth_token=${token}; path=/; max-age=604800`; // 7 dias
+      setAuthSession(token);
 
       // Redireciona para o projeto/página de destino solicitada ou para a galeria
-      if (redirectTo && redirectTo.startsWith('/')) {
+      if (isSafeRedirectPath(redirectTo) && !redirectTo.includes('\\')) {
         router.push(redirectTo);
       } else {
         router.push('/galeria');

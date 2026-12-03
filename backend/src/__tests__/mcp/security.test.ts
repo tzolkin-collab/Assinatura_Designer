@@ -1,13 +1,13 @@
 // Segurança do conector MCP: segredo nunca em claro (store e logs), rate limit, texto não
 // confiável escapado e módulo realmente desligado por padrão.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import cors from 'cors';
 import express from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { sha256Hex } from '../../mcp/auth/crypto';
 import { loadMcpConfig } from '../../mcp/config';
-import { mountMcp } from '../../mcp';
+import { mountMcp } from '../../mcp/index';
 import {
   CHATGPT_REDIRECT,
   authorize,

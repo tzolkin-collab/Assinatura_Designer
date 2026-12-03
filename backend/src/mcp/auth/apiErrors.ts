@@ -1,5 +1,5 @@
 import type { ErrorRequestHandler } from 'express';
-import { logger } from '../../lib/logger.js';
+import { logger } from '../../infra/logger.js';
 
 /**
  * Tratamento de erro da API do usuário do conector (`/api/mcp/*`).

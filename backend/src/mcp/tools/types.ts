@@ -50,6 +50,8 @@ export interface ToolOutput {
   text: string;
   /** Dados estruturados; precisam casar com o `outputSchema` da ferramenta. */
   structured: Record<string, unknown>;
+  /** Imagens para o modelo VER (ex.: o slide renderizado). Vão como blocos `image` depois do texto. */
+  images?: Array<{ data: string; mimeType: 'image/png' | 'image/jpeg' }>;
 }
 
 /** Erro "esperado" do domínio: a mensagem é segura para o modelo/usuário ver. */

@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { getApiErrorMessage } from '@/lib/api';
+import { getApiErrorMessage } from '@/lib/api/client';
 import {
   BRAND_SCOPE,
   EDIT_ALL_SCOPE,
@@ -16,7 +16,7 @@ import {
   plainText,
   roleLabel,
   type ConsentRequest,
-} from '@/lib/mcp';
+} from '@/lib/navigation/mcp';
 import Button from '@/components/ui/Button';
 import styles from './consent.module.css';
 
@@ -40,7 +40,6 @@ function ConsentContent() {
 
   useEffect(() => {
     if (!requestId) {
-      setState('gone');
       return;
     }
     let alive = true;
@@ -70,6 +69,8 @@ function ConsentContent() {
     };
   }, [requestId]);
 
+  const effectiveState = !requestId ? 'gone' : state;
+
   // Quem decide é o usuário: as opções de escrita aparecem mesmo que o agente tenha pedido só leitura
   // (alguns, como o Claude ao conectar por URL, pedem só leitura). `asked*` só alimenta o aviso.
   const askedWrite = Boolean(data?.scopes.includes(WRITE_SCOPE) || data?.scopes.includes(EDIT_ALL_SCOPE));
@@ -86,14 +87,15 @@ function ConsentContent() {
     });
   }, [data, writing]);
 
-  // Trocar para "ver e salvar" desmarca as marcas em que a pessoa não pode escrever.
-  useEffect(() => {
-    if (!writing || !data) return;
-    setSelected((prev) => {
-      const next = new Set([...prev].filter((slug) => data.brands.find((b) => b.slug === slug)?.canWrite));
-      return next.size === prev.size ? prev : next;
-    });
-  }, [writing, data]);
+  const selectAccess = (nextAccess: Access) => {
+    setAccess(nextAccess);
+    if (nextAccess !== 'read' && data) {
+      setSelected((prev) => {
+        const next = new Set([...prev].filter((slug) => data.brands.find((b) => b.slug === slug)?.canWrite));
+        return next.size === prev.size ? prev : next;
+      });
+    }
+  };
 
   const toggle = (slug: string) =>
     setSelected((prev) => {
@@ -127,7 +129,7 @@ function ConsentContent() {
     }
   };
 
-  if (state === 'loading') {
+  if (effectiveState === 'loading') {
     return (
       <main className={styles.page}>
         <p className={styles.muted}>Carregando o pedido…</p>
@@ -135,13 +137,13 @@ function ConsentContent() {
     );
   }
 
-  if (state === 'gone' || state === 'error' || !data) {
+  if (effectiveState === 'gone' || effectiveState === 'error' || !data) {
     return (
       <main className={styles.page}>
         <div className={styles.column}>
-          <h1 className={styles.title}>{state === 'error' ? 'Não foi possível abrir o pedido' : 'Este pedido não vale mais'}</h1>
+          <h1 className={styles.title}>{effectiveState === 'error' ? 'Não foi possível abrir o pedido' : 'Este pedido não vale mais'}</h1>
           <p className={styles.lead}>
-            {state === 'error'
+            {effectiveState === 'error'
               ? error
               : 'Ele expirou, já foi usado ou o link está incompleto. Volte ao agente e peça a conexão de novo.'}
           </p>
@@ -246,7 +248,7 @@ function ConsentContent() {
             </p>
           )}
           <label className={styles.option}>
-            <input type="radio" name="access" checked={access === 'read'} onChange={() => setAccess('read')} />
+            <input type="radio" name="access" checked={access === 'read'} onChange={() => selectAccess('read')} />
             <span className={styles.optionText}>
               <span>Só ver</span>
               <span className={styles.optionHint}>Lê o kit da marca e as peças existentes.</span>
@@ -254,7 +256,7 @@ function ConsentContent() {
           </label>
           {wantsWrite && (
             <label className={styles.option}>
-              <input type="radio" name="access" checked={access === 'write'} onChange={() => setAccess('write')} />
+              <input type="radio" name="access" checked={access === 'write'} onChange={() => selectAccess('write')} />
               <span className={styles.optionText}>
                 <span>Ver e salvar peças</span>
                 <span className={styles.optionHint}>
@@ -266,7 +268,7 @@ function ConsentContent() {
           )}
           {wantsEditAll && (
             <label className={styles.option}>
-              <input type="radio" name="access" checked={access === 'edit_all'} onChange={() => setAccess('edit_all')} />
+              <input type="radio" name="access" checked={access === 'edit_all'} onChange={() => selectAccess('edit_all')} />
               <span className={styles.optionText}>
                 <span>Ver e editar todas as peças</span>
                 <span className={styles.optionHint}>

@@ -6,3 +6,10 @@ dist
 npm-debug.log
 Dockerfile
 .dockerignore
+scripts/
+docs/
+src/__tests__/
+pptx-export/
+*.pptx
+*.png
+canva.doc

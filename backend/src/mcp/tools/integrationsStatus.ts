@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import prisma from '../../lib/prisma.js';
+import { getUserIntegrationsStatus } from '../../integrations/integrationsStatus.js';
 import { READ_SCOPE } from '../config.js';
 import type { McpToolDefinition } from './types.js';
 
@@ -24,23 +24,13 @@ export const getIntegrationsStatusTool: McpToolDefinition<typeof inputSchema, ty
   outputSchema,
 
   async handler(ctx) {
-    const user = await prisma.user.findUnique({
-      where: { id: ctx.userId },
-      select: { canvaAccessToken: true, canvaTokenExpiry: true, googleAccessToken: true, asanaToken: true },
-    });
-
-    // Só booleanos e a data de validade: o token em si nunca sai do servidor.
-    const canvaConnected = !!(user?.canvaAccessToken && user.canvaAccessToken.length > 0);
-    const structured = {
-      canva: { connected: canvaConnected, expiresAt: canvaConnected && user?.canvaTokenExpiry ? user.canvaTokenExpiry.toISOString() : null },
-      google: { connected: !!user?.googleAccessToken },
-      asana: { connected: !!user?.asanaToken },
-    };
+    const status = await getUserIntegrationsStatus(ctx.userId);
+    const structured = { ...status };
     const yes = (b: boolean) => (b ? 'conectado' : 'não conectado');
     const text = [
-      `Canva: ${yes(structured.canva.connected)}${structured.canva.expiresAt ? ` (acesso vence em ${structured.canva.expiresAt})` : ''}`,
-      `Google Drive: ${yes(structured.google.connected)}`,
-      `Asana: ${yes(structured.asana.connected)}`,
+      `Canva: ${yes(status.canva.connected)}${status.canva.expiresAt ? ` (acesso vence em ${status.canva.expiresAt})` : ''}`,
+      `Google Drive: ${yes(status.google.connected)}`,
+      `Asana: ${yes(status.asana.connected)}`,
       'Para conectar, o usuário abre Configurações > Integrações no Designer.',
     ].join('\n');
     return { text, structured };

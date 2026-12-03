@@ -1,6 +1,6 @@
 // Agente-agnóstico: presets de cliente (ChatGPT, Claude), lista explícita e modo aberto para agentes
 // ainda sem redirect conhecido (ex.: Gemini Spark). O que NÃO pode mudar: segredo, PKCE e consentimento.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { describe, expect, it } from 'vitest';
 import { loadMcpConfig } from '../../mcp/config';
 import { CLIENT_PRESETS, resolveClientPresets } from '../../mcp/clients';

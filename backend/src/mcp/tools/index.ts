@@ -10,6 +10,8 @@ import { listBrandsTool } from './listBrands.js';
 import { listDesignsTool } from './listDesigns.js';
 import { endFrontendSessionTool, startFrontendSessionTool } from './frontendSession.js';
 import { getPhotoSlotsTool, setSlidePhotoTool } from './photoSlots.js';
+import { renderSlidesTool } from './renderSlides.js';
+import { setLiveMotionTool } from './setLiveMotion.js';
 import { savePresentationTool } from './savePresentation.js';
 import { updateSlideTool } from './updateSlide.js';
 import { uploadAssetTool } from './uploadAsset.js';
@@ -25,14 +27,14 @@ import { createVersionTool, listVersionsTool, restoreVersionTool } from './versi
  * entrega o contexto (brief), valida, confere o texto, guarda e mostra no editor.
  *
  *  - leitura (`designer.read`): list_brands, get_brand_kit, get_designer_brief, list_designs, get_design,
- *    get_brand_profile, list_assets, list_versions, get_photo_slots, get_integrations_status;
+ *    render_slides, get_brand_profile, list_assets, list_versions, get_photo_slots, get_integrations_status;
  *  - escrita (`designer.write`): save_presentation, update_slide, create_version, restore_version,
  *    set_slide_photo, upload_asset;
  *  - ficha da marca (`designer.brand`): update_brand_profile;
  *  - saída (`designer.export`): export_file, get_export_status, export_to_canva, get_canva_export_status;
  *  - navegador somente leitura (`designer.preview`): start_frontend_session, end_frontend_session.
  *
- * O plano completo (52 ferramentas, escopos e ordem) está em docs/MCP-DESIGNER-PLANO-FERRAMENTAS.md.
+ * O plano completo (52 ferramentas, escopos e ordem) está em docs/architecture/MCP-DESIGNER-PLANO-FERRAMENTAS.md.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const MCP_TOOLS: readonly McpToolDefinition<any, any>[] = [
@@ -41,6 +43,7 @@ export const MCP_TOOLS: readonly McpToolDefinition<any, any>[] = [
   getDesignerBriefTool,
   listDesignsTool,
   getDesignTool,
+  renderSlidesTool,
   getBrandProfileTool,
   listAssetsTool,
   listVersionsTool,
@@ -48,6 +51,7 @@ export const MCP_TOOLS: readonly McpToolDefinition<any, any>[] = [
   getIntegrationsStatusTool,
   savePresentationTool,
   updateSlideTool,
+  setLiveMotionTool,
   createVersionTool,
   restoreVersionTool,
   setSlidePhotoTool,

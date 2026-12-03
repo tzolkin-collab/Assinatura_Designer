@@ -1,49 +1,61 @@
-'use client';
+import type { Metadata } from 'next';
+import { API_BASE } from '@/lib/api/client';
+import type { PublicPresentation } from '@/lib/design/presentationHosting';
+import PublicPresentationClient from './PublicPresentationClient';
 
-import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
-import { fetchPublicPresentation, type PublicPresentation } from '@/lib/presentationHosting';
-import { getApiErrorMessage } from '@/lib/api';
-import type { HtmlDesignPostContent } from '@/lib/designContent';
-import PresentationViewer from '@/components/PresentationViewer/PresentationViewer';
-import styles from './apresentacao.module.css';
-
-export default function ApresentacaoPublicaPage() {
-  const params = useParams();
-  const slug = params.slug as string;
-
-  const [data, setData] = useState<PublicPresentation | null>(null);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetchPublicPresentation(slug)
-      .then(setData)
-      .catch((e: unknown) => setError(getApiErrorMessage(e, 'Esta apresentação não está disponível.')))
-      .finally(() => setLoading(false));
-  }, [slug]);
-
-  if (loading) {
-    return <div className={styles.status}>Carregando…</div>;
+async function loadPublicPresentationServer(slug: string): Promise<PublicPresentation | null> {
+  try {
+    const res = await fetch(`${API_BASE}/public/presentations/${encodeURIComponent(slug)}`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json().catch(() => null)) as
+      | PublicPresentation
+      | { data?: PublicPresentation }
+      | null;
+    if (!json || typeof json !== 'object') return null;
+    const payload = 'data' in json && json.data ? json.data : (json as PublicPresentation);
+    return payload?.content ? payload : null;
+  } catch {
+    return null;
   }
+}
 
-  if (error || !data || !data.content) {
-    return (
-      <div className={styles.status}>
-        <p>{error || 'Apresentação não encontrada.'}</p>
-      </div>
-    );
-  }
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const data = await loadPublicPresentationServer(slug);
+  const title = data?.name?.trim() || 'Apresentação — Designer Assinatura';
+  const description = data?.name?.trim()
+    ? `Apresentação: ${data.name.trim()}`
+    : 'Apresentação hospedada no Designer Assinatura.';
 
-  return (
-    <PresentationViewer
-      slug={slug}
-      name={data.name}
-      content={data.content as HtmlDesignPostContent}
-      hostingConfig={data.hostingConfig}
-      isOwner={data.isOwner}
-      postId={data.postId}
-      chatEnabledInitial={data.chat.enabled}
-    />
-  );
+  return {
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      type: 'website',
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+    },
+  };
+}
+
+export default async function ApresentacaoPublicaPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const initialData = await loadPublicPresentationServer(slug);
+  return <PublicPresentationClient slug={slug} initialData={initialData} />;
 }

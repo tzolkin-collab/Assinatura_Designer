@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import prisma from '../../lib/prisma.js';
-import { restorePostVersion, snapshotPost } from '../../lib/postVersions.js';
+import prisma from '../../infra/prisma.js';
+import { restorePostVersion, snapshotPost } from '../../design/postVersions.js';
 import { READ_SCOPE, WRITE_SCOPE } from '../config.js';
 import { editorUrl, loadMutableDesign, loadReadableDesign } from './designs.js';
 import { ToolUserError, type McpToolDefinition } from './types.js';

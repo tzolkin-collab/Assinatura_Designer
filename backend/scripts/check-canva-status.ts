@@ -1,5 +1,5 @@
 import '../src/config';
-import prisma from '../src/lib/prisma';
+import prisma from '../src/infra/prisma';
 
 async function main() {
   const userId = process.argv[2];

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Response } from 'express';
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js';
 import {
@@ -15,10 +15,10 @@ import type {
   OAuthTokenRevocationRequest,
   OAuthTokens,
 } from '@modelcontextprotocol/sdk/shared/auth.js';
-import { logger } from '../../lib/logger.js';
+import { logger } from '../../infra/logger.js';
 import { isMcpScope, MCP_SCOPES, normalizeScopes, type McpConfig, type McpScope } from '../config.js';
-import type { GrantFamily, McpOAuthStore } from '../store.js';
-import { TTL } from './constants.js';
+import type { GrantFamily, McpOAuthStore, RefreshLeewayEntry } from '../store.js';
+import { DEFAULT_CONNECTION_MAX_AGE_DAYS, TTL } from './constants.js';
 import {
   newAccessToken,
   newRefreshToken,
@@ -67,6 +67,41 @@ const IGNORED_SCOPES = new Set(['offline_access']);
 /** Mensagem única para "código inexistente, expirado, de outro cliente ou reusado". */
 const BAD_CODE = 'Código de autorização inválido, expirado ou já utilizado.';
 const BAD_REFRESH = 'Refresh token inválido, expirado ou já utilizado.';
+
+interface PlainRefreshLeeway {
+  familyId: string;
+  clientId: string;
+  tokens: OAuthTokens;
+}
+
+function leewayKey(rawRefreshToken: string): Buffer {
+  return createHash('sha256').update('mcp-leeway:').update(rawRefreshToken).digest();
+}
+
+function encryptLeeway(rawRefreshToken: string, entry: PlainRefreshLeeway): RefreshLeewayEntry {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', leewayKey(rawRefreshToken), iv);
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(entry), 'utf8'), cipher.final()]);
+  return {
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: ciphertext.toString('base64'),
+  };
+}
+
+function decryptLeeway(rawRefreshToken: string, stored: RefreshLeewayEntry): PlainRefreshLeeway | undefined {
+  try {
+    const decipher = createDecipheriv('aes-256-gcm', leewayKey(rawRefreshToken), Buffer.from(stored.iv, 'base64'));
+    decipher.setAuthTag(Buffer.from(stored.tag, 'base64'));
+    const plain = Buffer.concat([
+      decipher.update(Buffer.from(stored.data, 'base64')),
+      decipher.final(),
+    ]).toString('utf8');
+    return JSON.parse(plain) as PlainRefreshLeeway;
+  } catch {
+    return undefined;
+  }
+}
 
 export class DesignerOAuthProvider implements OAuthServerProvider {
   private readonly store: McpOAuthStore;
@@ -233,6 +268,15 @@ export class DesignerOAuthProvider implements OAuthServerProvider {
 
     const consumed = await this.store.consumeRefreshToken(tokenHash);
     if (consumed.status === 'reused') {
+      const sealedLeeway = await this.store.getRefreshLeeway(tokenHash);
+      const leeway = sealedLeeway ? decryptLeeway(refreshToken, sealedLeeway) : undefined;
+      if (leeway && leeway.clientId === client.client_id) {
+        const aliveFamily = await this.store.getFamily(leeway.familyId);
+        if (aliveFamily && !this.isFamilyMaxAgeExpired(aliveFamily)) {
+          logger.info('mcp.oauth.refresh_leeway_hit', { clientId: client.client_id, familyId: aliveFamily.id });
+          return leeway.tokens;
+        }
+      }
       await this.store.revokeFamily(consumed.familyId);
       logger.warn('mcp.oauth.refresh_reuse', { clientId: client.client_id, familyId: consumed.familyId });
       throw new InvalidGrantError(BAD_REFRESH);
@@ -248,11 +292,25 @@ export class DesignerOAuthProvider implements OAuthServerProvider {
     }
     const family = await this.store.getFamily(record.familyId);
     if (!family) throw new InvalidGrantError(BAD_REFRESH); // família revogada
+    if (this.isFamilyMaxAgeExpired(family)) {
+      await this.store.revokeFamily(family.id);
+      logger.info('mcp.oauth.connection_max_age_expired', { clientId: client.client_id, familyId: family.id });
+      throw new InvalidGrantError(BAD_REFRESH);
+    }
 
     await this.store.extendFamily(family.id);
     await this.store.touchClient(client.client_id);
     const granted = requested.length > 0 ? normalizeScopes(requested.filter(isMcpScope) as McpScope[]) : family.scopes;
-    return this.issueTokens(family, granted);
+    const tokens = await this.issueTokens(family, granted);
+    await this.store.saveRefreshLeeway(
+      tokenHash,
+      encryptLeeway(refreshToken, {
+        familyId: family.id,
+        clientId: client.client_id,
+        tokens,
+      }),
+    );
+    return tokens;
   }
 
   /**
@@ -270,6 +328,10 @@ export class DesignerOAuthProvider implements OAuthServerProvider {
     // na hora, mesmo com o access token ainda dentro do prazo.
     const family = await this.store.getFamily(record.familyId);
     if (!family) throw new InvalidTokenError('Token revogado.');
+    if (this.isFamilyMaxAgeExpired(family)) {
+      await this.store.revokeFamily(family.id);
+      throw new InvalidTokenError('Conexao expirada.');
+    }
 
     // Audiência (RFC 8707): defesa em profundidade. O store só contém tokens emitidos
     // para o nosso recurso, mas a checagem é barata e é o que impede um token de outro
@@ -326,6 +388,11 @@ export class DesignerOAuthProvider implements OAuthServerProvider {
    * recurso, e o token sai SEMPRE com a audiência canônica (`config.resourceUrl`),
    * qualquer que seja o apelido que o cliente tenha usado.
    */
+  private isFamilyMaxAgeExpired(family: GrantFamily): boolean {
+    const maxAgeMs = DEFAULT_CONNECTION_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
+    return this.now() - family.createdAt >= maxAgeMs;
+  }
+
   private isOwnResource(value: string | URL): boolean {
     return sameResource(value, this.config.resourceUrl) || sameResource(value, this.config.issuer);
   }

@@ -1,5 +1,5 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
 import type { AuthRequest } from '../middleware/auth.js';
 
 export const notificationsRouter = Router();

@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import PublishedPresentationsView from '@/components/PublishedPresentations/PublishedPresentationsView';
-import { api, getApiErrorMessage } from '@/lib/api';
-import { unpublishPost } from '@/lib/presentationHosting';
-import type { PublishedPost } from '@/lib/publishedPresentations';
+import PublishedPresentationsView from '@/components/published-presentations/PublishedPresentationsView';
+import { api, getApiErrorMessage } from '@/lib/api/client';
+import { unpublishPost } from '@/lib/design/presentationHosting';
+import type { PublishedPost } from '@/lib/brand/publishedPresentations';
 
 export default function ApresentacoesPublicadasPage() {
   const params = useParams();

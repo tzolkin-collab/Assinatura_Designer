@@ -2,21 +2,19 @@
 
 import { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Loader2, PlugZap } from 'lucide-react';
+import { ArrowLeft, Loader2 } from 'lucide-react';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
-import { api, getApiErrorMessage } from '@/lib/api';
+import type { UserProfile as BaseUserProfile } from '@/types';
+import { api, getApiErrorMessage } from '@/lib/api/client';
 import PageHeader from '@/components/ui/PageHeader';
 import Card from '@/components/ui/Card';
-import Button from '@/components/ui/Button';
+import { showToast, confirmAction } from '@/components/ui/AppFeedbackProvider';
 import styles from '../configuracoes.module.css';
-import AgentesDeIA from './AgentesDeIA';
+import AgentesDeIA from '../../../components/integrations/AiAgentsSection';
+import ProviderKeysSection from '@/components/integrations/ProviderKeysSection';
 
-interface UserProfile {
-  id: string;
-  name: string;
-  email: string;
-  role: 'ADMIN' | 'DESIGNER';
+interface UserProfile extends BaseUserProfile {
   connections: {
     asana: boolean;
     googleDrive: boolean;
@@ -25,20 +23,27 @@ interface UserProfile {
 }
 
 function IntegracoesContent() {
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [successMsg, setSuccessMsg] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
-
   const searchParams = useSearchParams();
   const connected = searchParams.get('connected');
   const canvaError = searchParams.get('canva_error');
 
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [successMsg, setSuccessMsg] = useState(() => {
+    if (connected === 'asana') return 'Integração com o Asana realizada com sucesso!';
+    if (connected === 'canva') return 'Integração com o Canva realizada com sucesso!';
+    if (connected === 'google') return 'Integração com o Google Drive realizada com sucesso!';
+    return '';
+  });
+  const [errorMsg, setErrorMsg] = useState(() =>
+    canvaError === 'session_expired'
+      ? 'Sua sessão do Canva expirou. Conecte novamente para continuar exportando.'
+      : '',
+  );
+
   const loadProfile = async () => {
     try {
-      setLoading(true);
-      setErrorMsg('');
       const data = await api.get<UserProfile>('/settings/perfil');
       setProfile(data);
     } catch (err) {
@@ -50,21 +55,32 @@ function IntegracoesContent() {
   };
 
   useEffect(() => {
-    loadProfile();
-    if (connected === 'asana') {
-      setSuccessMsg('Integração com o Asana realizada com sucesso!');
-    } else if (connected === 'canva') {
-      setSuccessMsg('Integração com o Canva realizada com sucesso!');
-    } else if (connected === 'google') {
-      setSuccessMsg('Integração com o Google Drive realizada com sucesso!');
-    }
-    if (canvaError === 'session_expired') {
-      setErrorMsg('Sua sessão do Canva expirou. Conecte novamente para continuar exportando.');
-    }
-  }, [connected, canvaError]);
+    let cancelled = false;
+    api
+      .get<UserProfile>('/settings/perfil')
+      .then((data) => {
+        if (!cancelled) setProfile(data);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error(err);
+        setErrorMsg('Não foi possível carregar as conexões de integrações.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleDisconnect = async (provider: 'asana' | 'google' | 'canva') => {
-    if (!confirm(`Deseja desconectar a integração do ${provider.toUpperCase()}?`)) return;
+    const confirmed = await confirmAction(`Deseja desconectar a integração do ${provider.toUpperCase()}?`, {
+      title: 'Desconectar integração',
+      confirmLabel: 'Desconectar',
+      danger: true,
+    });
+    if (!confirmed) return;
     setErrorMsg('');
     setSuccessMsg('');
     setActionLoading(true);
@@ -87,7 +103,7 @@ function IntegracoesContent() {
       window.location.href = url;
     } catch (err) {
       console.error(err);
-      alert('Falha ao iniciar conexão com Asana.');
+      showToast('Falha ao iniciar conexão com Asana.', 'error');
     }
   };
 
@@ -107,7 +123,7 @@ function IntegracoesContent() {
       window.location.href = url;
     } catch (err) {
       console.error(err);
-      alert('Falha ao iniciar conexão com Google Drive.');
+      showToast('Falha ao iniciar conexão com Google Drive.', 'error');
     }
   };
 
@@ -128,7 +144,7 @@ function IntegracoesContent() {
       </Link>
 
       <PageHeader
-        title="Minhas Integrações"
+        title="Integrações"
         description="Contas que o Designer usa para importar material e exportar peças, e os agentes de IA que podem desenhar por você."
       />
 
@@ -137,7 +153,7 @@ function IntegracoesContent() {
 
       <AgentesDeIA />
 
-      <h2 style={{ margin: '32px 0 0', fontSize: '16px', fontWeight: 700, color: 'var(--color-text)' }}>Contas conectadas</h2>
+      <h2 style={{ margin: '32px 0 0', fontSize: '16px', fontWeight: 600, color: 'var(--color-text)' }}>Contas conectadas</h2>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '24px', marginTop: '12px' }}>
         <Card variant="section" padding="md">
           <div className={styles.integrationList}>
@@ -240,6 +256,8 @@ function IntegracoesContent() {
           </div>
         </Card>
       </div>
+
+      <ProviderKeysSection />
     </div>
   );
 }

@@ -2,28 +2,34 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowUp, Paperclip, Sparkles, Wifi, WifiOff, X, MessageSquarePlus, Check, Loader2, StopCircle } from 'lucide-react';
-import { AdviceList } from '@/components/Fabrica/AdviceList';
-import { decideEnterAction, isSessionBusy, matchSlashCommand } from '@/lib/advice';
+import { ArrowUp, Paperclip, Sparkles, X, MessageSquarePlus, Check, Loader2, StopCircle } from 'lucide-react';
+import { AdviceList } from '@/components/studio/AdviceList';
+import { decideEnterAction, isSessionBusy, matchSlashCommand } from '@/lib/studio/advice';
 import dynamic from 'next/dynamic';
-const HtmlSlideRenderer = dynamic(() => import('@/components/DesignDocument/HtmlSlideRenderer'), { ssr: false });
-import { type HtmlDesignPostContent } from '@/lib/designContent';
-const AsanaPopup = dynamic(() => import('@/components/Fabrica/AsanaPopup').then(mod => ({ default: mod.AsanaPopup })), { ssr: false });
-const CanvaPopup = dynamic(() => import('@/components/Fabrica/CanvaPopup').then(mod => ({ default: mod.CanvaPopup })), { ssr: false });
-const DrivePopup = dynamic(() => import('@/components/Fabrica/DrivePopup').then(mod => ({ default: mod.DrivePopup })), { ssr: false });
-import { NotificationCard } from '@/components/Fabrica/NotificationCard';
-const FolderPicker = dynamic(() => import('@/components/Fabrica/FolderPicker'), { ssr: false });
-const ArtifactPanel = dynamic(() => import('@/components/Fabrica/ArtifactPanel').then(mod => ({ default: mod.ArtifactPanel })), { ssr: false });
-import { RealtimePreview } from '@/components/Fabrica/RealtimePreview';
-const AiSpendBadge = dynamic(() => import('@/components/AiUsage/AiSpendBadge'), { ssr: false });
-import { ChatMessageRow } from '@/components/Fabrica/ChatMessageRow';
-import SlideThumb from '@/components/DesignDocument/SlideThumb';
-import BriefingPanel from '@/components/Fabrica/BriefingPanel';
-import { composeBriefing, EMPTY_BRIEFING, isBriefingEmpty, type Briefing } from '@/lib/briefing';
-import BrandBundlePanel from '@/components/Fabrica/BrandBundlePanel';
-import { useFabricaWs } from '@/hooks/useFabricaWs';
-import { API_BASE } from '@/lib/api';
+const HtmlSlideRenderer = dynamic(() => import('@/components/design-document/HtmlSlideRenderer'), { ssr: false });
+import { type HtmlDesignPostContent } from '@/lib/design/content';
+const AsanaPopup = dynamic(() => import('@/components/studio/AsanaPopup').then(mod => ({ default: mod.AsanaPopup })), { ssr: false });
+const CanvaPopup = dynamic(() => import('@/components/studio/CanvaPopup').then(mod => ({ default: mod.CanvaPopup })), { ssr: false });
+const DrivePopup = dynamic(() => import('@/components/studio/DrivePopup').then(mod => ({ default: mod.DrivePopup })), { ssr: false });
+import { NotificationCard } from '@/components/studio/NotificationCard';
+const FolderPicker = dynamic(() => import('@/components/studio/FolderPicker'), { ssr: false });
+const ArtifactPanel = dynamic(() => import('@/components/studio/ArtifactPanel').then(mod => ({ default: mod.ArtifactPanel })), { ssr: false });
+import { RealtimePreview } from '@/components/studio/RealtimePreview';
+const AiSpendBadge = dynamic(() => import('@/components/ai-usage/AiSpendBadge'), { ssr: false });
+import { ChatMessageRow } from '@/components/studio/ChatMessageRow';
+import SlideThumb from '@/components/design-document/SlideThumb';
+import BriefingPanel from '@/components/studio/BriefingPanel';
+import CreativeFormatBar, {
+  CREATIVE_FORMAT_OPTIONS,
+  formatDirectiveForPreset,
+  type CreativeFormatPresetId,
+} from '@/components/studio/CreativeFormatBar';
+import { composeBriefing, EMPTY_BRIEFING, isBriefingEmpty, type Briefing } from '@/lib/studio/briefing';
+import BrandBundlePanel from '@/components/studio/BrandBundlePanel';
+import { useFabricaWs } from '@/hooks/useStudioWs';
+import { fetchBrandCached } from '@/lib/brand/brandFetchCache';
 import { useBrandPermissions } from '@/hooks/useBrandPermissions';
+import { confirmAction } from '@/components/ui/AppFeedbackProvider';
 import s from './fabrica.module.css';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -47,7 +53,7 @@ function attachmentPreviewLabel(attachment: Attachment): string {
   return attachment.name;
 }
 
-const BrandbookUploaderModal = dynamic(() => import('@/components/Brandbook/BrandbookUploaderModal'), { ssr: false });
+const BrandbookUploaderModal = dynamic(() => import('@/components/brandbook/BrandbookUploaderModal'), { ssr: false });
 
 const SLASH_COMMANDS = [
   { id: 'brandbook', label: '/brandbook', desc: 'Importar/atualizar Brandbook completo' },
@@ -87,7 +93,6 @@ export default function FabricaPage() {
   const initialSessionId = sessionIdFromUrl || cachedSessionId;
 
   const {
-    phase,
     messages,
     currentDesign,
     workerStatus,
@@ -123,6 +128,16 @@ export default function FabricaPage() {
   // decide o que Enter faz, se o "Pausar e enviar" aparece e o texto do input.
   const busy = isSessionBusy(isStreaming, workerStatus);
 
+  const handleApproveImage = useCallback((url: string) => {
+    const approveMsg = `Adorei a imagem ${url}. Por favor, aplique ela no meu design usando [EDIT].`;
+    sendMessage(approveMsg);
+  }, [sendMessage]);
+
+  const handleRegenerateImage = useCallback((prompt: string) => {
+    const regenMsg = `Pode gerar outra imagem para esse prompt? "${prompt}"`;
+    sendMessage(regenMsg);
+  }, [sendMessage]);
+
   // Persiste a sessão atual no sessionStorage para não perder ao trocar de aba
   useEffect(() => {
     if (sessionId) {
@@ -133,17 +148,21 @@ export default function FabricaPage() {
   // Brand name (for header display)
   const [brandName, setBrandName] = useState('');
   useEffect(() => {
-    const token = localStorage.getItem('auth_token');
-    fetch(`${API_BASE}/brands/${marca}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-      .then(r => r.json())
-      .then((d: { data?: { name?: string } }) => { if (d.data?.name) setBrandName(d.data.name); })
+    let cancelled = false;
+    fetchBrandCached<{ name?: string }>(marca, { requireAuth: 'optional' })
+      .then((d) => { if (!cancelled && d?.name) setBrandName(d.name); })
       .catch(() => {});
+    return () => { cancelled = true; };
   }, [marca]);
 
   // Input state
   const [input, setInput] = useState('');
+  // A Visão geral abre esta tela já no formato pedido ("Nova imagem" → ?formato=ig-single-4x5).
+  // Valor desconhecido cai em "Livre", como se o parâmetro não existisse.
+  const [creativeFormat, setCreativeFormat] = useState<CreativeFormatPresetId>(() => {
+    const pedido = searchParams?.get('formato');
+    return CREATIVE_FORMAT_OPTIONS.find((o) => o.id === pedido)?.id ?? 'auto';
+  });
   const [briefing, setBriefing] = useState<Briefing>(EMPTY_BRIEFING);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachErro, setAttachErro] = useState<string | null>(null);
@@ -170,7 +189,6 @@ export default function FabricaPage() {
   const [showAsana, setShowAsana] = useState(false);
   const [showCanva, setShowCanva] = useState(false);
   const [showDrive, setShowDrive] = useState(false);
-  const [showFolderPicker, setShowFolderPicker] = useState(false);
   const [showBrandbook, setShowBrandbook] = useState(false);
   const [previewSlide, setPreviewSlide] = useState(0);
 
@@ -222,11 +240,18 @@ export default function FabricaPage() {
   // Orientação que ninguém consumiu (geração terminou/expirou no meio) volta para o
   // campo em vez de sumir — "nada se perde" é literal aqui, o texto reaparece pronto
   // para ser reenviado como mensagem normal.
+  const [prevReturnedAdvice, setPrevReturnedAdvice] = useState(returnedAdvice);
+  if (prevReturnedAdvice !== returnedAdvice) {
+    setPrevReturnedAdvice(returnedAdvice);
+    if (returnedAdvice.length > 0) {
+      const bloco = returnedAdvice.map(a => a.text).join('\n');
+      setInput(prev => (prev.trim() ? `${prev}\n${bloco}` : bloco));
+    }
+  }
   useEffect(() => {
     if (returnedAdvice.length === 0) return;
-    const bloco = returnedAdvice.map(a => a.text).join('\n');
-    setInput(prev => (prev.trim() ? `${prev}\n${bloco}` : bloco));
-    clearReturnedAdvice();
+    const t = setTimeout(() => clearReturnedAdvice(), 0);
+    return () => clearTimeout(t);
   }, [returnedAdvice, clearReturnedAdvice]);
 
   // ── Slash menu ──────────────────────────────────────────────────────────────
@@ -300,7 +325,7 @@ export default function FabricaPage() {
 
   // ── Send ────────────────────────────────────────────────────────────────────
 
-  const handleSend = useCallback(() => {
+  const handleSend = useCallback(async () => {
     const text = input.trim();
     if ((!text && isBriefingEmpty(briefing)) || busy) return; // ocupado não envia mensagem normal — vira orientação (handleSendAdvice)
 
@@ -313,6 +338,10 @@ export default function FabricaPage() {
     }
 
     let fullMessage = composeBriefing(text, briefing);
+    const directive = formatDirectiveForPreset(creativeFormat);
+    if (directive && !fullMessage.includes('[FORMATO SOLICITADO:')) {
+      fullMessage = fullMessage ? `${directive}\n\n${fullMessage}` : directive;
+    }
     if (asanaContext.length > 0) {
       fullMessage += `\n\n[Contexto Externo]\n${asanaContext.join('\n\n')}`;
     }
@@ -321,14 +350,17 @@ export default function FabricaPage() {
     if (attachments.length > 0) outboundAttachments.push(...attachments);
     if (asanaAttachments.length > 0) outboundAttachments.push(...asanaAttachments);
 
-    sendMessage(fullMessage, outboundAttachments.length > 0 ? outboundAttachments : undefined);
+    // Se a pessoa não ativar a IA, a mensagem não sai e o que ela escreveu fica no campo.
+    const enviada = await sendMessage(fullMessage, outboundAttachments.length > 0 ? outboundAttachments : undefined);
+    if (!enviada) return;
     setInput('');
+    setCreativeFormat('auto');
     setBriefing(EMPTY_BRIEFING);
     aplicarAnexos([]);
     setAttachErro(null);
     setAsanaAttachments([]);
     setAsanaContext([]);
-  }, [input, briefing, busy, asanaContext, asanaAttachments, attachments, aplicarAnexos, sendMessage, postId, router, marca]);
+  }, [input, creativeFormat, briefing, busy, asanaContext, asanaAttachments, attachments, aplicarAnexos, sendMessage, postId, router, marca]);
 
   // Ocupado + Enter: vira uma orientação (lista "Orientações" acima do campo), não
   // uma mensagem — é o gesto "Aconselhar" da especificação.
@@ -443,18 +475,23 @@ export default function FabricaPage() {
   };
 
   const handleNewConversation = useCallback(() => {
-    if (busy
-      && !window.confirm('Começar uma nova conversa? A geração atual continua no servidor, mas some daqui.')) {
-      return;
-    }
-    resetSession();
-    router.replace(`/${marca}/fabrica`);
-    setInput('');
-    aplicarAnexos([]);
-    setAttachErro(null);
-    setAsanaContext([]);
-    setPreviewSlide(0);
-    setShowAsana(false);
+    void (async () => {
+      if (busy) {
+        const confirmed = await confirmAction(
+          'Começar uma nova conversa? A geração atual continua no servidor, mas some daqui.',
+          { title: 'Iniciar nova conversa', confirmLabel: 'Começar nova' },
+        );
+        if (!confirmed) return;
+      }
+      resetSession();
+      router.replace(`/${marca}/fabrica`);
+      setInput('');
+      aplicarAnexos([]);
+      setAttachErro(null);
+      setAsanaContext([]);
+      setPreviewSlide(0);
+      setShowAsana(false);
+    })();
   }, [busy, resetSession, aplicarAnexos, router, marca]);
 
   const { can, hint: permHint } = useBrandPermissions();
@@ -463,18 +500,7 @@ export default function FabricaPage() {
   const canGenerate = can('generate');
   const canSend = (input.trim().length > 0 || !isBriefingEmpty(briefing)) && canGenerate;
 
-  // ── Phase label ─────────────────────────────────────────────────────────────
-
-  const phaseLabel: Record<string, string> = {
-    listening: 'Escutando',
-    clarifying: 'Refinando',
-    ready: 'Preparando',
-    running: 'Gerando',
-    reviewing: 'Revisando',
-    revising: 'Ajustando',
-    done: 'Concluído',
-    error: 'Erro',
-  };
+  // ── Slash handler ───────────────────────────────────────────────────────────
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -618,14 +644,8 @@ export default function FabricaPage() {
                   key={msg.id}
                   message={msg}
                   isStreamingMsg={isStreaming && isLastAiMsg}
-                  onApproveImage={(url) => {
-                    const approveMsg = `Adorei a imagem ${url}. Por favor, aplique ela no meu design usando [EDIT].`;
-                    sendMessage(approveMsg);
-                  }}
-                  onRegenerateImage={(prompt) => {
-                    const regenMsg = `Pode gerar outra imagem para esse prompt? "${prompt}"`;
-                    sendMessage(regenMsg);
-                  }}
+                  onApproveImage={handleApproveImage}
+                  onRegenerateImage={handleRegenerateImage}
                 />
               );
             })
@@ -663,7 +683,6 @@ export default function FabricaPage() {
               {activeQuestion.previewImages && activeQuestion.previewImages.length > 0 && (
                 <div className={s.questionPreviewGrid}>
                   {activeQuestion.previewImages.map((img, i) => (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <div key={`${img.url}-${i}`} className={s.questionPreviewCard}>
                       <img src={img.url} alt={img.label} className={s.questionPreviewImg} />
                       <span className={s.questionPreviewLabel}>{img.label}</span>
@@ -795,7 +814,7 @@ export default function FabricaPage() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
               {asanaAttachments.map((att, idx) => (
                 <div key={idx} className={s.attachStrip}>
-                  <Paperclip size={11} style={{ color: '#c2410c' }} />
+                  <Paperclip size={11} style={{ color: 'var(--color-text)' }} />
                   <span>{att.name}</span>
                   <button className={s.attachRemove} onClick={() => setAsanaAttachments(prev => prev.filter((_, i) => i !== idx))}><X size={11} /></button>
                 </div>
@@ -804,6 +823,11 @@ export default function FabricaPage() {
           )}
 
           <div className={s.inputWrap}>
+            <CreativeFormatBar
+              value={creativeFormat}
+              onChange={setCreativeFormat}
+              disabled={busy || !canGenerate}
+            />
             {/* Slash command menu */}
             {showSlash && filteredSlash.length > 0 && (
               <div className={s.slashMenu} role="listbox">
@@ -909,7 +933,7 @@ export default function FabricaPage() {
       </aside>
 
       {/* ── Right panel: preview ───────────────────────────────────────────── */}
-      <main className={`${s.previewPanel} ${currentDesign.length === 0 && workerStatus !== 'running' ? s.previewPanelIdle : ''}`}>
+      <section aria-label="Pré-visualização do design" className={`${s.previewPanel} ${currentDesign.length === 0 && workerStatus !== 'running' ? s.previewPanelIdle : ''}`}>
 
         {/* Modo de revisão: configuração PERMANENTE da sessão. Morava dentro do
             card de notificação — some quando o card some, e o usuário perdia o
@@ -923,7 +947,7 @@ export default function FabricaPage() {
               className={`${s.modeBtn} ${reviewMode === 'auto' ? s.modeBtnOn : ''}`}
               onClick={() => setReviewMode('auto')}
               aria-pressed={reviewMode === 'auto'}
-              title="A Fábrica aprova sozinha e segue"
+              title="O agente aprova sozinho e segue"
             >
               Auto
             </button>
@@ -987,9 +1011,11 @@ export default function FabricaPage() {
           <ArtifactPanel
             design={currentDesign[0]}
             postId={postId}
+            brandName={brandName || marca}
             slideIndex={safeSlide}
             slideCount={slideCount}
             gerando={workerStatus === 'running'}
+            onSlideChange={setPreviewSlide}
             onSlideCodeSaved={applySlideLocal}
           >
           <div className={s.previewContent}>
@@ -1081,7 +1107,7 @@ export default function FabricaPage() {
           </div>
           </ArtifactPanel>
         )}
-      </main>
+      </section>
 
       <BrandbookUploaderModal
         slug={marca}

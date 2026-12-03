@@ -2,40 +2,48 @@ import { Router, Response, NextFunction } from 'express';
 import { Readable } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import type { Prisma } from '@prisma/client';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
 import { createError } from '../middleware/errorHandler.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { brandMemberFilter, ANY_MEMBER, EDITORS, FORBIDDEN_MESSAGE } from '../middleware/brandAccess.js';
-import { estimatePostCost, isPostInProgress } from '../lib/generationCost.js';
-import { renderHtmlToPng } from '../lib/htmlRaster.js';
-import { buildSlideDocument, editHtmlSlide } from '../lib/htmlDesign.js';
-import { GoogleGenAI } from '@google/genai';
+import { estimatePostCost, isPostInProgress } from '../ai/generationCost.js';
+import { renderHtmlToPng } from '../export/htmlRaster.js';
+import { buildSlideDocument, editHtmlSlide } from '../design/htmlDesign.js';
+import { getGeminiClient } from '../ai/geminiClient.js';
 import { config } from '../config.js';
-import { generateWithRetry } from '../lib/geminiRetry.js';
-import { extractJsonObject } from '../lib/jsonHelper.js';
-import { resolveBrandContext } from '../lib/brandContext.js';
-import { mergeSlidesIntoPost, syncPostSlides } from '../lib/postHelper.js';
-import { snapshotPost, restorePostVersion } from '../lib/postVersions.js';
-import { applySlideCode } from '../lib/slideEdit.js';
-import { applySlidePhoto } from '../lib/slidePhoto.js';
-import { CanvaNotConnectedError, readCanvaExportStatus, readDeckExportStatus, requestCanvaExport, requestDeckExport, type ExportablePost } from '../lib/exportJobs.js';
-import { withServerOwnedMcp } from '../lib/mcpOwnership.js';
-import { readFinalGate, draftRefusal, withServerOwnedFinalGate } from '../lib/designerBrain/finalGate.js';
-import { listPhotoSlots } from '../lib/photoSlot.js';
-import { enrichAiContext } from '../lib/aiContext.js';
-import { deckExportQueue } from '../lib/queue.js';
-import { publishPost, unpublishPost, type HostingConfig } from '../lib/presentationHosting.js';
-import { setChatEnabled } from '../lib/presentationChat.js';
+import { generateWithRetry } from '../ai/geminiRetry.js';
+import { extractJsonObject } from '../infra/jsonHelper.js';
+import { resolveBrandContext } from '../brand/brandContext.js';
+import { mergeSlidesIntoPost, syncPostSlides } from '../design/postHelper.js';
+import { snapshotPost, restorePostVersion } from '../design/postVersions.js';
+import { applySlideCode } from '../design/slideEdit.js';
+import { MAX_DECK_SLIDES, applySlideStructure, slideStructureSchema } from '../design/slideStructure.js';
+import { applySlideText, slideTextSchema } from '../design/slideText.js';
+import { checkLiveSelectors, liveSlideSchema, sanitizeLiveCss, type LiveDeck } from '../design/liveDeck.js';
+import { resolveSlideEditBrand } from '../design/slideEditContext.js';
+import type { DesignFormat } from '../design/canvasSize.js';
+import { applySlidePhoto } from '../design/slidePhoto.js';
+import { CanvaNotConnectedError, readCanvaExportStatus, readDeckExportStatus, requestCanvaExport, requestDeckExport, type ExportablePost } from '../export/exportJobs.js';
+import { withServerOwnedMcp } from '../design/mcpOwnership.js';
+import { withServerOwnedFinalGate } from '../designerBrain/finalGate.js';
+import { assertDeliverableContent } from '../design/finalGateGuard.js';
+import type { HtmlSlideContent } from '../design/types.js';
+import { listPhotoSlots } from '../design/photoSlot.js';
+import { enrichAiContext } from '../ai/aiContext.js';
+import { deckExportQueue } from '../infra/queue.js';
+import { publishPost, unpublishPost, type HostingConfig } from '../export/presentationHosting.js';
+import { setChatEnabled } from '../export/presentationChat.js';
 import { z } from 'zod';
-import { parseBody } from '../lib/validate.js';
+import { parseBody } from '../infra/validate.js';
 
 const exportFileSchema = z.object({
-  format: z.enum(['pdf', 'zip', 'pptx', 'html'], {
-    errorMap: () => ({ message: "format deve ser 'pdf', 'zip', 'pptx' ou 'html'" }),
+  format: z.enum(['pdf', 'zip', 'pptx', 'html', 'mp4'], {
+    errorMap: () => ({ message: "format deve ser 'pdf', 'zip', 'pptx', 'html' ou 'mp4'" }),
   }),
   confirmarRascunho: z.boolean().optional(),
 });
 const createVersionSchema = z.object({ label: z.string().optional() });
+const duplicateSchema = z.object({ name: z.string().trim().min(1).max(255).optional() });
 const exportCanvaSchema = z.object({
   slideIndex: z.number().int().nonnegative().optional(),
   mode: z.enum(['png', 'pptx']).optional(),
@@ -46,20 +54,27 @@ const publishSchema = z.object({
   hostingConfig: z.object({
     autoplay: z.boolean().optional(),
     showCounter: z.boolean().optional(),
+    motion: z.object({
+      preset: z.enum(['none', 'editorial', 'kinetic', 'spring-fluid', 'minimal', 'cinematic']).optional(),
+      transition: z.enum(['none', 'fade', 'slide', 'zoom', 'wipe', 'deck-spring']).optional(),
+      speed: z.enum(['slow', 'normal', 'fast']).optional(),
+      slideDurationSec: z.number().min(1).max(30).optional(),
+      enableGestures: z.boolean().optional(),
+      enableParallax: z.boolean().optional(),
+      enableSvgDraw: z.boolean().optional(),
+    }).optional(),
   }).optional().default({}),
 });
 const chatToggleSchema = z.object({ enabled: z.boolean() });
-import { resolveRenderableDeckWithFonts } from '../lib/renderableDeck.js';
-
-const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+import { resolveRenderableDeckWithFonts } from '../design/renderableDeck.js';
 
 export const postsRouter = Router();
 
 /** Porta de "final": peça com texto em revisão só sai como entrega se a pessoa confirmar que é rascunho. */
 function assertDeliverable(content: unknown, action: string, confirmarRascunho?: boolean): void {
-  const gate = readFinalGate(content);
-  if (!gate || gate.blocking.length === 0 || confirmarRascunho) return;
-  throw createError(409, draftRefusal(gate, action), 'DRAFT_NOT_FINAL');
+  assertDeliverableContent(content, action, confirmarRascunho, (msg) =>
+    createError(409, msg, 'DRAFT_NOT_FINAL'),
+  );
 }
 
 // POST /api/posts/:id/edit-slide - edição cirúrgica de um slide html-design via instrução
@@ -105,13 +120,7 @@ postsRouter.post('/:id/edit-slide', async (req: AuthRequest, res: Response, next
     if (!post) throw createError(404, 'Post not found');
 
     const postWithSlides = mergeSlidesIntoPost(post);
-    const content = postWithSlides.content as unknown as {
-      kind?: string;
-      width?: number;
-      height?: number;
-      fonts?: string[];
-      slides?: Array<{ html: string; css?: string }>;
-    };
+    const content = postWithSlides.content as unknown as HtmlSlideContent;
     if (!content || content.kind !== 'html-design' || !Array.isArray(content.slides) || content.slides.length === 0) {
       throw createError(400, 'Edição disponível apenas para posts html-design');
     }
@@ -132,13 +141,23 @@ postsRouter.post('/:id/edit-slide', async (req: AuthRequest, res: Response, next
 
     const brand = await resolveBrandContext(post.brand.slug);
     const model = config.models.artist;
+    // As mesmas regras da geração (Cérebro em camadas, fontes próprias), não só o cadastro antigo.
+    // O Cérebro só distingue apresentação de imagem avulsa (carrossel, story e reel são lâminas avulsas).
+    const formato: DesignFormat = String(post.type).toUpperCase() === 'PRESENTATION' ? 'presentation' : 'single';
+    const regras = await resolveSlideEditBrand(brand, formato);
 
     const edited = await editHtmlSlide(
       async (si, up) =>
-        (await generateWithRetry(ai, {
+        (await generateWithRetry(getGeminiClient(), {
           model,
           contents: up,
-          config: { systemInstruction: si, responseMimeType: 'application/json', maxOutputTokens: 32768 },
+          config: {
+            systemInstruction: si,
+            responseMimeType: 'application/json',
+            maxOutputTokens: 32768,
+            // Sem o teto, o raciocínio comia a saída e o JSON vinha cortado (o mesmo da geração).
+            ...(config.geminiThinkingBudget >= 0 ? { thinkingConfig: { thinkingBudget: config.geminiThinkingBudget } } : {}),
+          },
         }, model)).text ?? '{}',
       {
         slide: content.slides[idx],
@@ -148,8 +167,9 @@ postsRouter.post('/:id/edit-slide', async (req: AuthRequest, res: Response, next
           name: brand.name,
           colors: brand.colors,
           primaryFonts: brand.primaryFonts,
-          guidelines: brand.guidelines,
-          agentPrompt: brand.agentPrompt,
+          ownFonts: regras.ownFonts,
+          guidelines: regras.guidelines,
+          agentPrompt: regras.agentPrompt,
         },
         width: content.width ?? 1080,
         height: content.height ?? 1080,
@@ -198,12 +218,8 @@ postsRouter.put('/:id/slides/:index/code', async (req: AuthRequest, res: Respons
     const { html, css } = (req.body ?? {}) as { html?: string; css?: string };
     if (typeof html !== 'string' || !html.trim()) throw createError(400, 'html é obrigatório');
 
-    // Autorização aqui; a escrita (sanitiza + snapshot + grava) é de lib/slideEdit.ts, a mesma do MCP.
-    const allowed = await prisma.post.findFirst({
-      where: { id, brand: brandMemberFilter(req.user?.userId, EDITORS) },
-      select: { id: true },
-    });
-    if (!allowed) throw createError(404, 'Post não encontrado');
+    // Autorização aqui; a escrita (sanitiza + snapshot + grava) é de design/slideEdit.ts, a mesma do MCP.
+    await findPostForUser(id, req.user?.userId, EDITORS);
 
     const { slideIndex, slide } = await applySlideCode({
       postId: id,
@@ -220,6 +236,83 @@ postsRouter.put('/:id/slides/:index/code', async (req: AuthRequest, res: Respons
   }
 });
 
+// Texto editado direto no palco (dois cliques no texto do slide), sem IA. O navegador manda onde
+// estava o elemento e o miolo novo; o servidor troca só isso no HTML gravado e sanitiza.
+postsRouter.put('/:id/slides/:index/text', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const idx = Math.max(0, parseInt(req.params.index as string, 10) || 0);
+    const edit = parseBody(slideTextSchema, req.body ?? {});
+    await findPostForUser(id, req.user?.userId, EDITORS);
+    const { slideIndex, slide } = await applySlideText({ postId: id, index: idx, edit, userId: req.user?.userId });
+    res.json({ data: { slideIndex, slide } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ── Estrutura do deck ────────────────────────────────────────────────────────
+// Duplicar, excluir, mover e reinserir um slide, sem IA. A ordem nova é montada no servidor a
+// partir do que já está gravado; o roteiro ao vivo e os ajustes de animação por slide andam junto.
+postsRouter.post('/:id/slides/structure', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const op = parseBody(slideStructureSchema, req.body ?? {});
+    await findPostForUser(id, req.user?.userId, EDITORS);
+    const result = await applySlideStructure({ postId: id, op, userId: req.user?.userId });
+    res.json({ data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ── Roteiro ao vivo ──────────────────────────────────────────────────────────
+// O roteiro de movimento (content.live) só entrava pelo agente (set_live_motion). Esta rota deixa
+// a pessoa ajustar no editor o que o palco toca: mesma validação, mesma limpeza de CSS.
+const liveBodySchema = z.object({ slides: z.array(liveSlideSchema).max(MAX_DECK_SLIDES) });
+
+postsRouter.put('/:id/live', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const { slides } = parseBody(liveBodySchema, req.body ?? {});
+    await findPostForUser(id, req.user?.userId, EDITORS);
+
+    const post = await prisma.post.findFirst({
+      where: { id },
+      select: { id: true, content: true, slides: { orderBy: { position: 'asc' }, select: { contentJson: true } } },
+    });
+    if (!post) throw createError(404, 'Post not found');
+    const slidesHtml = post.slides.map((s) => {
+      const cj = (s.contentJson ?? {}) as { html?: unknown };
+      return typeof cj.html === 'string' ? cj.html : '';
+    });
+    if (slidesHtml.length === 0) throw createError(400, 'Esta peça não tem slides em HTML.');
+    if (slides.length > slidesHtml.length) throw createError(400, 'O roteiro tem mais slides que a peça.');
+
+    const live: LiveDeck = {
+      version: 1,
+      slides: Array.from({ length: slidesHtml.length }, (_, i) => {
+        const s = slides[i] ?? {};
+        return s.css ? { ...s, css: sanitizeLiveCss(s.css) } : s;
+      }),
+    };
+    const hasMotion = live.slides.some((s) => s.enter?.length || s.builds?.length || s.in);
+    const base = (post.content && typeof post.content === 'object' && !Array.isArray(post.content) ? post.content : {}) as Record<string, unknown>;
+    const { live: _old, ...rest } = base;
+
+    await snapshotPost(post.id, { source: 'EDITOR', userId: req.user?.userId, label: 'Antes de ajustar o roteiro de movimento' });
+    await prisma.post.update({
+      where: { id: post.id },
+      // Sem movimento em nenhum slide o roteiro sai: a peça volta ao player comum.
+      data: { content: (hasMotion ? { ...rest, live } : rest) as unknown as Prisma.InputJsonValue },
+    });
+
+    res.json({ data: { live: hasMotion ? live : null, issues: hasMotion ? checkLiveSelectors(live, slidesHtml) : [] } });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // ── Espaço de foto ─────────────────────────────────────────────────────────────
 // O artista reserva a área da foto como <div data-photo-slot="N"> (ver lib/photoSlot.ts).
 // Estas duas rotas são o que deixa a pessoa colocar, trocar e enquadrar a foto depois,
@@ -231,15 +324,9 @@ const photoSlotSchema = z.object({
   assetUrl: z.string().url().max(2048).nullable().optional(),
   position: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
   fit: z.enum(['cover', 'contain']).optional(),
+  // Enquadrar pelo assunto a foto que já está no espaço. Usa a IA nativa: só roda com a ativação.
+  autoFrame: z.boolean().optional(),
 });
-
-type HtmlSlideContent = {
-  kind?: string;
-  width?: number;
-  height?: number;
-  fonts?: string[];
-  slides?: Array<{ html: string; css?: string }>;
-};
 
 postsRouter.get('/:id/slides/:index/photo-slots', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
@@ -268,12 +355,8 @@ postsRouter.put('/:id/slides/:index/photo', async (req: AuthRequest, res: Respon
     const body = parseBody(photoSlotSchema, req.body ?? {});
 
     // Autorização aqui; a troca da foto (biblioteca da marca, enquadramento, sanitização, snapshot) é de
-    // lib/slidePhoto.ts, a mesma do MCP.
-    const allowed = await prisma.post.findFirst({
-      where: { id, brand: brandMemberFilter(req.user?.userId, EDITORS) },
-      select: { id: true },
-    });
-    if (!allowed) throw createError(404, 'Post não encontrado');
+    // design/slidePhoto.ts, a mesma do MCP.
+    await findPostForUser(id, req.user?.userId, EDITORS);
 
     const applied = await applySlidePhoto({
       postId: id,
@@ -282,6 +365,7 @@ postsRouter.put('/:id/slides/:index/photo', async (req: AuthRequest, res: Respon
       assetUrl: body.assetUrl,
       position: body.position,
       fit: body.fit,
+      autoFrame: body.autoFrame,
       userId: req.user?.userId,
       source: 'EDITOR',
     });
@@ -585,6 +669,58 @@ postsRouter.post('/:id/versions', async (req: AuthRequest, res: Response, next: 
   }
 });
 
+// POST /api/posts/:id/duplicate - cria uma peça nova com o mesmo conteúdo e os mesmos slides.
+//
+// A cópia nasce despublicada e sem vínculo com o Canva. Não leva `content.mcp`: o agente que
+// criou a original não vira dono da cópia. Leva `content.finalGate`: a trava de rascunho vale
+// para o mesmo texto, e copiar não pode ser um jeito de escapar dela.
+postsRouter.post('/:id/duplicate', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const { name } = parseBody(duplicateSchema, req.body ?? {});
+
+    const post = await prisma.post.findFirst({
+      where: { id, brand: brandMemberFilter(req.user?.userId, EDITORS) },
+      include: { slides: { orderBy: { position: 'asc' } } },
+    });
+    if (!post) throw createError(404, 'Post not found');
+    if (post.status === 'GENERATING') throw createError(409, 'A peça ainda está sendo gerada. Espere terminar para duplicar.');
+
+    let content = post.content;
+    if (content && typeof content === 'object' && !Array.isArray(content)) {
+      const { mcp: _mcp, ...rest } = content as Record<string, unknown>;
+      content = rest as Prisma.JsonObject;
+    }
+
+    const copy = await prisma.post.create({
+      data: {
+        name: name ?? `${post.name?.trim() || 'Sem título'} (cópia)`.slice(0, 255),
+        type: post.type,
+        status: post.status,
+        content: (content ?? undefined) as Prisma.InputJsonValue | undefined,
+        previewUrl: post.previewUrl,
+        brandId: post.brandId,
+        folderId: post.folderId,
+        createdById: req.user?.userId ?? null,
+        hostingConfig: (post.hostingConfig ?? undefined) as Prisma.InputJsonValue | undefined,
+        slides: {
+          create: post.slides.map((s) => ({
+            contentJson: s.contentJson as Prisma.InputJsonValue,
+            htmlRender: s.htmlRender,
+            position: s.position,
+            metadata: (s.metadata ?? undefined) as Prisma.InputJsonValue | undefined,
+          })),
+        },
+      },
+      select: { id: true, name: true, brandId: true },
+    });
+
+    res.status(201).json({ data: copy });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // POST /api/posts/:id/versions/:versionId/restore - volta o post para a versão
 postsRouter.post('/:id/versions/:versionId/restore', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
@@ -603,15 +739,7 @@ postsRouter.post('/:id/versions/:versionId/restore', async (req: AuthRequest, re
 postsRouter.delete('/:id', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const id = req.params.id as string;
-    const post = await prisma.post.findFirst({
-      where: {
-        id,
-        brand: brandMemberFilter(req.user?.userId, EDITORS)
-      },
-      select: { id: true }
-    });
-
-    if (!post) throw createError(404, 'Post not found');
+    const post = await findPostForUser(id, req.user?.userId, EDITORS);
 
     await prisma.post.delete({
       where: { id: post.id },
@@ -650,11 +778,7 @@ postsRouter.post('/:id/publish', async (req: AuthRequest, res: Response, next: N
 postsRouter.post('/:id/unpublish', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const id = req.params.id as string;
-    const post = await prisma.post.findFirst({
-      where: { id, brand: brandMemberFilter(req.user?.userId, EDITORS) },
-      select: { id: true },
-    });
-    if (!post) throw createError(404, 'Post não encontrado');
+    const post = await findPostForUser(id, req.user?.userId, EDITORS);
 
     await unpublishPost(post.id);
     res.json({ data: { success: true } });

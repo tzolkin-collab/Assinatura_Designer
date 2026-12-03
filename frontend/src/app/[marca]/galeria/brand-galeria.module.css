@@ -259,17 +259,6 @@
   border-color: color-mix(in srgb, var(--color-brand-fill) 20%, transparent);
 }
 
-@keyframes slideInUp {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 .postThumb {
   aspect-ratio: 1 / 1;
   width: 100%;
@@ -535,17 +524,6 @@
   animation: modalPop 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-@keyframes modalPop {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
 .designModalBody {
   overflow-y: auto;
   flex: 1;
@@ -643,13 +621,11 @@
   justify-content: space-between;
   gap: var(--space-3);
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   opacity: 0.75;
 }
 
 .chatBubbleRole {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .chatBubbleTime {
@@ -1258,8 +1234,6 @@
 .adobePreviewSlideHeader {
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: #a3a19c;
   display: flex;
   align-items: center;
@@ -1330,9 +1304,7 @@
 
 .adobeMetaBadge {
   font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-brand);
   background-color: var(--color-brand-light);
   padding: 3px 8px;
@@ -1344,7 +1316,7 @@
 
 .adobePostTitle {
   font-size: 19px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
   margin-bottom: var(--space-2);
   letter-spacing: -0.01em;
@@ -1376,8 +1348,6 @@
 .adobeSectionTitle {
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--color-text-tertiary);
   margin: 0;
   border-bottom: 1px solid var(--color-border);
@@ -1596,9 +1566,7 @@
 
 .adobeChatItemRole {
   font-size: 9px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-weight: 600;
 }
 
 .adobeChatItemRole[data-role='user'] {
@@ -1708,7 +1676,7 @@
 
 .canvaFormatCardTitle {
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
   margin-bottom: 2px;
 }

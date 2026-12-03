@@ -9,13 +9,13 @@
 import 'dotenv/config';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import prisma from '../src/lib/prisma.js';
-import { createSession, getSession } from '../src/lib/redis.js';
+import prisma from '../src/infra/prisma.js';
+import { createSession, getSession } from '../src/studio/sessionStore.js';
 import { runPipeline } from '../src/agents/pipeline.js';
-import { buildSlideDocument } from '../src/lib/htmlDesign.js';
-import { renderHtmlToBase64, closeBrowser } from '../src/lib/htmlRaster.js';
-import { acceptancePassed, evaluateRealPhotoRun } from '../src/lib/designerBrain/photoAcceptance.js';
-import { NON_PHOTO_ASSET_TAGS } from '../src/lib/designerBrain/referenceTags.js';
+import { buildSlideDocument } from '../src/design/htmlDesign.js';
+import { renderHtmlToBase64, closeBrowser } from '../src/export/htmlRaster.js';
+import { acceptancePassed, evaluateRealPhotoRun } from '../src/designerBrain/photoAcceptance.js';
+import { NON_PHOTO_ASSET_TAGS } from '../src/designerBrain/referenceTags.js';
 
 const SLUG = 'amanda-coelho';
 const out = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : undefined;

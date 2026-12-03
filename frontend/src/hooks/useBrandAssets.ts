@@ -1,18 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { api, getApiErrorMessage } from '@/lib/api';
+import type { BrandAsset } from '@/types';
+import { api, getApiErrorMessage } from '@/lib/api/client';
 
-export interface BrandAsset {
-  id: string;
-  name: string;
-  url: string;
-  fileType: string;
-  sizeBytes: number;
-  width?: number | null;
-  height?: number | null;
-  /** Origem: upload, drive, canva, asana, branding, brandbook ou ai-generated. */
-  source?: string | null;
+export type { BrandAsset };
+
+interface BrandAssetsState {
+  slug: string | null;
+  assets: BrandAsset[];
+  error: string;
 }
 
 /**
@@ -23,38 +20,66 @@ export interface BrandAsset {
  * rota é genérica, joga o arquivo num balde solto e o asset não fica reutilizável.
  */
 export function useBrandAssets(slug: string) {
-  const [assets, setAssets] = useState<BrandAsset[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<BrandAssetsState>({
+    slug: null,
+    assets: [],
+    error: '',
+  });
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState('');
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const refresh = useCallback(async () => {
     if (!slug) return;
     try {
       const data = await api.get<BrandAsset[]>(`/brands/${slug}/assets`);
-      setAssets(data ?? []);
-      setError('');
+      setState({ slug, assets: data ?? [], error: '' });
     } catch (e) {
-      setError(getApiErrorMessage(e, 'Não foi possível carregar a biblioteca.'));
-    } finally {
-      setLoading(false);
+      setState((prev) => ({
+        ...prev,
+        slug,
+        error: getApiErrorMessage(e, 'Não foi possível carregar a biblioteca.'),
+      }));
     }
   }, [slug]);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    if (!slug) return;
+    let cancelled = false;
+
+    api
+      .get<BrandAsset[]>(`/brands/${slug}/assets`)
+      .then((data) => {
+        if (!cancelled) {
+          setState({ slug, assets: data ?? [], error: '' });
+        }
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        setState((prev) => ({
+          ...prev,
+          slug,
+          error: getApiErrorMessage(e, 'Não foi possível carregar a biblioteca.'),
+        }));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, refreshTick]);
 
   const upload = useCallback(
     async (file: File): Promise<BrandAsset | null> => {
       setUploading(true);
-      setError('');
       try {
         const asset = await api.uploadFile<BrandAsset>(`/brands/${slug}/assets`, file);
+        setRefreshTick((n) => n + 1);
         await refresh();
         return asset;
       } catch (e) {
-        setError(getApiErrorMessage(e, 'Falha ao enviar o arquivo.'));
+        setState((prev) => ({
+          ...prev,
+          error: getApiErrorMessage(e, 'Falha ao enviar o arquivo.'),
+        }));
         return null;
       } finally {
         setUploading(false);
@@ -63,5 +88,13 @@ export function useBrandAssets(slug: string) {
     [slug, refresh],
   );
 
-  return { assets, loading, uploading, error, upload, refresh };
+  const isCurrent = state.slug === slug;
+  return {
+    assets: isCurrent ? state.assets : [],
+    loading: Boolean(slug) && !isCurrent,
+    uploading,
+    error: isCurrent ? state.error : '',
+    upload,
+    refresh,
+  };
 }
