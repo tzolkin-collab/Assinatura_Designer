@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CREATE_GROUPS, createHref } from '@/lib/studio/createLinks';
+import { CREATE_GROUPS, createHref, newPieceHref } from '@/lib/studio/createLinks';
 import { useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { BookOpen, ChevronRight, Images, Image as ImageIcon, MonitorPlay, Plus } from 'lucide-react';
@@ -298,7 +298,7 @@ export default function ProjectOverviewPage() {
               <div className={styles.empty}>
                 <span>Nenhum material criado neste projeto ainda.</span>
                 {canGenerate && (
-                  <Link href={`/${slug}/fabrica`} className={styles.btnGhost}>
+                  <Link href={newPieceHref(slug)} className={styles.btnGhost}>
                     <Plus size={16} /> Criar o primeiro
                   </Link>
                 )}

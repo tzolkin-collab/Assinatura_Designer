@@ -5,7 +5,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import Button from '@/components/ui/Button';
 import { Download, Loader2, Maximize2, Folder, FolderPlus, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Sparkles, MessageSquareText, Edit3, PenLine, Send, Presentation, Globe, Search } from 'lucide-react';
 import Link from 'next/link';
-import { INSTAGRAM_CREATE_LINKS, createHref } from '@/lib/studio/createLinks';
+import { INSTAGRAM_CREATE_LINKS, createHref, newPieceHref } from '@/lib/studio/createLinks';
 import Image from 'next/image';
 import styles from './brand-galeria.module.css';
 import { PreviewModal } from '../../../components/gallery/PreviewModal';
@@ -647,7 +647,7 @@ export default function BrandGaleriaPage() {
 
         <div className={styles.toolbar}>
           <AiSpendBadge slug={slug} />
-          <Link href={`/${slug}/fabrica`}>
+          <Link href={newPieceHref(slug)}>
             <Button size="sm">
               <Sparkles size={14} />
               Novo material

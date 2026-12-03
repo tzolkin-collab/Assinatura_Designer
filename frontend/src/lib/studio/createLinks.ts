@@ -34,3 +34,26 @@ export const CREATE_GROUPS: readonly CreateGroup[] = [
 export function createHref(slug: string, preset: CreativeFormatPresetId): string {
   return `/${slug}/fabrica?formato=${preset}`;
 }
+
+/** Atalho de "novo" sem formato definido ("Novo material", "Criar o primeiro"). */
+export function newPieceHref(slug: string): string {
+  return `/${slug}/fabrica?nova=1`;
+}
+
+/**
+ * Que conversa a tela Criar abre ao montar, pelo endereço e pela conversa guardada na aba.
+ *
+ * - `?sessionId=`: reabrir AQUELA conversa (links da galeria). A guardada fica de reserva.
+ * - atalho de criar (`?formato=` ou `?nova=`) sem `sessionId`: a pessoa pediu peça NOVA. A
+ *   conversa guardada não é reaberta e deixa de ser a conversa da aba (`startFresh`).
+ * - nenhum dos dois ("Criar" no menu): continua a conversa guardada, se houver.
+ */
+export function planFabricaOpening(opts: {
+  sessionIdFromUrl: string | null;
+  formatoFromUrl: string | null;
+  novaFromUrl: string | null;
+  storedSessionId: string | null;
+}): { resume: string | null; startFresh: boolean } {
+  const startFresh = !opts.sessionIdFromUrl && Boolean(opts.formatoFromUrl || opts.novaFromUrl);
+  return { resume: startFresh ? null : opts.storedSessionId, startFresh };
+}
