@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { fontFaceCss, parseFontRefs, remoteFontHrefs } from '@/lib/design/fontFamilies';
+import { useBrandFontData } from '@/lib/design/brandFontData';
 import { API_BASE } from '@/lib/api/client';
 import { buildSlideMotionCss } from '@/lib/motion/cssGenerator';
 import type { DeckMotionConfig } from '@/lib/motion/types';
@@ -58,6 +59,8 @@ function buildSlideDoc(
   inspectorMode?: boolean,
   fontFaces?: unknown,
   motionCss = '',
+  /** Fontes próprias já baixadas pela página (data:). O iframe, de origem opaca, não consegue buscá-las na API. */
+  fontData?: Record<string, string> | null,
 ): string {
   const css = sanitize(slide.css ?? '');
   const html = sanitize(slide.html ?? '');
@@ -133,7 +136,7 @@ function buildSlideDoc(
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 ${remoteFontHrefs(fonts, ownFaces).map((href) => `<link href="${href}" rel="stylesheet">`).join('\n')}
-<style>${fontFaceCss(ownFaces, API_BASE)}*{margin:0;padding:0;box-sizing:border-box;}html,body{width:${width}px;height:${height}px;overflow:hidden;}.slide-root{width:${width}px;height:${height}px;position:relative;overflow:hidden;}${css}${motionCss ? `\n${motionCss}` : ''}</style>
+<style>${fontFaceCss(ownFaces, API_BASE, (r) => fontData?.[r.assetId])}*{margin:0;padding:0;box-sizing:border-box;}html,body{width:${width}px;height:${height}px;overflow:hidden;}.slide-root{width:${width}px;height:${height}px;position:relative;overflow:hidden;}${css}${motionCss ? `\n${motionCss}` : ''}</style>
 </head><body><div class="slide-root">${html}</div>${inspectorScript}</body></html>`;
 }
 
@@ -176,13 +179,17 @@ export default function HtmlSlideRenderer({
   const rawIdx = controlledSlide ?? internalIdx;
   const activeIdx = Math.min(Math.max(rawIdx, 0), Math.max(0, slides.length - 1));
 
+  // Enquanto as fontes próprias baixam o slide aparece com a fonte reserva e troca sozinho quando
+  // elas chegam: melhor que segurar o palco em branco.
+  const fontData = useBrandFontData(valid ? content.fontFaces : undefined);
+
   const srcDoc = useMemo(() => {
     if (!valid || !slides[activeIdx]) return '';
     const motionCss = motion && motionPlayback === 'play' && motion.preset !== 'none'
       ? buildSlideMotionCss(motion, activeIdx)
       : '';
-    return buildSlideDoc(slides[activeIdx], content.fonts, width, height, inspectorMode, content.fontFaces, motionCss);
-  }, [valid, slides, activeIdx, content, width, height, inspectorMode, motion, motionPlayback]);
+    return buildSlideDoc(slides[activeIdx], content.fonts, width, height, inspectorMode, content.fontFaces, motionCss, fontData);
+  }, [valid, slides, activeIdx, content, width, height, inspectorMode, motion, motionPlayback, fontData]);
 
   if (!valid) {
     return <div className={className} style={{ display: 'grid', placeItems: 'center', color: '#888', fontSize: 12 }}>Design inválido</div>;
