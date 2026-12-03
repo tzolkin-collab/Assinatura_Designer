@@ -17,6 +17,9 @@ import { resolveBrandContext } from '../brand/brandContext.js';
 import { mergeSlidesIntoPost, syncPostSlides } from '../design/postHelper.js';
 import { snapshotPost, restorePostVersion } from '../design/postVersions.js';
 import { applySlideCode } from '../design/slideEdit.js';
+import { MAX_DECK_SLIDES, applySlideStructure, slideStructureSchema } from '../design/slideStructure.js';
+import { applySlideText, slideTextSchema } from '../design/slideText.js';
+import { checkLiveSelectors, liveSlideSchema, sanitizeLiveCss, type LiveDeck } from '../design/liveDeck.js';
 import { resolveSlideEditBrand } from '../design/slideEditContext.js';
 import type { DesignFormat } from '../design/canvasSize.js';
 import { applySlidePhoto } from '../design/slidePhoto.js';
@@ -228,6 +231,83 @@ postsRouter.put('/:id/slides/:index/code', async (req: AuthRequest, res: Respons
     });
 
     res.json({ data: { slideIndex, slide } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Texto editado direto no palco (dois cliques no texto do slide), sem IA. O navegador manda onde
+// estava o elemento e o miolo novo; o servidor troca só isso no HTML gravado e sanitiza.
+postsRouter.put('/:id/slides/:index/text', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const idx = Math.max(0, parseInt(req.params.index as string, 10) || 0);
+    const edit = parseBody(slideTextSchema, req.body ?? {});
+    await findPostForUser(id, req.user?.userId, EDITORS);
+    const { slideIndex, slide } = await applySlideText({ postId: id, index: idx, edit, userId: req.user?.userId });
+    res.json({ data: { slideIndex, slide } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ── Estrutura do deck ────────────────────────────────────────────────────────
+// Duplicar, excluir, mover e reinserir um slide, sem IA. A ordem nova é montada no servidor a
+// partir do que já está gravado; o roteiro ao vivo e os ajustes de animação por slide andam junto.
+postsRouter.post('/:id/slides/structure', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const op = parseBody(slideStructureSchema, req.body ?? {});
+    await findPostForUser(id, req.user?.userId, EDITORS);
+    const result = await applySlideStructure({ postId: id, op, userId: req.user?.userId });
+    res.json({ data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ── Roteiro ao vivo ──────────────────────────────────────────────────────────
+// O roteiro de movimento (content.live) só entrava pelo agente (set_live_motion). Esta rota deixa
+// a pessoa ajustar no editor o que o palco toca: mesma validação, mesma limpeza de CSS.
+const liveBodySchema = z.object({ slides: z.array(liveSlideSchema).max(MAX_DECK_SLIDES) });
+
+postsRouter.put('/:id/live', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const { slides } = parseBody(liveBodySchema, req.body ?? {});
+    await findPostForUser(id, req.user?.userId, EDITORS);
+
+    const post = await prisma.post.findFirst({
+      where: { id },
+      select: { id: true, content: true, slides: { orderBy: { position: 'asc' }, select: { contentJson: true } } },
+    });
+    if (!post) throw createError(404, 'Post not found');
+    const slidesHtml = post.slides.map((s) => {
+      const cj = (s.contentJson ?? {}) as { html?: unknown };
+      return typeof cj.html === 'string' ? cj.html : '';
+    });
+    if (slidesHtml.length === 0) throw createError(400, 'Esta peça não tem slides em HTML.');
+    if (slides.length > slidesHtml.length) throw createError(400, 'O roteiro tem mais slides que a peça.');
+
+    const live: LiveDeck = {
+      version: 1,
+      slides: Array.from({ length: slidesHtml.length }, (_, i) => {
+        const s = slides[i] ?? {};
+        return s.css ? { ...s, css: sanitizeLiveCss(s.css) } : s;
+      }),
+    };
+    const hasMotion = live.slides.some((s) => s.enter?.length || s.builds?.length || s.in);
+    const base = (post.content && typeof post.content === 'object' && !Array.isArray(post.content) ? post.content : {}) as Record<string, unknown>;
+    const { live: _old, ...rest } = base;
+
+    await snapshotPost(post.id, { source: 'EDITOR', userId: req.user?.userId, label: 'Antes de ajustar o roteiro de movimento' });
+    await prisma.post.update({
+      where: { id: post.id },
+      // Sem movimento em nenhum slide o roteiro sai: a peça volta ao player comum.
+      data: { content: (hasMotion ? { ...rest, live } : rest) as unknown as Prisma.InputJsonValue },
+    });
+
+    res.json({ data: { live: hasMotion ? live : null, issues: hasMotion ? checkLiveSelectors(live, slidesHtml) : [] } });
   } catch (error) {
     next(error);
   }

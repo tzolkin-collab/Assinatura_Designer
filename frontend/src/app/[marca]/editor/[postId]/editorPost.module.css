@@ -294,6 +294,41 @@
   color: var(--color-text-secondary);
 }
 
+/* Desfazer, refazer e a estrutura do slide ativo. */
+.slideTools {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.toolRule {
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--space-1);
+  background: var(--color-border-hover);
+}
+
+.slideTools + .pager {
+  margin-left: 0;
+}
+
+.details {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+
+.details > summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.details[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
 .pager {
   margin-left: auto;
   display: inline-flex;
