@@ -86,14 +86,14 @@ function publicFailure(status: ExportStatus, ctx: McpCallContext, tool: string):
 
 // ── export_file ─────────────────────────────────────────────────────────────────────────────────
 
-const FORMATS = ['pdf', 'zip', 'pptx', 'html'] as const;
+const FORMATS = ['pdf', 'zip', 'pptx', 'html', 'mp4'] as const;
 
 const fileInput = {
   brandSlug,
   postId,
   format: z
     .enum(FORMATS)
-    .describe('pdf (texto de verdade, não imagem), zip (um PNG por slide), pptx (editável: texto continua texto) ou html.'),
+    .describe('pdf (texto de verdade, não imagem), zip (um PNG por slide), pptx (editável: texto continua texto), html ou mp4 (vídeo com o movimento da peça; leva alguns minutos).'),
   confirmarRascunho,
 };
 

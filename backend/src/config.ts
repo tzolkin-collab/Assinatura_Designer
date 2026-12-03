@@ -79,6 +79,9 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL || '',
   jwtSecret: process.env.JWT_SECRET || 'fallback-dev-secret',
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+  // Vídeo MP4: de onde o worker baixa o player de movimento (/live-deck/ do frontend). Vazio = primeira origem do CORS.
+  liveDeckAssetsUrl: process.env.LIVE_DECK_ASSETS_URL || '',
+  ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   // ── Modelos por PAPEL ──
   // A escolha de modelo estava espalhada por ~10 arquivos como string solta:

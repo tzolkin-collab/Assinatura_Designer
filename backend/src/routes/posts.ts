@@ -37,8 +37,8 @@ import { z } from 'zod';
 import { parseBody } from '../infra/validate.js';
 
 const exportFileSchema = z.object({
-  format: z.enum(['pdf', 'zip', 'pptx', 'html'], {
-    errorMap: () => ({ message: "format deve ser 'pdf', 'zip', 'pptx' ou 'html'" }),
+  format: z.enum(['pdf', 'zip', 'pptx', 'html', 'mp4'], {
+    errorMap: () => ({ message: "format deve ser 'pdf', 'zip', 'pptx', 'html' ou 'mp4'" }),
   }),
   confirmarRascunho: z.boolean().optional(),
 });

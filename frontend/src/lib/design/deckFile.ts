@@ -7,7 +7,7 @@
 import { api, ApiError, API_BASE } from '../api/client';
 import { acompanharJobDeExport, type AcompanharOpts } from '../api/canvaExport';
 
-export type DeckFileFormat = 'pdf' | 'zip' | 'pptx' | 'html';
+export type DeckFileFormat = 'pdf' | 'zip' | 'pptx' | 'html' | 'mp4';
 
 export interface DeckExportResult {
   url: string;
