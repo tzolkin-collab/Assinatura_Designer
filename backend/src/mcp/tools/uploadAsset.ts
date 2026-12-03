@@ -25,6 +25,10 @@ const inputSchema = {
     .max(MAX_BASE64_CHARS)
     .describe('Conteúdo do arquivo em base64 (sem o prefixo "data:"). Até 10 MB depois de decodificado.'),
   tags: z.array(z.string().trim().min(1).max(40)).max(8).optional().describe('Etiquetas (ex.: "foto", "palco", "retrato").'),
+  reference: z
+    .boolean()
+    .optional()
+    .describe('true guarda como REFERÊNCIA visual (peça que o usuário aprovou ou trouxe de outra ferramenta, como o Canva): passa a aparecer no brief para ver, e não é oferecida como foto de slide.'),
 };
 
 const outputSchema = {
@@ -35,6 +39,7 @@ const outputSchema = {
   width: z.number().nullable(),
   height: z.number().nullable(),
   sizeBytes: z.number(),
+  reference: z.boolean(),
 };
 
 /** Nome seguro: sem caminho nem caracteres de controle, com o tamanho que o banco aceita. */
@@ -50,7 +55,9 @@ export const uploadAssetTool: McpToolDefinition<typeof inputSchema, typeof outpu
   description:
     'Guarda uma imagem REAL na biblioteca da marca (foto, logo, elemento gráfico) a partir do conteúdo em base64 e devolve a URL para ' +
     'usar num slide (set_slide_photo ou <img> no HTML). Só imagens, até 10 MB. Envie apenas arquivos que o usuário forneceu: ' +
-    'nunca imagem gerada por IA nem de banco de imagens, e nunca foto de uma pessoa que não foi entregue.',
+    'nunca imagem gerada por IA nem de banco de imagens, e nunca foto de uma pessoa que não foi entregue. ' +
+    'Com `reference: true` o arquivo entra como referência visual do projeto (a peça que o usuário mostrou como exemplo): ' +
+    'aparece em get_designer_brief para orientar a linguagem e fica fora das fotos usáveis.',
   scope: WRITE_SCOPE,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   inputSchema,
@@ -97,7 +104,7 @@ export const uploadAssetTool: McpToolDefinition<typeof inputSchema, typeof outpu
         fileName: safeName(args.fileName),
         mimeType: args.mimeType,
         source: 'upload',
-        tags: args.tags ?? [],
+        tags: args.reference ? [...new Set([...(args.tags ?? []), 'moodboard'])] : (args.tags ?? []),
       });
     } catch (err) {
       if (err instanceof InvalidSvgError) throw new ToolUserError(`SVG inválido: ${err.message}`, 'invalid_svg');
@@ -112,8 +119,11 @@ export const uploadAssetTool: McpToolDefinition<typeof inputSchema, typeof outpu
       width: asset.width ?? null,
       height: asset.height ?? null,
       sizeBytes: asset.sizeBytes,
+      reference: args.reference === true,
     };
-    const text = `Arquivo guardado: ${asset.name} (${asset.width && asset.height ? `${asset.width}x${asset.height}, ` : ''}${asset.sizeBytes} bytes).\nURL: ${asset.url}`;
+    const text = args.reference
+      ? `Referência guardada: ${asset.name}. Ela aparece no próximo get_designer_brief; não a use como imagem de slide.`
+      : `Arquivo guardado: ${asset.name} (${asset.width && asset.height ? `${asset.width}x${asset.height}, ` : ''}${asset.sizeBytes} bytes).\nURL: ${asset.url}`;
     return { text, structured };
   },
 };
