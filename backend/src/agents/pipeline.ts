@@ -145,6 +145,8 @@ export async function attachRunToPost(
 
 export interface PipelineParams {
   sessionId: string;
+  /** A pessoa ativou a IA nativa na mensagem que pediu esta geração. Preenchido no enfileiramento. */
+  nativeAi?: boolean;
   brief: string;
   format: DesignFormat;
   /** Identidade do Post, gerada no ENFILEIRAMENTO (queue.ts). Antes nascia
@@ -224,7 +226,14 @@ export async function runPipeline(params: PipelineParams): Promise<void> {
   // Abre o contexto: daqui para baixo, todo log e toda chamada de IA (planner,
   // lotes, reviewer) sabem de que marca e de que sessão são, sem receber parâmetro.
   return runWithAiContext(
-    { sessionId, brandSlug: session.brandSlug, feature: 'pipeline', requestId: sessionId, postId: params.postId },
+    {
+      sessionId,
+      brandSlug: session.brandSlug,
+      feature: 'pipeline',
+      requestId: sessionId,
+      postId: params.postId,
+      nativeAi: params.nativeAi === true,
+    },
     async () => {
       // Quem ABRE o run é o runPipelineInner, logo depois de criar o Post — antes
       // disso a FK `GenerationRun.postId` não fecha. Aqui só o fechamento: o id

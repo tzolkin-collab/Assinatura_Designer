@@ -325,7 +325,7 @@ export default function FabricaPage() {
 
   // ── Send ────────────────────────────────────────────────────────────────────
 
-  const handleSend = useCallback(() => {
+  const handleSend = useCallback(async () => {
     const text = input.trim();
     if ((!text && isBriefingEmpty(briefing)) || busy) return; // ocupado não envia mensagem normal — vira orientação (handleSendAdvice)
 
@@ -350,7 +350,9 @@ export default function FabricaPage() {
     if (attachments.length > 0) outboundAttachments.push(...attachments);
     if (asanaAttachments.length > 0) outboundAttachments.push(...asanaAttachments);
 
-    sendMessage(fullMessage, outboundAttachments.length > 0 ? outboundAttachments : undefined);
+    // Se a pessoa não ativar a IA, a mensagem não sai e o que ela escreveu fica no campo.
+    const enviada = await sendMessage(fullMessage, outboundAttachments.length > 0 ? outboundAttachments : undefined);
+    if (!enviada) return;
     setInput('');
     setCreativeFormat('auto');
     setBriefing(EMPTY_BRIEFING);

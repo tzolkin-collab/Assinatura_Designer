@@ -18,6 +18,11 @@ export interface AiContext {
   feature?: string;
   /** Correlaciona todos os logs de uma mesma requisição/job. */
   requestId?: string;
+  /**
+   * A pessoa ATIVOU a IA nativa para esta operação, depois de ver a expectativa de gasto.
+   * Sem isto, nenhuma chamada ao modelo passa (ai/nativeAiGate.ts).
+   */
+  nativeAi?: boolean;
 }
 
 const storage = new AsyncLocalStorage<AiContext>();

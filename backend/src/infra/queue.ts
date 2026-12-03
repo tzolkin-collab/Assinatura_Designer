@@ -21,6 +21,9 @@ import { runAssetCapture, type AssetCaptureParams } from '../media/assetCapture.
 import { logger } from './logger.js';
 import { expirePendingAdvice } from '../studio/advice.js';
 import { clearInterrupt } from '../studio/interrupt.js';
+import { getAiContext } from '../ai/aiContext.js';
+import { createError } from '../middleware/errorHandler.js';
+import { NATIVE_AI_MESSAGE, NATIVE_AI_NOT_ACTIVATED, isNativeAiGateOn } from '../ai/nativeAiGate.js';
 
 const QUEUE_NAME = 'pipeline';
 
@@ -57,7 +60,12 @@ pipelineQueue.on('error', (err) => logger.error('Fila de pipeline com erro', { e
 export async function enqueuePipeline(params: PipelineParams): Promise<void> {
   // A identidade do Post nasce AQUI e viaja no job: um retry (crash/restart no
   // meio da geração) reusa o mesmo post em vez de duplicar e deixar zumbi.
-  const withPostId: PipelineParams = { ...params, postId: params.postId ?? randomUUID() };
+  // A ativação da IA nativa é de quem pediu a geração (a mensagem do chat). Ela é lida AQUI, no
+  // contexto dessa mensagem, e viaja no job: o worker roda em outro contexto e não a enxergaria.
+  // Sem ativação, nada entra na fila: a peça não começa a ser gerada para falhar no meio.
+  const nativeAi = params.nativeAi ?? getAiContext().nativeAi === true;
+  if (isNativeAiGateOn() && !nativeAi) throw createError(428, NATIVE_AI_MESSAGE, NATIVE_AI_NOT_ACTIVATED);
+  const withPostId: PipelineParams = { ...params, nativeAi, postId: params.postId ?? randomUUID() };
   // Uma geração nova é uma intenção nova: um pedido de "Pausar e enviar" que sobrou
   // da anterior (a flag vive 5 min) cancelaria este job no primeiro limite de lote.
   await clearInterrupt(params.sessionId);

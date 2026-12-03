@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import Sidebar from '@/components/sidebar/Sidebar';
 import AppFeedbackProvider from '@/components/ui/AppFeedbackProvider';
+import NativeAiGate from '@/components/ai/NativeAiGate';
 import { NO_SIDEBAR_PREFIXES, NO_SIDEBAR_ROUTES } from '@/lib/navigation/routes';
 import { installGlobalErrorHandlers } from '@/lib/sentry';
 import styles from './AppShell.module.css';
@@ -33,6 +34,7 @@ export default function AppShell({ children }: AppShellProps) {
           {children}
         </main>
       </div>
+      <NativeAiGate />
     </AppFeedbackProvider>
   );
 }

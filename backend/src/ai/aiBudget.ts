@@ -2,6 +2,7 @@ import { redis } from '../infra/redis.js';
 import { config } from '../config.js';
 import { round4 as round } from '../infra/utils.js';
 import { getAiContext } from './aiContext.js';
+import { assertNativeAiActivated } from './nativeAiGate.js';
 import { createError } from '../middleware/errorHandler.js';
 import { logger } from '../infra/logger.js';
 
@@ -300,6 +301,9 @@ async function sumDailyUsd(indexKey: string, keyFor: (model: string) => string):
  * uma geração deixaria o deck pela metade, e o excesso é de uma chamada, não de mil.
  */
 export async function assertWithinBudget(): Promise<void> {
+  // Antes do teto: IA nativa só roda quando a pessoa ativou este uso (ver nativeAiGate.ts).
+  assertNativeAiActivated();
+
   const { brandSlug } = getAiContext();
 
   if (config.aiDailyTokenBudget > 0) {
