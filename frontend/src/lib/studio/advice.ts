@@ -86,8 +86,19 @@ export function hydrateAdviceList(server: unknown): AdviceItem[] {
  * `isSessionBusy`): turno do cérebro em andamento (streaming) OU pipeline rodando.
  * É o portão único de todo o modo "ocupado" no cliente: input vira orientação,
  * "Pausar e enviar" aparece, etc.
+ *
+ * Com pergunta ativa na tela a resposta é sempre "não": pergunta gravada é o servidor
+ * parado, à espera da resposta (docs/features/06_modo_guiado_pergunta_ativa.md, regras 3
+ * e 5). Sem isto, um resto de "respondendo" ligado fazia o Enter mandar ORIENTAÇÃO diante
+ * do cartão; orientação sem geração rodando volta para o campo, e a resposta digitada
+ * nunca chegava ao servidor.
  */
-export function isSessionBusy(isStreaming: boolean, workerStatus: WorkerStatus): boolean {
+export function isSessionBusy(
+  isStreaming: boolean,
+  workerStatus: WorkerStatus,
+  hasActiveQuestion = false,
+): boolean {
+  if (hasActiveQuestion) return false;
   return isStreaming || workerStatus === 'running';
 }
 

@@ -221,6 +221,26 @@ function emitSessionState(
 }
 
 /**
+ * Fala do SERVIDOR fora do turno do modelo: aviso, roteiro proposto, resumo de edição,
+ * confirmação de aprovar/refazer/parar. Manda o texto e FECHA o stream que ele abre.
+ *
+ * A tela liga o estado "respondendo" a cada `agent:token` e só o desliga no `agent:end`
+ * (frontend/src/hooks/useStudioWs.ts). Um token solto depois do fim do turno a deixava presa
+ * em "ocupado" sem nada rodando: o Enter passava a mandar ORIENTAÇÃO em vez de mensagem, o
+ * servidor a devolvia ao campo (`advice.expired`, motivo `idle`) e a resposta digitada nunca
+ * chegava a handleUserMessage. Na pausa do roteiro isso acontecia sempre, porque o próprio
+ * roteiro é uma fala dessas: o cartão ficava na tela e a resposta no chat não contava.
+ * Regra 3 de docs/features/06_modo_guiado_pergunta_ativa.md.
+ *
+ * Dentro do turno do modelo (o laço de stream em handleUserMessageInner) continua valendo
+ * `ws.token`: ali quem fecha é o `ws.end` do fim do turno.
+ */
+function narrar(sessionId: string, texto: string): void {
+  ws.token(sessionId, texto);
+  ws.end(sessionId);
+}
+
+/**
  * A mensagem que fica no chat é o que a PESSOA respondeu, e nada mais — igual ao que o
  * frontend já mostra de forma otimista (useStudioWs `answerQuestion`). Antes o servidor
  * persistia "Em resposta à pergunta \"...\": x" e, na reidratação, a bolha da pessoa
@@ -305,7 +325,7 @@ async function planAndAskApproval(
     const aviso =
       'Todo o texto que você mandou está marcado como fala, contexto, apoio ou interno, e nada disso vira texto da peça. ' +
       'Me mande o texto de cada slide marcado como [APROVADO] (ou sem marca) que eu distribuo sem alterar nenhuma palavra.';
-    ws.token(sessionId, `\n\n${aviso}\n`);
+    narrar(sessionId, `\n\n${aviso}\n`);
     await appendMessage(sessionId, { role: 'assistant', content: aviso, timestamp: Date.now() });
     await updateSession(sessionId, { phase: 'listening', workerStatus: 'idle' });
     return;
@@ -314,7 +334,7 @@ async function planAndAskApproval(
   await updateSession(sessionId, { phase: 'ready', workerStatus: 'running' });
   const planning = await getSession(sessionId);
   if (planning) emitSessionState(sessionId, planning);
-  ws.token(sessionId, session.reviewMode === 'auto'
+  narrar(sessionId, session.reviewMode === 'auto'
     ? '\n\nRecebi a copy oficial — montando o roteiro para iniciar a geração automaticamente...\n'
     : '\n\nRecebi a copy oficial — montando o roteiro slide a slide para você aprovar antes de eu gerar...\n');
 
@@ -331,7 +351,7 @@ async function planAndAskApproval(
       await updateSession(sessionId, { phase: 'ready', workerStatus: 'running', activeQuestion: null, lastApprovedSkeleton: skeleton });
       const atual = await getSession(sessionId);
       if (atual) emitSessionState(sessionId, atual);
-      ws.token(sessionId, '\n\nRoteiro montado e aprovado automaticamente — iniciando a geração.\n');
+      narrar(sessionId, '\n\nRoteiro montado e aprovado automaticamente — iniciando a geração.\n');
       await enqueuePipelineOrFailSession({
         sessionId,
         brief: fullBrief,
@@ -345,7 +365,7 @@ async function planAndAskApproval(
     }
 
     const texto = `\n**Roteiro proposto (${skeleton.length} slides, copy oficial distribuída):**\n\n${resumoDoRoteiro(skeleton)}\n\n*Confira se a divisão da copy faz sentido. Ao aprovar, eu gero o deck inteiro de uma vez, sem mais pausas.*`;
-    ws.token(sessionId, texto);
+    narrar(sessionId, texto);
     await appendMessage(sessionId, { role: 'assistant', content: texto.trim(), timestamp: Date.now() });
 
     await updateSession(sessionId, {
@@ -372,7 +392,7 @@ async function planAndAskApproval(
     // Planner indisponível: não trava a entrega — gera direto (o pipeline ainda
     // recebe a copy e replaneja lá dentro, só perde a pausa de aprovação).
     logger.error('Roteiro copy-first falhou; caindo para geração direta', { error: (err as Error).message });
-    ws.token(sessionId, '\n\n*Não consegui montar o roteiro prévio agora — vou gerar direto usando a copy como fonte.*\n');
+    narrar(sessionId, '\n\n*Não consegui montar o roteiro prévio agora — vou gerar direto usando a copy como fonte.*\n');
     // Este ramo enfileira sem `approvedSkeleton`: o roteiro guardado de uma geração anterior (ou desta mesma, se o
     // erro veio depois de o modo automático gravá-lo) é de OUTRA copy e não pode ser reaproveitado numa regeneração
     // após recusa. Zerado, a regeneração seguinte replaneja a partir da copy da sessão.
@@ -450,7 +470,7 @@ export function initBrainHandlers(): void {
     await updateSession(sessionId, { phase: 'done', activeQuestion: null, pendingReview: null });
     const updated = await getSession(sessionId);
     if (updated) emitSessionState(sessionId, updated);
-    ws.token(sessionId, '\n\nPerfeito! O design foi aprovado e está na galeria.');
+    narrar(sessionId, '\n\nPerfeito! O design foi aprovado e está na galeria.');
   });
 
   // Rejeição manual com instruções de correção.
@@ -483,7 +503,7 @@ export function initBrainHandlers(): void {
       });
       const updated = await getSession(sessionId);
       if (updated) emitSessionState(sessionId, updated);
-      ws.token(sessionId, '\n\nEntendido, vou corrigir. Um momento...');
+      narrar(sessionId, '\n\nEntendido, vou corrigir. Um momento...');
       // Reaproveita a copy já enviada na sessão e o roteiro aprovado, quando existem: com o cérebro global a
       // geração só roda com texto aprovado, e sem eles a pessoa receberia "só gera com texto aprovado" embora
       // já tenha mandado a copy. O pipeline faz a mesma limpeza de [INTERNO]/[NÃO EXIBIR] que na 1a geração.
@@ -527,14 +547,14 @@ export function initBrainHandlers(): void {
         const resultado = await applySlideEdits(sessionId, session, JSON.stringify({ edits }));
         if (resultado.outcome === 'editado') {
           const slides = [...new Set(edits.map((e) => e.index + 1))].sort((a, b) => a - b).join(', ');
-          ws.token(sessionId, `\n\nAjustei os slides ${slides} com base na revisão e mantive o resto do design intacto.`);
+          narrar(sessionId, `\n\nAjustei os slides ${slides} com base na revisão e mantive o resto do design intacto.`);
           await updateSession(sessionId, { pendingReview: null });
           return;
         }
         if (resultado.outcome === 'falhou') {
           // Diz a verdade antes de regenerar: a cirurgia falhou, então o que resta
           // é o que o decline sempre fez.
-          ws.token(sessionId, `\n\n*Não consegui aplicar os ajustes pontuais (${resultado.motivo}) — vou refazer a peça inteira.*`);
+          narrar(sessionId, `\n\n*Não consegui aplicar os ajustes pontuais (${resultado.motivo}) — vou refazer a peça inteira.*`);
         }
         // 'sem-arte' aqui = a arte sumiu entre a checagem e a edição; cai no legado.
       }
@@ -579,7 +599,7 @@ export function initBrainHandlers(): void {
     if (latest) emitSessionState(sessionId, latest);
 
     // Emite mensagem no chat informando o cancelamento
-    ws.token(sessionId, '\n\nGeração interrompida pelo usuário.');
+    narrar(sessionId, '\n\nGeração interrompida pelo usuário.');
 
     // Cancela/remove os jobs correspondentes na fila do BullMQ
     try {
@@ -1254,7 +1274,7 @@ async function detectAndDispatch(
     // nenhum. E regenerar o deck por conta própria seria pior: ninguém pediu para
     // refazer a peça inteira.
     if (resultado.outcome === 'falhou') {
-      ws.token(
+      narrar(
         sessionId,
         `\n\n*Não consegui fazer esse ajuste (${resultado.motivo}). O design continua como estava — descreva de outro jeito, ou peça para eu refazer a peça do zero.*\n`,
       );
@@ -1295,7 +1315,7 @@ async function detectAndDispatch(
     // morreria calado — o mesmo silêncio que este bloco inteiro existe para matar.
     // Não geramos por conta própria: criar uma peça do zero é uma decisão da pessoa.
     if (semArteParaEditar) {
-      ws.token(
+      narrar(
         sessionId,
         '\n\n*Ainda não há nenhuma arte criada para eu ajustar. Quer que eu crie a peça do zero?*\n',
       );
@@ -1651,7 +1671,7 @@ async function applySlideEdits(
   const aviso = falhas.length > 0
     ? `\n*Não consegui aplicar o pedido em: ${falhas.join(', ')}. Tente descrever de outro jeito.*\n`
     : '';
-  ws.token(sessionId, resumo + aviso);
+  narrar(sessionId, resumo + aviso);
 
   return { outcome: 'editado', changed };
 }

@@ -64,6 +64,7 @@ vi.mock('../../media/imageResolver.js', () => ({ generatePhotoBuffer: vi.fn(), s
 vi.mock('../../agents/brain/skills.js', () => ({ brainTools: [], executeSkill: vi.fn(async () => ({ ok: true })) }));
 
 import { initBrainHandlers } from '../../agents/brain/index';
+import { runPlanner } from '../../agents/planner/index';
 import { setAdviceStore } from '../../studio/advice';
 import { setInterruptStore } from '../../studio/interrupt';
 import { createMemoryAdviceStore, createMemoryInterruptStore } from '../helpers/memoryLiveControl';
@@ -359,5 +360,128 @@ describe('fora de pausa nada muda', () => {
     expect(h.streamCalls).toHaveLength(1);
     expect(turnoAtual(0)).not.toContain('[CONTEXTO DO SISTEMA]');
     expect(usuarios()[0].pauseReply).toBeUndefined();
+  });
+});
+
+// ── A resposta digitada só conta se CHEGAR ───────────────────────────────────────
+// A tela decide o que o Enter faz pelo estado "ocupado" (frontend/src/lib/studio/advice.ts,
+// isSessionBusy): "respondendo" OU workerStatus 'running'. "Respondendo" liga a cada
+// agent:token e só desliga em agent:end / job:error (frontend/src/hooks/useStudioWs.ts);
+// session:state não mexe nele. Ocupada, o Enter manda ORIENTAÇÃO, e orientação sem geração
+// rodando volta para o campo (advice.expired, motivo idle): nunca chega a handleUserMessage.
+// Estes testes leem os eventos na ordem em que o servidor os emitiu, como a tela lê.
+
+function telaRespondendo(): boolean {
+  let respondendo = false;
+  for (const c of h.wsCalls) {
+    if (c.fn === 'token') respondendo = true;
+    else if (c.fn === 'end' || c.fn === 'error') respondendo = false;
+  }
+  return respondendo;
+}
+const telaOcupada = () => telaRespondendo() || ultimoEstado()?.workerStatus === 'running';
+const servidorDisse = (trecho: string) =>
+  h.wsCalls.some((c) => c.fn === 'token' && String(c.args[1]).includes(trecho));
+
+const COPY_OFICIAL = Array.from({ length: 12 }, (_, i) =>
+  'Slide ' + (i + 1) + ': texto aprovado pelo cliente para esta lâmina da apresentação.').join('\n');
+const ROTEIRO_PLANEJADO = [
+  { order: 1, title: 'Capa', layout_type: 'cover', copy: 'Texto da capa' },
+  { order: 2, title: 'Proposta', layout_type: 'content', copy: 'Texto da proposta' },
+];
+
+function conversaComCopy() {
+  h.session.messages.push({
+    role: 'user', content: 'monta a apresentação com esta copy', timestamp: 2,
+    attachments: [{ name: 'copy.txt', mimeType: 'text/plain', textContent: COPY_OFICIAL }],
+  });
+}
+
+describe('a tela não fica presa em "ocupado" depois de o servidor falar fora do turno', () => {
+  it('pausa do roteiro: o roteiro é narrado, o cartão abre e o Enter volta a mandar mensagem', async () => {
+    conversaComCopy();
+    vi.mocked(runPlanner).mockResolvedValueOnce(ROTEIRO_PLANEJADO as any);
+    h.streams.push(texto('Vou montar. [DISPATCH:presentation]'));
+    await send('pode montar');
+
+    expect(h.session.pendingPlan?.skeleton).toEqual(ROTEIRO_PLANEJADO);
+    expect(ultimoEstado().activeQuestion).toMatchObject({ source: 'system', question: 'O roteiro está bom?' });
+    expect(servidorDisse('Roteiro proposto')).toBe(true);
+    expect(telaOcupada()).toBe(false);
+  });
+
+  it('e a resposta digitada nessa pausa aprova o roteiro: da abertura da pausa ao despacho', async () => {
+    conversaComCopy();
+    vi.mocked(runPlanner).mockResolvedValueOnce(ROTEIRO_PLANEJADO as any);
+    h.streams.push(texto('Vou montar. [DISPATCH:presentation]'));
+    await send('pode montar');
+    await send('pode gerar');
+
+    expect(h.enqueued).toHaveLength(1);
+    expect(h.enqueued[0].approvedSkeleton).toEqual(ROTEIRO_PLANEJADO);
+    expect(h.streamCalls).toHaveLength(1); // a aprovação não passou pelo modelo
+  });
+
+  it('modo automático: narra, despacha e a tela fica ocupada só porque a geração está rodando', async () => {
+    h.session.reviewMode = 'auto';
+    conversaComCopy();
+    vi.mocked(runPlanner).mockResolvedValueOnce(ROTEIRO_PLANEJADO as any);
+    h.streams.push(texto('[DISPATCH:presentation]'));
+    await send('pode montar');
+
+    expect(h.enqueued).toHaveLength(1);
+    expect(servidorDisse('aprovado automaticamente')).toBe(true);
+    expect(telaRespondendo()).toBe(false);
+    expect(ultimoEstado().workerStatus).toBe('running');
+  });
+
+  it('pedido de ajuste sem arte nenhuma: o aviso do servidor não trava o campo', async () => {
+    h.streams.push(texto('Ajustando. [EDIT:{"edits":[{"index":0,"instruction":"troca o título"}]}]'));
+    await send('troca o título do primeiro slide');
+
+    expect(servidorDisse('Ainda não há nenhuma arte')).toBe(true);
+    expect(telaOcupada()).toBe(false);
+  });
+
+  it('"Parar geração": a confirmação do servidor não trava o campo', async () => {
+    h.session.workerStatus = 'running';
+    await h.handlers.get('generation:cancel')!(S, 'u1', {});
+
+    expect(servidorDisse('Geração interrompida')).toBe(true);
+    expect(telaOcupada()).toBe(false);
+  });
+
+  it('"Aprovar" o resultado: a confirmação do servidor não trava o campo', async () => {
+    await h.handlers.get('review:approve')!(S, 'u1', {});
+
+    expect(servidorDisse('aprovado e está na galeria')).toBe(true);
+    expect(telaOcupada()).toBe(false);
+  });
+
+  it('pausa da foto real: o cartão abre sem fala do servidor e o Enter manda mensagem', async () => {
+    h.session.photoRule = undefined;
+    h.streams.push(texto('Vou gerar. [DISPATCH:presentation]'));
+    await send('quero um deck sobre a coleção de inverno');
+
+    expect(h.session.pendingPhotoRule).toBeTruthy();
+    expect(ultimoEstado().activeQuestion).toMatchObject({ source: 'system' });
+    expect(telaOcupada()).toBe(false);
+  });
+
+  it('roteiro aprovado digitando: a tela fica ocupada só pela geração, que é quem abre as pausas seguintes', async () => {
+    pausaNoRoteiro();
+    await send('pode gerar');
+
+    expect(h.enqueued).toHaveLength(1);
+    expect(telaRespondendo()).toBe(false);
+    expect(ultimoEstado().workerStatus).toBe('running');
+  });
+
+  it('a fala do MODELO continua sendo fechada uma vez só, no fim do turno', async () => {
+    h.streams.push(texto('Oi! O que vamos criar?'));
+    await send('oi');
+
+    expect(h.wsCalls.filter((c) => c.fn === 'end')).toHaveLength(1);
+    expect(telaOcupada()).toBe(false);
   });
 });

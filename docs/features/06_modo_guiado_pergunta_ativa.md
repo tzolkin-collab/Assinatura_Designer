@@ -73,6 +73,21 @@ caminho não escolhe o outro — "essas não" não gera foto nova por dedução.
 A mensagem que aprova uma pausa é resposta de controle: aparece no chat, mas fica fora do
 briefing das próximas gerações.
 
+#### A resposta precisa chegar
+
+Nada disso vale se a mensagem não sai da tela como mensagem. Com a IA "ocupada" o Enter
+manda uma **orientação**, e orientação sem geração rodando o servidor devolve ao campo: a
+resposta digitada nem chega a ser lida. Por isso:
+
+- **Quem fala fora do turno fecha o que abriu.** A tela liga o estado "respondendo" a cada
+  trecho de texto que chega e só o desliga no fim do stream. Roteiro proposto, aviso,
+  resumo de edição, confirmação de aprovar, refazer ou parar: toda fala do servidor fora
+  do turno do modelo termina com o fim do stream (`narrar`). Sem isso a tela ficava
+  "ocupada" sem nada rodando. Na pausa do roteiro acontecia sempre, porque o próprio
+  roteiro é uma fala dessas.
+- **Com pergunta na tela, a tela nunca está ocupada.** Pergunta gravada é o servidor
+  parado, à espera. O Enter responde a ela (`isSessionBusy`).
+
 ### 4. Quando a pergunta está respondida — e nunca volta
 
 No instante em que a resposta chega:
@@ -129,3 +144,5 @@ O modelo pode pedir uma pergunta; quem decide se ela aparece é o servidor, pela
 | Resposta digitada nas pausas (aprovou, dúvida, recusou) | `backend/src/studio/pauseReply.ts` |
 | Texto das regras para o modelo | `backend/src/agents/brain/prompts.ts` |
 | Cartão na thread | `frontend/src/app/[marca]/fabrica/page.tsx` |
+| Fim do stream nas falas do servidor (`narrar`) | `backend/src/agents/brain/index.ts` |
+| O que o Enter faz diante da pergunta (`isSessionBusy`) | `frontend/src/lib/studio/advice.ts` |
