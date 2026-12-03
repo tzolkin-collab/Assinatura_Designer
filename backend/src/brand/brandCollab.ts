@@ -42,6 +42,12 @@ export const collabDetailsSchema = z.object({
       logoUrl: httpsUrl.optional(),
       /** Imagem do manual/guia visual do parceiro. */
       visualManualUrl: httpsUrl.optional(),
+      /**
+       * Parceiro que JÁ É um projeto cadastrado: guarda só o slug. Logo, paleta, fontes e ficha dele
+       * são lidos do próprio projeto a cada geração (designerBrain/savedProfile.ts), então o collab
+       * acompanha quando a identidade do parceiro muda e ninguém envia o mesmo logo duas vezes.
+       */
+      brandSlug: z.string().trim().min(1).max(160).regex(/^[a-z0-9-]+$/, 'Projeto parceiro inválido.').optional(),
     })
     .optional(),
   /** % da narrativa e da identidade que fica com a marca-base (0 a 100). */

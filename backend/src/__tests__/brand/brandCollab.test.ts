@@ -184,3 +184,84 @@ describe('POST /api/brands/:slug/collabs', () => {
     });
   });
 });
+
+// Collab com um projeto que já existe: o parceiro é escolhido da lista, e o collab guarda só o slug.
+describe('POST /api/brands/:slug/collabs com projeto existente como parceiro', () => {
+  const comProjeto = {
+    name: 'Amanda + Indiana',
+    kind: 'PARTNERSHIP',
+    details: { partner: { name: 'qualquer coisa', brandSlug: 'farmacia-indiana' }, baseProtagonism: 60 },
+  };
+  const base = { id: 'base-1', slug: 'amanda-coelho', name: 'Amanda Coelho' };
+  const baseCompleta = { id: 'base-1', slug: 'amanda-coelho', color: '#410C1C', kind: 'BASE', members: [{ userId: 'user-1', role: 'OWNER' }] };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedVerify.mockReturnValue({ userId: 'user-1' });
+    prismaMock.brandMember.findUnique.mockResolvedValue({ role: 'EDITOR' } as any);
+  });
+
+  it('o schema aceita o slug do projeto parceiro e recusa slug malformado', () => {
+    expect(createCollabSchema.safeParse(comProjeto).success).toBe(true);
+    const ruim = createCollabSchema.safeParse({
+      ...comProjeto,
+      details: { partner: { name: 'X', brandSlug: '../outro projeto' }, baseProtagonism: 60 },
+    });
+    expect(ruim.success).toBe(false);
+  });
+
+  it('403 quando quem cria não participa do projeto parceiro', async () => {
+    prismaMock.brand.findUnique
+      .mockResolvedValueOnce(base as any)
+      .mockResolvedValueOnce(baseCompleta as any)
+      .mockResolvedValueOnce({ id: 'ind-1', name: 'Farmacia Indiana', kind: 'BASE', members: [] } as any);
+
+    const res = await auth(request(app).post('/api/brands/amanda-coelho/collabs').send(comProjeto));
+
+    expect(res.status).toBe(403);
+    expect(prismaMock.brand.create).not.toHaveBeenCalled();
+  });
+
+  it('400 quando o parceiro é a própria base ou é um desdobramento', async () => {
+    prismaMock.brand.findUnique
+      .mockResolvedValueOnce(base as any)
+      .mockResolvedValueOnce(baseCompleta as any)
+      .mockResolvedValueOnce({ id: 'base-1', name: 'Amanda Coelho', kind: 'BASE', members: [{ role: 'OWNER' }] } as any);
+    const propria = await auth(request(app).post('/api/brands/amanda-coelho/collabs').send(comProjeto));
+    expect(propria.status).toBe(400);
+
+    prismaMock.brand.findUnique
+      .mockResolvedValueOnce(base as any)
+      .mockResolvedValueOnce(baseCompleta as any)
+      .mockResolvedValueOnce({ id: 'filho-9', name: 'Mentoria', kind: 'INTERNAL', members: [{ role: 'OWNER' }] } as any);
+    const desdobramento = await auth(request(app).post('/api/brands/amanda-coelho/collabs').send(comProjeto));
+    expect(desdobramento.status).toBe(400);
+    expect(prismaMock.brand.create).not.toHaveBeenCalled();
+  });
+
+  it('cria guardando o slug e o NOME DO PROJETO, não o que veio do formulário', async () => {
+    prismaMock.brand.findUnique
+      .mockResolvedValueOnce(base as any)
+      .mockResolvedValueOnce(baseCompleta as any)
+      .mockResolvedValueOnce({ id: 'ind-1', name: 'Farmacia Indiana', kind: 'BASE', members: [{ role: 'EDITOR' }] } as any)
+      .mockResolvedValueOnce(null as any); // slug do collab livre
+    prismaMock.brand.create.mockResolvedValue({ id: 'novo', slug: 'amanda-coelho-amanda-indiana' } as any);
+
+    const res = await auth(request(app).post('/api/brands/amanda-coelho/collabs').send(comProjeto));
+
+    expect(res.status).toBe(201);
+    expect(prismaMock.brand.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          kind: 'PARTNERSHIP',
+          collab: expect.objectContaining({
+            baseProtagonism: 60,
+            partner: { name: 'Farmacia Indiana', brandSlug: 'farmacia-indiana' },
+          }),
+        }),
+      }),
+    );
+    // Sem logo enviado à mão, a trava da biblioteca da base nem é consultada.
+    expect(prismaMock.asset.findFirst).not.toHaveBeenCalled();
+  });
+});

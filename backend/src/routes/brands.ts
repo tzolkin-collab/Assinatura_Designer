@@ -556,6 +556,23 @@ brandsRouter.post('/:slug/collabs', requireBrandRole(EDITORS), async (req: Brand
       if (!asset) throw createError(400, 'O logo e o guia visual do parceiro precisam estar na biblioteca do projeto-base.');
     }
 
+    // Parceiro que já é um projeto: só entra quem é membro DELE também (projeto é privado), tem de
+    // ser um projeto-base e não pode ser a própria base. O nome guardado é o do projeto, não o que
+    // veio do formulário.
+    const partnerSlug = input.details.partner?.brandSlug;
+    if (partnerSlug) {
+      const partnerBrand = await prisma.brand.findUnique({
+        where: { slug: partnerSlug },
+        select: { id: true, name: true, kind: true, members: { where: { userId: req.user!.userId }, select: { role: true } } },
+      });
+      if (!partnerBrand || partnerBrand.members.length === 0) {
+        throw createError(403, 'Você precisa participar do projeto parceiro para usá-lo num collab.');
+      }
+      if (partnerBrand.id === parent.id) throw createError(400, 'O parceiro não pode ser o próprio projeto-base.');
+      if (partnerBrand.kind !== 'BASE') throw createError(400, 'O parceiro precisa ser um projeto-base, não um desdobramento.');
+      input.details.partner = { ...input.details.partner!, name: partnerBrand.name };
+    }
+
     const slug = collabSlug(parent.slug, input.name);
     if (await prisma.brand.findUnique({ where: { slug }, select: { id: true } })) {
       throw createError(409, 'Já existe um desdobramento com esse nome neste projeto.');
