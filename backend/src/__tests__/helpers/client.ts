@@ -81,6 +81,7 @@ vi.mock('../../infra/prisma', () => {
     },
     user: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
     notification: { create: vi.fn() },
+    userProviderKey: { findMany: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
     asset: {
       findMany: vi.fn(),
       findFirst: vi.fn(),

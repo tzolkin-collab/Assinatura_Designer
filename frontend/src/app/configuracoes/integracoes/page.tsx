@@ -12,6 +12,7 @@ import Card from '@/components/ui/Card';
 import { showToast, confirmAction } from '@/components/ui/AppFeedbackProvider';
 import styles from '../configuracoes.module.css';
 import AgentesDeIA from '../../../components/integrations/AiAgentsSection';
+import ProviderKeysSection from '@/components/integrations/ProviderKeysSection';
 
 interface UserProfile extends BaseUserProfile {
   connections: {
@@ -255,6 +256,8 @@ function IntegracoesContent() {
           </div>
         </Card>
       </div>
+
+      <ProviderKeysSection />
     </div>
   );
 }

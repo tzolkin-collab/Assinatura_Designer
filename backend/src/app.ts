@@ -21,6 +21,7 @@ import { googleRouter, googlePublicRouter } from './routes/google.js';
 import { teamRouter } from './routes/team.js';
 import { assetsRouter } from './routes/assets.js';
 import { notificationsRouter } from './routes/notifications.js';
+import { providerKeysRouter } from './routes/providerKeys.js';
 import { memoryRouter } from './routes/memory.js';
 import { publicPresentationsRouter } from './routes/publicPresentations.js';
 import { mountMcp } from './mcp/index.js';
@@ -97,6 +98,7 @@ app.use('/api/brands/:brandId/members', requireAuth, teamRouter);
 app.use('/api/brands/:brandId/assets', requireAuth, assetsRouter);
 app.use('/api/brands/:slug/memory', requireAuth, memoryRouter);
 app.use('/api/notifications', requireAuth, notificationsRouter);
+app.use('/api/integrations/keys', requireAuth, providerKeysRouter);
 // Apresentação hospedada (Fase 5): página pública, sem sessão nossa — quem acessa
 // é o visitante do link, não um usuário logado.
 app.use('/api/public/presentations', publicPresentationsRouter);
