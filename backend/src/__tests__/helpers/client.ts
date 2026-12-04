@@ -54,6 +54,7 @@ vi.mock('../../infra/redis', () => {
 vi.mock('../../studio/sessionStore', () => ({
   createSession: vi.fn(),
   getSession: vi.fn(async () => null),
+  getSessionMeta: vi.fn(async () => null),
   updateSession: vi.fn(),
   appendMessage: vi.fn(),
   getRecentSession: vi.fn(async () => null),
@@ -86,6 +87,7 @@ vi.mock('../../infra/prisma', () => {
       findMany: vi.fn(),
       findFirst: vi.fn(),
       create: vi.fn(),
+      update: vi.fn(),
       delete: vi.fn(),
       deleteMany: vi.fn(),
     },
@@ -105,7 +107,7 @@ vi.mock('../../infra/prisma', () => {
       create: vi.fn(),
       deleteMany: vi.fn(),
     },
-    slide: { findMany: vi.fn(), update: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
+    slide: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
     reference: { findFirst: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
   };
 

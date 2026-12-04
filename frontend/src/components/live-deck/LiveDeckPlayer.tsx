@@ -3,7 +3,7 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { API_BASE } from '@/lib/api/client';
 import { sanitize } from '@/components/design-document/HtmlSlideRenderer';
-import { parseFontRefs } from '@/lib/design/fontFamilies';
+import { useBrandFontData } from '@/lib/design/brandFontData';
 import { buildLiveDeckDocument, type LiveDeckSource } from '@/lib/live-deck/document';
 import type { LiveDeck } from '@/lib/live-deck/spec';
 
@@ -23,32 +23,6 @@ function loadScripts() {
       throw err;
     });
   return scriptsPromise;
-}
-
-// O iframe roda com origem opaca, e o Chrome recusa a ele o download da fonte na API (mesmo com
-// CORS aberto). A página baixa os arquivos e entrega como data:, que o font-src já permite.
-const fontCache = new Map<string, Promise<string | null>>();
-function fontAsDataUrl(assetId: string): Promise<string | null> {
-  let p = fontCache.get(assetId);
-  if (!p) {
-    p = fetch(`${API_BASE}/public/fonts/${assetId}`)
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-      .then(
-        (blob) =>
-          new Promise<string | null>((resolve) => {
-            const fr = new FileReader();
-            fr.onload = () => resolve(typeof fr.result === 'string' ? fr.result : null);
-            fr.onerror = () => resolve(null);
-            fr.readAsDataURL(blob);
-          }),
-      )
-      .catch(() => {
-        fontCache.delete(assetId);
-        return null; // sem o arquivo, o iframe tenta a URL da API (e cai na fonte reserva se falhar)
-      });
-    fontCache.set(assetId, p);
-  }
-  return p;
 }
 
 export interface LiveDeckState {
@@ -100,7 +74,6 @@ export default function LiveDeckPlayer({
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [scripts, setScripts] = useState<{ gsap: string; runtime: string } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [fontData, setFontData] = useState<Record<string, string> | null>(null);
   const [startAt] = useState(start); // o slide inicial só vale na montagem
   const handlers = useRef({ onState, onEscape, onFullscreen });
   useEffect(() => {
@@ -117,20 +90,7 @@ export default function LiveDeckPlayer({
     };
   }, []);
 
-  const fontIds = useMemo(() => parseFontRefs(source.fontFaces).map((r) => r.assetId).join(','), [source.fontFaces]);
-  useEffect(() => {
-    let alive = true;
-    const ids = fontIds ? fontIds.split(',') : [];
-    Promise.all(ids.map((id) => fontAsDataUrl(id).then((url) => [id, url] as const))).then((pairs) => {
-      if (!alive) return;
-      const map: Record<string, string> = {};
-      for (const [id, url] of pairs) if (url) map[id] = url;
-      setFontData(map);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [fontIds]);
+  const fontData = useBrandFontData(source.fontFaces);
 
   const srcDoc = useMemo(() => {
     if (!scripts || !fontData) return '';

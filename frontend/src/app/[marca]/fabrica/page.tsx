@@ -24,8 +24,10 @@ import CreativeFormatBar, {
   formatDirectiveForPreset,
   type CreativeFormatPresetId,
 } from '@/components/studio/CreativeFormatBar';
-import { composeBriefing, EMPTY_BRIEFING, isBriefingEmpty, type Briefing } from '@/lib/studio/briefing';
+import { briefingModeForPreset, composeBriefing, EMPTY_BRIEFING, isBriefingEmpty, type Briefing } from '@/lib/studio/briefing';
+import { designFormatForPreset } from '@/lib/studio/pieceFormat';
 import BrandBundlePanel from '@/components/studio/BrandBundlePanel';
+import NativeAiConversationControl from '@/components/ai/NativeAiConversationControl';
 import { useFabricaWs } from '@/hooks/useStudioWs';
 import { fetchBrandCached } from '@/lib/brand/brandFetchCache';
 import { useBrandPermissions } from '@/hooks/useBrandPermissions';
@@ -126,7 +128,8 @@ export default function FabricaPage() {
 
   // "Ocupado" = cérebro fazendo stream OU pipeline rodando. É o portão único que
   // decide o que Enter faz, se o "Pausar e enviar" aparece e o texto do input.
-  const busy = isSessionBusy(isStreaming, workerStatus);
+  // Com pergunta na tela nunca está ocupado: o Enter responde a ela.
+  const busy = isSessionBusy(isStreaming, workerStatus, activeQuestion !== null);
 
   const handleApproveImage = useCallback((url: string) => {
     const approveMsg = `Adorei a imagem ${url}. Por favor, aplique ela no meu design usando [EDIT].`;
@@ -337,7 +340,7 @@ export default function FabricaPage() {
       return;
     }
 
-    let fullMessage = composeBriefing(text, briefing);
+    let fullMessage = composeBriefing(text, briefing, briefingModeForPreset(creativeFormat));
     const directive = formatDirectiveForPreset(creativeFormat);
     if (directive && !fullMessage.includes('[FORMATO SOLICITADO:')) {
       fullMessage = fullMessage ? `${directive}\n\n${fullMessage}` : directive;
@@ -351,7 +354,11 @@ export default function FabricaPage() {
     if (asanaAttachments.length > 0) outboundAttachments.push(...asanaAttachments);
 
     // Se a pessoa não ativar a IA, a mensagem não sai e o que ela escreveu fica no campo.
-    const enviada = await sendMessage(fullMessage, outboundAttachments.length > 0 ? outboundAttachments : undefined);
+    const enviada = await sendMessage(
+      fullMessage,
+      outboundAttachments.length > 0 ? outboundAttachments : undefined,
+      designFormatForPreset(creativeFormat),
+    );
     if (!enviada) return;
     setInput('');
     setCreativeFormat('auto');
@@ -390,13 +397,13 @@ export default function FabricaPage() {
     const outboundAttachments: Attachment[] = [];
     if (attachments.length > 0) outboundAttachments.push(...attachments);
     if (asanaAttachments.length > 0) outboundAttachments.push(...asanaAttachments);
-    interruptAndSend(text, outboundAttachments.length > 0 ? outboundAttachments : undefined);
+    interruptAndSend(text, outboundAttachments.length > 0 ? outboundAttachments : undefined, designFormatForPreset(creativeFormat));
     setInput('');
     aplicarAnexos([]);
     setAttachErro(null);
     setAsanaAttachments([]);
     setAsanaContext([]);
-  }, [input, interrupting, attachments, asanaAttachments, interruptAndSend, aplicarAnexos]);
+  }, [input, interrupting, attachments, asanaAttachments, interruptAndSend, aplicarAnexos, creativeFormat]);
 
   const handleKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (showSlash && filteredSlash.length > 0) {
@@ -856,7 +863,11 @@ export default function FabricaPage() {
                 na raiz e só era achado caçando na galeria. */}
               <FolderPicker marca={marca} sessionId={sessionId} disabled={busy || !canGenerate} />
 
-              <BriefingPanel value={briefing} onChange={setBriefing} disabled={busy || !canGenerate} />
+              <BriefingPanel value={briefing} onChange={setBriefing} disabled={busy || !canGenerate} mode={briefingModeForPreset(creativeFormat)} />
+
+            {/* A IA do Designer ativada nesta conversa (a janela pergunta uma vez por conversa): fica
+                à vista, com o modelo da arte e o desligar. Some quando a conversa não tem a IA ativa. */}
+              <NativeAiConversationControl sessionId={sessionId} format={designFormatForPreset(creativeFormat)} />
             </div>
 
             <div className={`${s.inputBar} ${!canGenerate ? s.inputBarDisabled : ''}`}>

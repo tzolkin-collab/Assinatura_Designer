@@ -137,6 +137,53 @@ export function sanitizeSlideCss(css: string): string {
     .replace(/javascript:/gi, '');
 }
 
+// ── Contêiner sem elemento ──────────────────────────────────────────────────────
+// O artista escreve o conteúdo INTERNO do `.slide-root`. O modelo padrão da arte às vezes estiliza
+// um contêiner próprio (`.s2-root { background; padding; color }`) e não escreve esse elemento no
+// HTML: fundo, respiro e cor do slide não se aplicam, e o texto escuro fica sobre o fundo que o
+// navegador pintar (medição de 03/12/2026: 2 de 3 slides ilegíveis num deck). Quando o CSS tem UM
+// seletor desses, ele só pode ser o contêiner do slide, e o reparo dá esse nome ao `.slide-root`,
+// que já existe e tem o tamanho do slide. Com mais de um não dá para saber qual era: fica como veio.
+
+/** Classe terminada em "root" num seletor (`.s2-root`, `.root`, `.s1SlideRoot`). */
+const ROOT_CLASS_SELECTOR = /\.(-?[_a-zA-Z][\w-]*root)(?![\w-])/gi;
+
+function classNamesInHtml(html: string): Set<string> {
+  const tpl = purifyWindow.document.createElement('template');
+  tpl.innerHTML = html;
+  const names = new Set<string>();
+  for (const el of tpl.content.querySelectorAll('[class]')) {
+    for (const c of (el.getAttribute('class') ?? '').split(/\s+/)) if (c) names.add(c);
+  }
+  return names;
+}
+
+export interface OrphanRootRepair {
+  slide: HtmlDesignSlide;
+  /** Seletores de contêiner (classe terminada em "root") que o CSS usa e o HTML não tem. */
+  orphans: string[];
+  /** A classe que passou a ser `.slide-root`; null quando o slide ficou como veio. */
+  renamed: string | null;
+}
+
+export function repairOrphanRootContainer(slide: HtmlDesignSlide): OrphanRootRepair {
+  const css = slide.css ?? '';
+  // Comentário, texto entre aspas e url() não são seletor: `url(x.root)` não conta.
+  const selectors = css
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""')
+    .replace(/url\([^)]*\)/gi, 'url()');
+  const inCss = new Set([...selectors.matchAll(ROOT_CLASS_SELECTOR)].map((m) => m[1]!));
+  inCss.delete('slide-root');
+  if (inCss.size === 0) return { slide, orphans: [], renamed: null };
+  const inHtml = classNamesInHtml(slide.html ?? '');
+  const orphans = [...inCss].filter((c) => !inHtml.has(c));
+  if (orphans.length !== 1) return { slide, orphans, renamed: null };
+  const name = orphans[0]!;
+  const selector = new RegExp(`\\.${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g');
+  return { slide: { ...slide, css: css.replace(selector, '.slide-root') }, orphans, renamed: name };
+}
+
 // ── Google Fonts ────────────────────────────────────────────────────────────────
 
 /**
@@ -372,10 +419,40 @@ function isProviderOrFatalError(err: unknown): boolean {
 // devolvido junto no lote 1, não de "olhar N exemplos" — reduzir o lote não
 // compromete a coesão visual entre slides.
 function resolveBatchSize(format: GenerateHtmlDesignInput['format']): number {
+  // Página de e-book é densa (corpo de texto, tabela, exercício): duas por chamada mantêm o JSON
+  // dentro do limite de saída sem pagar uma chamada por página.
+  if (format === 'ebook') return 2;
   return format === 'presentation' ? 3 : 1;
 }
 
+/**
+ * Regras de página A4 para o artista. O resto do prompt foi escrito para slide (tela, leitura à
+ * distância, movimento); aqui se diz o que muda no papel, e que ESTE bloco prevalece.
+ * As medidas saem do canvas: em A4, 1 mm = largura / 210.
+ */
+export function ebookFormatRules(width: number, height: number): string {
+  const mm = width / 210;
+  const px = (v: number) => Math.round(v * mm);
+  // 1 pt = 25,4 / 72 mm
+  const pt = (v: number) => Math.round(v * (25.4 / 72) * mm);
+  return `
+FORMATO: E-BOOK / MATERIAL A4 VERTICAL (${width}x${height}px = 210x297 mm; 1 mm = ${mm.toFixed(1)}px).
+ESTE BLOCO PREVALECE sobre as regras de slide acima quando houver conflito.
+- É uma PUBLICAÇÃO EDITORIAL para ler de perto e imprimir, não uma sequência de slides em pé. Nada que pareça "slide dentro da página": sem título gigante sozinho no meio, sem cards espalhados para preencher, sem faixa de apresentação.
+- Cada item de "slides" é UMA PÁGINA A4. Mantenha a ordem e a quantidade pedidas.
+- SISTEMA DE PÁGINAS consistente no documento inteiro: capa; abertura de seção; página de conteúdo; citação/destaque; exercício (linhas ou caixas para a pessoa escrever); tabela; fechamento. Use só os tipos que o conteúdo pedir.
+- MARGENS de pelo menos ${px(18)}px (18 mm) em todos os lados nas páginas de conteúdo; a mancha de texto respeita a mesma grade em todas as páginas. Capa e abertura de seção podem sangrar cor ou imagem até a borda, mas o texto fica dentro da margem.
+- CORPO DE TEXTO entre ${pt(10.5)}px e ${pt(12)}px (10,5 a 12 pt), entrelinha 1.45 a 1.6, linha de 55 a 80 caracteres. Em página larga, use duas colunas em vez de linha comprida. Subtítulos de ${pt(14)}px a ${pt(20)}px; título de página de ${pt(24)}px a ${pt(40)}px; só a capa passa disso.
+- O e-book comporta MAIS TEXTO que um slide: não resuma, não corte e não troque parágrafo por tópico. Texto aprovado entra inteiro. Se não couber com corpo legível, mantenha o texto, distribua melhor e deixe a página cheia: quem decide o corte é a pessoa.
+- RODAPÉ discreto e igual em todas as páginas de conteúdo (nome do material e número da página, corpo de ${pt(8)}px a ${pt(9)}px). A capa não tem rodapé. O logo fica na capa e, se couber, pequeno no rodapé.
+- Fundo das páginas de conteúdo claro e uniforme (economiza tinta e sustenta leitura longa). Cor chapada só em capa, abertura de seção e destaque.
+- Sem movimento: NÃO use data-motion. Continue marcando data-editable e data-role.
+- Fotos: só as fornecidas. Sem foto, resolva com tipografia e forma, ou deixe a área preparada, sem escrever instrução na página.
+- "PREENCHA O QUADRO" aqui significa ocupar a mancha com conteúdo e respiro de leitura, não ampliar elemento até a borda.`;
+}
+
 function instagramFormatRules(format: DesignFormat, width: number, height: number): string {
+  if (format === 'ebook') return ebookFormatRules(width, height);
   if (format === 'single') {
     const cropHint = height > width
       ? `\n- Retrato Feed 4:5 (${width}x${height}): mantenha título e elemento focal dentro da faixa central (${width}x${width}) para não cortar na grade quadrada do perfil.`
@@ -782,7 +859,23 @@ export async function generateHtmlDesignBatched(
       const rec = isRecord(s) ? s : {};
       const html = typeof rec.html === 'string' ? sanitizeSlideHtml(rec.html) : '';
       const css = typeof rec.css === 'string' ? sanitizeSlideCss(rec.css) : undefined;
-      if (html.trim()) out.push({ html, css });
+      if (!html.trim()) continue;
+      // Reparo antes de emitir: o slide salvo já sai certo, e a prévia do editor, o raster e a
+      // exportação (cada um monta o próprio documento) mostram a mesma coisa.
+      const repair = repairOrphanRootContainer({ html, css });
+      const slideNumber = startIndex + out.length + 1;
+      if (repair.renamed) {
+        logger.warn('[htmlDesign] contêiner do slide estilizado sem elemento no HTML; CSS aplicado ao .slide-root', {
+          slide: slideNumber,
+          classe: repair.renamed,
+        });
+      } else if (repair.orphans.length > 1) {
+        logger.warn('[htmlDesign] mais de um contêiner estilizado sem elemento no HTML; slide fica como veio', {
+          slide: slideNumber,
+          classes: repair.orphans,
+        });
+      }
+      out.push(repair.slide);
     }
     if (out.length === 0) throw new HtmlDesignValidationError(`lote de slides ${startIndex + 1} sem html válido`);
     return out;

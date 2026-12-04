@@ -323,8 +323,9 @@ export function ArtifactPanel({
   );
 
   const htmlDesign = isHtmlDesignContent(design) ? design : null;
+  // E-book A4 é retrato, mas é papel: não ganha a moldura de Instagram.
   const isInstagramCreative = Boolean(
-    htmlDesign && (
+    htmlDesign && (htmlDesign.format as string) !== 'ebook' && (
       htmlDesign.format === 'single'
       || htmlDesign.format === 'carousel'
       || htmlDesign.format === 'story'

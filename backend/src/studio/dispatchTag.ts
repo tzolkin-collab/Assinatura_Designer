@@ -6,7 +6,7 @@
 import type { DesignFormat } from '../design/canvasSize.js';
 
 const ASPECT_TOKENS = ['1x1', '4x5', '3x4', '9x16', '16x9'] as const;
-const FORMAT_TOKENS = ['presentation', 'carousel', 'single', 'story', 'reel'] as const;
+const FORMAT_TOKENS = ['presentation', 'carousel', 'single', 'story', 'reel', 'ebook'] as const;
 const DISPATCH_TAG_SOURCE = String.raw`\[DISPATCH:([^\]]+)\]`;
 
 export interface ParsedDispatchTag {

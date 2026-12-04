@@ -5,6 +5,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import Button from '@/components/ui/Button';
 import { Download, Loader2, Maximize2, Folder, FolderPlus, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Sparkles, MessageSquareText, Edit3, PenLine, Send, Presentation, Globe, Search } from 'lucide-react';
 import Link from 'next/link';
+import { INSTAGRAM_CREATE_LINKS, createHref } from '@/lib/studio/createLinks';
 import Image from 'next/image';
 import styles from './brand-galeria.module.css';
 import { PreviewModal } from '../../../components/gallery/PreviewModal';
@@ -676,7 +677,7 @@ export default function BrandGaleriaPage() {
             onClick={() => setActiveBundle('DESIGNS')}
           >
             <LayoutGrid size={16} />
-            Designs
+            Instagram
             <span className={styles.tabCount}>{designCount}</span>
           </button>
         </div>
@@ -784,9 +785,22 @@ export default function BrandGaleriaPage() {
       ) : posts.length === 0 ? (
         <div className={styles.empty}>Nenhum material ainda. Abra a tela Criar para fazer o primeiro.</div>
       ) : filteredPosts.length === 0 ? (
-        <div className={styles.empty}>
-          {query.trim() ? `Nenhuma arte com “${query.trim()}” no nome.` : 'Nenhuma arte encontrada nesta pasta.'}
-        </div>
+        activeBundle === 'DESIGNS' && designCount === 0 && !query.trim() ? (
+          <div className={styles.emptyCreate}>
+            <span>Nenhuma peça de Instagram neste projeto ainda. Comece por um formato:</span>
+            <span className={styles.emptyCreateLinks}>
+              {INSTAGRAM_CREATE_LINKS.map((item) => (
+                <Link key={item.preset} href={createHref(slug, item.preset)} className={styles.emptyCreateLink}>
+                  {item.label} <span className={styles.emptyCreateBadge}>{item.badge}</span>
+                </Link>
+              ))}
+            </span>
+          </div>
+        ) : (
+          <div className={styles.empty}>
+            {query.trim() ? `Nenhuma arte com “${query.trim()}” no nome.` : 'Nenhuma arte encontrada nesta pasta.'}
+          </div>
+        )
       ) : viewMode === 'grid' ? (
         <div className={`${styles.grid} ${activeBundle === 'PRESENTATION' ? styles.gridPresentations : styles.gridDesigns}`}>
           {filteredPosts.map((post, index) => {
@@ -853,7 +867,7 @@ export default function BrandGaleriaPage() {
                     ) : (
                       <div className={styles.postTitleRow}>
                         <h4 className={`${styles.postTitle} ${post.name ? '' : styles.postTitleMuted}`} title={post.name || undefined}>
-                          {post.name || `${formatPostType(post.type)} sem nome`}
+                          {post.name || `${formatPostType(post.type, (post.content as { format?: unknown } | null | undefined)?.format)} sem nome`}
                         </h4>
                         {canEdit && (
                           <button
@@ -955,14 +969,14 @@ export default function BrandGaleriaPage() {
                         </form>
                       ) : (
                         <span style={{ fontWeight: 500, color: 'var(--color-text)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          {post.name || `${formatPostType(post.type)} sem nome`}
+                          {post.name || `${formatPostType(post.type, (post.content as { format?: unknown } | null | undefined)?.format)} sem nome`}
                           <button onClick={(e) => { e.stopPropagation(); setRenamingPostId(post.id); setNewPostName(post.name || ''); }} style={{ background: 'none', border: 'none', color: 'var(--color-text-secondary)', cursor: 'pointer', padding: 0 }}>
                             <Edit3 size={14} />
                           </button>
                         </span>
                       )}
                       <div className={styles.listMeta}>
-                        <span>{formatPostType(post.type)}</span>
+                        <span>{formatPostType(post.type, (post.content as { format?: unknown } | null | undefined)?.format)}</span>
                         <span>•</span>
                         <span>{formatDay(post.createdAt)}</span>
                         <span>•</span>

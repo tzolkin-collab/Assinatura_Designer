@@ -29,22 +29,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
+import { A4_MM, isPrintFormat } from '../design/canvasSize.js';
 import prisma from '../infra/prisma.js';
 import { mergeSlidesIntoPost } from '../design/postHelper.js';
-import { resolveRenderableDeckWithFonts, type RenderableDeck } from '../design/renderableDeck.js';
+import { deckFontFaces, resolveRenderableDeckWithFonts, type RenderableDeck } from '../design/renderableDeck.js';
+import { exportarMp4Arquivo, type MotionDeckSource } from './motionVideo.js';
 import { renderHtmlToPng, renderHtmlToPdf } from './htmlRaster.js';
 import { htmlDocsToPptx } from './htmlToPptx.js';
 import { uploadFileToR2, uploadStreamFileToR2 } from '../infra/r2.js';
 import { createError } from '../middleware/errorHandler.js';
 import { logger } from '../infra/logger.js';
 
-export type DeckExportFormat = 'pdf' | 'zip' | 'pptx' | 'html';
+export type DeckExportFormat = 'pdf' | 'zip' | 'pptx' | 'html' | 'mp4';
 
 const MIME_BY_FORMAT: Record<DeckExportFormat, string> = {
   pdf: 'application/pdf',
   zip: 'application/zip',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   html: 'application/zip',
+  mp4: 'video/mp4',
 };
 
 const EXT_BY_FORMAT: Record<DeckExportFormat, string> = {
@@ -54,6 +57,7 @@ const EXT_BY_FORMAT: Record<DeckExportFormat, string> = {
   zip: 'zip',
   pptx: 'pptx',
   html: 'zip',
+  mp4: 'mp4',
 };
 
 export interface DeckExportParams {
@@ -77,31 +81,46 @@ export type OnDeckProgress = (done: number, total: number) => Promise<void> | vo
  * já prontos estão na tabela relacional e o `mergeSlidesIntoPost` remonta o IR a
  * partir dela — quem exporta no meio do caminho leva o que já existe.
  */
-async function carregarDeck(postId: string): Promise<{ deck: RenderableDeck; titulo: string }> {
+async function carregarDeck(postId: string): Promise<{ deck: RenderableDeck; titulo: string; content: unknown }> {
   const post = await prisma.post.findUnique({
     where: { id: postId },
     include: { slides: { orderBy: { position: 'asc' } } },
   });
   if (!post) throw createError(404, 'Post não encontrado');
 
-  const deck = await resolveRenderableDeckWithFonts(mergeSlidesIntoPost(post).content);
+  const content = mergeSlidesIntoPost(post).content;
+  const deck = await resolveRenderableDeckWithFonts(content);
   if (!deck) {
     throw createError(400, 'Export disponível apenas para designs html-design');
   }
   if (deck.count === 0) throw createError(400, 'Este design ainda não tem slides.');
 
   const titulo = (post.name || `deck-${postId.slice(0, 8)}`).replace(/[^a-zA-Z0-9-_]+/g, '-').slice(0, 60);
-  return { deck, titulo };
+  return { deck, titulo, content };
 }
 
-async function exportarPdf(deck: RenderableDeck, onProgress?: OnDeckProgress): Promise<Buffer> {
+/** A4 em pontos de PDF (1 pt = 1/72 pol.): 210 x 297 mm. */
+export const A4_PT = { width: (A4_MM.width / 25.4) * 72, height: (A4_MM.height / 25.4) * 72 } as const;
+
+/**
+ * `paginaA4`: o e-book sai com a página do PDF em A4 de verdade (210 x 297 mm), e não no tamanho do
+ * canvas em pixels, que a 96 dpi daria uma folha de 328 mm. Quem imprime ou manda para a gráfica não
+ * precisa escalar nada. A página do slide é EMBUTIDA como vetor: o texto continua texto.
+ */
+export async function exportarPdf(deck: RenderableDeck, onProgress?: OnDeckProgress, paginaA4 = false): Promise<Buffer> {
   const documento = await PDFDocument.create();
 
   for (let i = 0; i < deck.count; i++) {
     const pdfDoSlide = await renderHtmlToPdf(deck.docAt(i), { width: deck.width, height: deck.height });
-    const origem = await PDFDocument.load(pdfDoSlide);
-    const [pagina] = await documento.copyPages(origem, [0]);
-    documento.addPage(pagina!);
+    if (paginaA4) {
+      const [embutida] = await documento.embedPdf(pdfDoSlide, [0]);
+      const pagina = documento.addPage([A4_PT.width, A4_PT.height]);
+      pagina.drawPage(embutida!, { x: 0, y: 0, width: A4_PT.width, height: A4_PT.height });
+    } else {
+      const origem = await PDFDocument.load(pdfDoSlide);
+      const [pagina] = await documento.copyPages(origem, [0]);
+      documento.addPage(pagina!);
+    }
 
     await onProgress?.(i + 1, deck.count);
   }
@@ -170,12 +189,27 @@ export async function runDeckExport(
   onProgress?: OnDeckProgress,
 ): Promise<DeckExportResult> {
   const { postId, format } = params;
-  const { deck, titulo } = await carregarDeck(postId);
+  const { deck, titulo, content } = await carregarDeck(postId);
 
   logger.info('Export de deck iniciado', { postId, format, slides: deck.count });
 
   const ext = EXT_BY_FORMAT[format];
   const fileName = format === 'zip' ? `${titulo}-png.${ext}` : format === 'html' ? `${titulo}-html.${ext}` : `${titulo}.${ext}`;
+
+  if (format === 'mp4') {
+    // O vídeo usa o deck inteiro num documento só (é o que deixa um elemento atravessar de um slide
+    // para o outro) e o roteiro de movimento da peça. O progresso é em quadros, não em slides.
+    const c = content as { fonts?: unknown; slides: Array<{ html: string; css?: string }>; live?: unknown };
+    const source: MotionDeckSource = { width: deck.width, height: deck.height, fonts: c.fonts, slides: c.slides, live: c.live };
+    const { tmpPath, info } = await exportarMp4Arquivo(source, await deckFontFaces(content), onProgress);
+    try {
+      const uploaded = await uploadStreamFileToR2(tmpPath, fileName, MIME_BY_FORMAT[format], 'exports');
+      logger.info('Export de deck concluído', { postId, format, slides: deck.count, bytes: uploaded.bytes, seconds: info.duration });
+      return { url: uploaded.url, fileName, format, slides: deck.count };
+    } finally {
+      await fs.promises.unlink(tmpPath).catch(() => {});
+    }
+  }
 
   if (format === 'zip' || format === 'html') {
     const tmpPath = format === 'zip'
@@ -192,7 +226,7 @@ export async function runDeckExport(
 
   let buffer: Buffer;
   if (format === 'pdf') {
-    buffer = await exportarPdf(deck, onProgress);
+    buffer = await exportarPdf(deck, onProgress, isPrintFormat((content as { format?: unknown } | null)?.format));
   } else {
     // PPTX editável: scan de DOM → elementos nativos (texto continua texto).
     const docs = Array.from({ length: deck.count }, (_, i) => deck.docAt(i));

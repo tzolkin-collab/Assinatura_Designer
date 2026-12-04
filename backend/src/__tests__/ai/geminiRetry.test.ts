@@ -153,6 +153,21 @@ describe('Retry, fallback e circuit breaker do Gemini', () => {
       expect(timeoutForModel('gemini-2.5-flash')).toBe(config.aiTimeoutLightMs);
     });
 
+    it('quem faz a arte tem o tempo longo, mesmo sem "pro" no nome', () => {
+      // Medido em 03/12/2026: UM slide levou 26 s no gemini-4-hydrogen e 64 s no gemini-3.8-flash.
+      // Com o corte de 25 s a arte no modelo alternativo estourava sempre.
+      expect(timeoutForModel(config.models.artistAlt)).toBe(config.aiTimeoutHeavyMs);
+      const antes = config.models.artist;
+      try {
+        config.models.artist = 'gemini-4-carbon';
+        expect(timeoutForModel('gemini-4-carbon')).toBe(config.aiTimeoutHeavyMs);
+      } finally {
+        config.models.artist = antes;
+      }
+      // O mesmo nome, fora do papel de artista, continua leve.
+      expect(timeoutForModel('gemini-4-carbon')).toBe(config.aiTimeoutLightMs);
+    });
+
     it('cada tentativa vai com um abortSignal (senão o modelo lento nunca é cortado)', async () => {
       const { ai, generateContent } = fakeAi(async () => resposta);
 
@@ -403,6 +418,27 @@ describe('Retry, fallback e circuit breaker do Gemini', () => {
       expect(tierOf('gemini-9-pro-experimental')).toBe('artista'); // ainda não existe
       expect(tierOf('gemini-2.5-flash')).toBe('rapido');
       expect(tierOf('gemini-2.5-flash-lite')).toBe('barato');
+    });
+
+    it('o papel configurado manda no tier: modelo de arte sem "pro" no nome não cai no tier de chat', () => {
+      expect(tierOf(config.models.artistAlt)).toBe('artistaAlternativo');
+      const antes = config.models.artist;
+      try {
+        config.models.artist = 'gemini-4-carbon';
+        expect(tierOf('gemini-4-carbon')).toBe('artista');
+      } finally {
+        config.models.artist = antes;
+      }
+      expect(tierOf('gemini-4-carbon')).toBe('rapido');
+    });
+
+    it('a arte no modelo alternativo nunca cai para um modelo de chat', async () => {
+      const generateContent = vi.fn().mockRejectedValue(Object.assign(new Error('503 overloaded'), { status: 503 }));
+      const ai = { models: { generateContent } } as never;
+      await expect(generateWithRetry(ai, { model: config.models.artistAlt, contents: 'x' }, config.models.artistAlt)).rejects.toBeDefined();
+      const modelos = generateContent.mock.calls.map((c) => (c[0] as { model: string }).model);
+      expect(modelos.length).toBeGreaterThan(0);
+      expect(modelos.every((m) => tierOf(m) === 'artistaAlternativo')).toBe(true);
     });
   });
 

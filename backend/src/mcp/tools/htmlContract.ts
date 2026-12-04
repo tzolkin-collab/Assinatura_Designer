@@ -32,6 +32,7 @@ export const DESIGNER_WORKFLOW_CHECKLIST: readonly string[] = [
   'Cada slide usa só o texto aprovado, palavra por palavra (acentos e pontuação inclusos).',
   'Nenhuma pessoa, rosto ou foto foi gerada; onde faltou foto real há uma área data-photo-slot vazia.',
   'Só usei imagens da lista de assets do brief.',
+  'Vi as referências visuais do brief (quando há) e segui a linguagem delas, sem copiar o texto nem usá-las como imagem.',
   'As composições variam entre slides consecutivos (divisão, posição do título, recurso gráfico).',
   'Contraste de texto verificado em cada fundo; nada de texto sobre rosto.',
   'Classes CSS prefixadas por slide (s1-, s2-...).',

@@ -11,6 +11,10 @@ import {
 } from '../../brand/profileExtraction';
 import type { GeminiExtractionClient } from '../../brand/brandbookExtraction';
 
+// O teto de gasto lê contadores no Redis; estes testes são da função pura e não têm Redis.
+// A ativação e o teto nas extrações são cobertos em ai/nativeAiGateHoles.test.ts.
+vi.mock('../../ai/aiBudget', () => ({ assertWithinBudget: vi.fn(async () => undefined), recordUsage: vi.fn(async () => undefined) }));
+
 const MANUAL = `
 Códigos que não podem sumir. Personalidade: Imponente, Antenada, Altruísta.
 Fontes e cores. Aileron: textos, subtítulos e materiais institucionais. Monument: títulos curtos e chamadas fortes.

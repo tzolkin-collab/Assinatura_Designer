@@ -50,6 +50,7 @@ const SECTIONS_FOR_BRAND_CONTEXT: ReadonlySet<SectionId> = new Set<SectionId>([
   'collab',
   'assets', // só os do desdobramento (logo e guia do parceiro): os da biblioteca seguem pelo caminho próprio
   'mode',
+  'narrative', // §8, só em apresentação
   'photo-rule',
   'review',
 ]);
@@ -99,14 +100,15 @@ export function buildPipelineBrainContext(input: PipelineBrainInput): PipelineBr
 
   // O documento tem 3 modos (apresentação, imagem avulsa, e-book A4); carrossel não tem
   // modo próprio. Cada lâmina do carrossel é uma imagem avulsa com proporção definida.
+  // O e-book ativa o §7.3 literal dela (MODE_EBOOK_A4_PROMPT).
   const assembled = assembleDesignerBrain({
     project: { name: input.projectName ?? input.brand.name, memory },
     collab: input.collab ?? null,
     creation: {
-      mode: input.format === 'presentation' ? 'presentation' : 'single-image',
+      mode: input.format === 'presentation' ? 'presentation' : input.format === 'ebook' ? 'ebook-a4' : 'single-image',
       blocks: [],
       pageCount: input.pageCount,
-      aspectRatio: input.format === 'presentation' ? '16:9' : (input.aspectRatio ?? '1:1'),
+      aspectRatio: input.format === 'presentation' ? '16:9' : input.format === 'ebook' ? 'A4 vertical' : (input.aspectRatio ?? '1:1'),
       // Conservador: a regra de foto real é de segurança, então vale sempre que há dúvida.
       hasPhotoOrPhotoArea: true,
     },

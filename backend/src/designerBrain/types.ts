@@ -77,6 +77,7 @@ export type SectionId =
   | 'project'
   | 'collab'
   | 'mode'
+  | 'narrative'
   | 'photo-rule'
   | 'assets'
   | 'briefing'

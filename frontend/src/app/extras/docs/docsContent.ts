@@ -10,146 +10,189 @@ export const DOCS: DocItem[] = [
   {
     slug: 'manual-do-usuario',
     emoji: '👥',
-    title: 'Manual do Usuário',
-    description: 'Aprenda a utilizar todas as funções do aplicativo (Fábrica de IA, Editor Canvas, Histórico, Mídias e Canva).',
-    markdown: `# Manual do Usuário — Designer Assinatura
+    title: 'Manual de uso',
+    description: 'Passo a passo do Designer, tela por tela: projeto novo, regras, collab, briefing, editor e entrega.',
+    markdown: `# Manual de uso do Designer
 
-Bem-vindo ao **Designer Assinatura**! Esta é uma ferramenta interna exclusiva desenvolvida para que designers, estrategistas e clientes colaborem na criação e edição rápida de criativos visuais (apresentações, propostas comerciais e posts) de alta qualidade.
-
-O sistema une a inteligência artificial (Google Gemini) a um editor visual interativo de co-criação, entregando as peças finais diretamente no seu workspace do Canva.
+Este manual segue as telas como elas estão hoje. O que está marcado com 🟡 ainda não foi conferido numa geração real: funciona no código e nos testes, mas vale conferir no primeiro uso.
 
 ---
 
-## 📖 Sumário
-1. [Acesso e Organização de Equipe (Cargos e Permissões)](#1-acesso-e-organizacao-de-equipe-cargos-e-permissoes)
-2. [Fábrica de IA: Gerando Novos Designs](#2-fabrica-de-ia-gerando-novos-designs)
-3. [Editor Visual: Editando Elementos no Canvas](#3-editor-visual-editando-elementos-no-canvas)
-4. [Biblioteca de Mídia: Uploads e Reutilização](#4-biblioteca-de-midia-uploads-e-reutilizacao)
-5. [Co-criação e Histórico de Versões (Undo/Redo)](#5-co-criacao-e-historico-de-versoes-undoredo)
-6. [Exportação para o Canva](#6-exportacao-para-o-canva)
-7. [Transparência de Custos de IA ("IA hoje")](#7-transparencia-de-custos-de-ia-ia-hoje)
+## 1. Como o Designer se organiza
+
+Tudo fica dentro de um **projeto** (Amanda Coelho, Farmácia Indiana, e assim por diante). O Designer abre no último projeto em que você trabalhou.
+
+- **Trocar de projeto:** clique no nome do projeto, no topo do menu à esquerda, e escolha outro. O botão **Novo projeto** fica na mesma lista.
+- **Projeto novo nasce privado:** só entra quem criou e quem for convidado.
+
+O menu à esquerda, de cima para baixo:
+
+- **Visão geral:** começar uma peça e ver as mais recentes.
+- **Criar:** conversar com o Designer e gerar a peça.
+- **Materiais:** todas as peças do projeto, com uma aba só de Instagram.
+- **Publicadas:** as peças que têm link público.
+- **Cérebro da IA:** a ficha do projeto, com quem é a marca, as regras e o que não pode.
+- **Identidade visual:** cores, fontes e logo.
+- **Fotos e arquivos:** fotos reais, logos e referências do projeto.
+
+No rodapé do menu ficam **Configurações** (equipe, gastos e conta) e **Documentação** (este manual).
 
 ---
 
-## 1. Acesso e Organização de Equipe (Cargos e Permissões)
+## 2. Criar um projeto novo
 
-O Designer Assinatura é organizado em torno de **Marcas (Brands)**. Cada Marca possui sua própria galeria de designs, biblioteca de mídias, equipe de usuários e configurações de identidade visual (Brand Book).
+Você mesma cadastra os projetos. Ninguém da equipe técnica precisa entrar.
 
-### Convites de Equipe
-Se você é um **Owner** (Dono) ou **Admin** (Administrador) de uma marca, você pode convidar novos membros para colaborar:
-1. Acesse as **Configurações** no menu lateral.
-2. Vá para a aba **Equipe**.
-3. Clique em **Convidar Membro**.
-4. Digite o e-mail do convidado e selecione a permissão apropriada (cargo).
-5. O sistema gerará um **link de convite seguro de uso único**. Copie e envie para o novo membro criar sua conta e acessar diretamente.
+1. Clique no nome do projeto, no topo do menu, e em **Novo projeto**. Dê o nome e crie.
+2. Abra **Cérebro da IA** e preencha a ficha. As seções são as mesmas para qualquer projeto:
+   - Essência e posicionamento
+   - Tom e direção de escrita
+   - Paleta (código e função de cada cor)
+   - Tipografia (fonte e função)
+   - Logo e assinatura
+   - Manual visual
+   - Direção de arte
+   - Fotografia real
+   - Elementos gráficos
+   - O que nunca fazer
+   - Critério de aprovação
+3. Se já existe um manual de marca em arquivo, use **Importar de um manual de marca**: o Designer lê e propõe o preenchimento. Confira antes de salvar. Essa leitura usa a IA do Designer.
+4. Abra **Identidade visual** e confira cores, fontes e logo.
+5. Abra **Fotos e arquivos** e suba as fotos reais, os logos e as peças de referência (moodboard, manual visual, fonte ou paleta). As referências aparecem no bloco **Referências** da Visão geral e servem só de direção: nunca entram como imagem na peça.
 
-### Níveis de Permissões (RBAC)
-Para garantir a segurança, cada membro possui um papel definido:
+Sem ficha o Designer ainda funciona, mas trabalha só com as regras gerais.
 
-| Cargo | O que pode fazer |
-|---|---|
-| 👑 **OWNER (Dono)** | Acesso total. Gerencia faturamento, exclui a marca, altera configurações críticas e convida membros. |
-| 🛡️ **ADMIN (Administrador)** | Gerencia a equipe (convida e remove membros) e tem acesso total de edição e criação. |
-| ✍️ **EDITOR (Designer)** | Cria novos designs na Fábrica de IA, edita slides no Canvas e realiza a exportação para o Canva. |
-| 👁️ **VIEWER (Cliente)** | Visualiza a galeria de posts, navega pelo histórico, deixa comentários ou solicitações de alteração, mas **não pode** realizar edições diretas ou exclusões. |
-
----
-
-## 2. Fábrica de IA: Gerando Novos Designs
-
-A **Fábrica de IA** é onde a mágica da criação em lote acontece. Ela permite que você descreva em linguagem natural o que deseja criar e a IA monte o deck inteiro de slides em minutos.
-
-### Como gerar um novo design:
-1. No painel principal da sua marca, acesse a aba **Fábrica** no menu lateral esquerdo.
-2. **Escolha a Pasta:** Antes de escrever seu prompt, selecione a pasta ou subpasta de destino na galeria (utilize o botão \`Escolher Pasta\`). Isso mantém o seu workspace organizado.
-3. **Descreva seu Conteúdo:** No campo de texto, insira o prompt (briefing). Quanto mais detalhes você fornecer, melhor será o resultado.
-   - *Exemplo de bom prompt:* \`"Crie uma apresentação institucional de 8 slides para a empresa de tecnologia CyberFlow. Detalhe na introdução a missão de integrar IA em processos, inclua um slide com 3 pilares de serviços, um slide de portfólio de clientes e termine com um call-to-action para agendamento de chamadas."\`
-4. **Gerando:** Clique em **Gerar Design**. O sistema usará o pipeline inteligente em duas etapas:
-   - Primeiro, o *Manager* planeja a estrutura conceitual de textos dos slides.
-   - Depois, o *Worker* renderiza graficamente cada slide na fila em segundo plano. Você pode acompanhar o progresso em tempo real pelo painel lateral (**ArtifactPanel**).
+**Regra de foto real:** o Designer só usa foto que está em Fotos e arquivos ou anexada no pedido. Ele não inventa pessoa. Se a foto não existe, ele deixa a área preparada para ela entrar depois.
 
 ---
 
-## 3. Editor Visual: Editando Elementos no Canvas
+## 3. Mudar uma regra
 
-Depois que o design é gerado, você pode fazer ajustes manuais finos e milimétricos no **Editor Visual** (semelhante ao Figma ou Canva).
-
-### O Canvas Interativo
-Dê um duplo clique em qualquer post na galeria para abrir o editor. Nele, você pode:
-- **Selecionar:** Clique em qualquer caixa de texto, imagem ou forma geométrica.
-- **Mover:** Arraste o elemento selecionado para qualquer posição do slide.
-- **Redimensionar:** Use as alças de controle nos cantos e laterais dos elementos para aumentar ou diminuir o tamanho.
-- **Seleção Múltipla:** Pressione e arraste o mouse sobre vários elementos, ou segure a tecla \`Shift\` enquanto clica neles para selecioná-los em lote.
-
-### Painéis Laterais de Edição
-Conforme o que você seleciona, o painel lateral de propriedades se adapta:
-
-* **Painel de Transformação (TransformPanel):**
-  - Permite digitar valores exatos para as coordenadas horizontais (\`X\`), verticais (\`Y\`), largura (\`Largura\`) e altura (\`Altura\`) do elemento.
-* **Painel de Texto (TextPanel):**
-  - Modifique o conteúdo de texto diretamente.
-  - Altere a tipografia (fontes homologadas pelo Brand Book da marca), tamanho do texto, cor da fonte, alinhamentos (esquerda, centro, direita, justificado) e formatação (negrito, itálico).
-* **Painel de Cores e Estilos (ColorPickerPanel):**
-  - Altere a cor de preenchimento de formas e caixas.
-  - Configure bordas (cor, espessura e arredondamento dos cantos).
-  - Controle a opacidade/transparência de fundos e elementos.
-  - Aplique e configure efeitos de sombra projetada (Shadow).
-* **Painel de Seleção Múltipla (MultiSelectPanel):**
-  - Exibe opções para alinhar os elementos selecionados de forma automática (alinhar à esquerda, alinhar ao topo, centralizar, distribuir espaços igualmente).
+- **Regra de um projeto** (cor, fonte, tom, o que nunca fazer): abra **Cérebro da IA** ou **Identidade visual** desse projeto, altere e salve. Vale a partir da próxima peça. As peças já feitas não mudam sozinhas.
+- **Regra de um desdobramento:** abra o desdobramento e altere só o que é dele. O resto continua vindo do projeto-base.
+- **Regras gerais do Designer** (fidelidade de texto, foto real, revisão antes de entregar): valem para todos os projetos e só a equipe técnica altera. Elas aparecem, para leitura, em **Cérebro da IA**, no bloco "Regras fixas do Designer".
 
 ---
 
-## 4. Brandbook Inteligente — Memória Visual da Marca
+## 4. Desdobramentos e collabs
 
-O **Brandbook Inteligente** é o coração da identidade visual no Designer Assinatura. Ele centraliza diretrizes de marca, paleta de cores, logotipos e grafismos vetoriais — e toda essa informação alimenta a IA para garantir consistência em cada design gerado.
+Um desdobramento herda tudo do projeto-base e guarda só o que muda. Use para uma parceria (Amanda + Estadão) ou para um contexto interno (Mentoria Amanda).
 
-### Como adicionar o Brandbook da marca:
-1. Acesse **Configurações** > **Biblioteca de Mídia**.
-2. Clique em **Adicionar Brandbook Completo** (botão laranja com ícone de estrela).
-3. Escolha a forma de importação:
-   - **Arquivos (PDF / ZIP / SVG / PNG):** Arraste ou selecione o manual da marca em um dos formatos suportados.
-   - **Importar do Canva:** Cole a URL ou ID de um design/template criado no Canva (ex: \`https://www.canva.com/design/DAG.../edit\`).
-4. Clique em **Processar e Indexar Brandbook** (ou **Importar e Indexar do Canva**).
+1. Na Visão geral do projeto-base, clique em **Novo collab**.
+2. Preencha o nome, o tipo (interno ou parceria) e o contexto e objetivo.
+3. Em parceria, escolha a marca parceira e o **protagonismo** do projeto-base. Protagonismo é força de narrativa e de identidade, não divisão exata de área.
+4. O desdobramento aparece na seção **Desdobramentos** da Visão geral. Abra e crie as peças dentro dele.
 
-### O que a IA extrai automaticamente:
-| Informação | O que acontece |
-|---|---|
-| 📜 **Diretrizes de Marca** | Tom de voz, regras de identidade visual, proibições e personalidade da marca salvas na memória da IA. |
-| 🎨 **Paleta de Cores** | Todos os hexadecimais detectados são indexados e ficam disponíveis como atalhos de cor no editor. |
-| 🔡 **Tipografias Primárias** | Os nomes das famílias de fontes são registrados para padronização dos designs gerados. |
-| 🖼️ **Logotipos (LOGOTYPE)** | O logotipo oficial é detectado automaticamente. O sistema pede confirmação antes de substituir o logo atual. |
-| ✦ **Grafismos de Marca (GRAPHIC_ELEMENT)** | Estrelas, grafismos de moldura, separadores e padrões de fundo são vetorizados e catalogados. |
-| 🔧 **Ícones e Ilustrações (ILLUSTRATION)** | Conjuntos de ícones de linha (caixas, sacolas, relógios, etc.) são pescados e indexados na biblioteca de mídia. |
-
-### Resultado visível após a indexação:
-- Uma tela de confirmação exibe a paleta de cores detectada, a contagem de SVGs classificados por tipo e um preview do logotipo detectado.
-- Se um novo logotipo foi identificado, você pode clicar em **Substituir pela Nova Logo** para atualizá-lo oficialmente na marca.
-- Todos os SVGs ficam disponíveis na **Biblioteca de Mídia** filtráveis pela tag \`brandbook\`.
-
-### Guia de Prompts para criar assets com IA externa:
-Se você quiser criar assets antes de subir o Brandbook, use este prompt base no **Midjourney, DALL-E 3 ou Recraft v3**:
-\`\`\`
-Vector brand identity kit for "[Nome da Marca]", minimalist visual identity,
-flat vector shapes, brand mark logo, graphic patterns, decorative borders and icons,
-isolated on clean white background, brand color palette [Sua Paleta Hex]
---no realistic, 3d, photo
-\`\`\`
-Dica: Gere os vetores no **Recraft.ai** e converta para SVG antes do upload, ou deixe a IA do Designer pescar e vetorizar automaticamente ao subir a imagem/PDF.
+Ao sair do desdobramento, as regras dele não valem mais: o projeto-base volta ao que era.
 
 ---
 
-## 5. Biblioteca de Mídia: Uploads e Reutilização
+## 5. Criar uma peça
 
-A **Biblioteca de Mídia** armazena todas as imagens, ícones, logotipos e grafismos vetoriais da marca.
+1. Na **Visão geral**, o bloco **Criar** lista os formatos: **Post**, **Carrossel**, **Story** e **Reels com movimento** (Instagram), **Apresentação** e **E-book**. O botão **Nova apresentação** fica no topo. A tela **Criar** abre já no formato certo, e dá para trocar na barra de formatos.
+2. Abra **Briefing** e preencha. Os campos mudam com o tipo de peça:
+   - **Apresentação:** objetivo, público, ocasião, quem apresenta, número total de slides, fotos reais disponíveis, logos / QR / gráficos / prints e observações de ritmo / destaque.
+   - **Imagem** (post, carrossel, story, reels): objetivo, canal / uso, foto real, logo / elementos obrigatórios, elementos proibidos e CTA.
+   - **E-book A4:** objetivo, público, estrutura / capítulos, trechos de destaque, fotos reais disponíveis, tabelas / dados / QR / links e elementos obrigatórios.
+3. Os três campos longos existem em todo tipo de peça:
+   - **Texto aprovado** (por slide, na apresentação): o texto exato. O Designer não muda nenhuma palavra.
+   - **Fala / contexto não visível:** roteiro de fala, cenário, tom. Orienta o Designer, mas não aparece na arte.
+   - **Informações internas ou proibidas:** o que não pode aparecer nem ser citado.
+4. Envie. O Designer monta um roteiro, mostra, e só depois gera.
 
-### Como gerenciar e usar assets:
-- **Upload Centralizado:** Vá em **Configurações** > **Biblioteca de Mídia** para fazer upload de arquivos usando arrastar e soltar (Drag & Drop).
-- **Formatos Suportados:** Imagens estáticas (PNG, JPG, WEBP) e vetores (SVG).
-- **Fontes de Assets:** Cada arquivo é rotulado com a sua origem — *Upload*, *Drive*, *Canva*, *Gerado por IA* ou *Brandbook*.
-- **Filtros:** Use os chips de filtro por fonte e por tags para localizar rapidamente ícones, logotipos ou grafismos específicos.
-- **Uso no Editor:** Dentro do editor visual, clique em uma caixa de imagem e selecione **Substituir Imagem**. Um modal abrirá listando todos os arquivos da biblioteca da marca, permitindo trocar o ativo instantaneamente ou fazer o upload de um novo direto pelo editor.
+**Sem texto aprovado o Designer não gera.** Ele para e pede o texto, em vez de escrever um por conta própria.
+
+### Marcas de texto
+
+Se preferir colar tudo num texto só, marque cada bloco numa linha própria:
+
+- **[APROVADO]:** Vai para a peça, palavra por palavra
+- **[EM REVISÃO]:** Vai para a peça, mas ela fica como rascunho
+- **[APOIO], [FALA], [CONTEXTO]:** Orienta o Designer, não aparece na arte
+- **[INTERNO], [NÃO EXIBIR]:** Não é enviado ao Designer
+
+Texto sem marca nenhuma vale como aprovado.
+
+### Quando a peça fica como rascunho
+
+O Designer avisa e não deixa publicar nem exportar como final quando:
+
+- há texto marcado como **[EM REVISÃO]**;
+- chegaram **duas versões do mesmo trecho**. Ele mostra as duas e pede que você diga qual vale. 🟡
+
+Você pode resolver e gerar de novo, ou confirmar que quer entregar mesmo assim, como rascunho.
+
+Outros avisos não travam a entrega, só pedem conferência: fonte oficial que o sistema não tem, quantidade de slides diferente da pedida, texto que não coube com folga.
 
 ---
+
+## 6. E-book A4
+
+1. Na Visão geral, no bloco **Criar**, clique em **E-book**.
+2. Mande o texto aprovado, página por página, como numa apresentação.
+3. O Designer monta páginas A4 em pé (de 6 a 12, em geral): capa, abertura de seção, conteúdo, destaque, exercício ou tabela, fechamento. 🟡
+4. No editor, em **Baixar**, escolha **PDF em A4**. O arquivo sai em 210 × 297 mm, pronto para imprimir ou enviar. Também há **ZIP com PNGs**, uma imagem por página.
+
+O e-book não tem movimento nem vídeo: é material de leitura.
+
+---
+
+## 7. Editor
+
+Abra qualquer peça para cair no editor.
+
+- **Trocar um texto:** dois cliques no texto, escreva, clique fora. Salva sozinho.
+- **Trocar ou colocar uma foto:** no painel de fotos do slide, **Trocar foto** ou **Escolher foto**. Não gera de novo e não gasta IA.
+- **Pedir uma mudança** (cor, fonte, logo, composição): escreva no campo ao lado ("Slide 3: o que mudar?") e aplique. Essa mudança refaz só aquele slide e usa IA. Para mirar numa parte só, use **Selecionar elemento** acima do slide e clique nela.
+- **Desfazer e refazer:** as setas no topo.
+- **Duplicar, mover e excluir slide:** os botões ao lado das setas.
+- **Histórico de versões:** volta a peça a um ponto anterior.
+- **Animação:** escolhe como cada slide entra no vídeo e na apresentação animada. É aqui que um Reels ou um Story ganha movimento; depois, em **Baixar**, escolha **Vídeo MP4**.
+
+Se duas pessoas editarem a mesma peça ao mesmo tempo, quem salvar por último recebe um aviso e não apaga o trabalho da outra.
+
+---
+
+## 8. Entregar
+
+No editor, dois botões:
+
+**Baixar**
+- **PDF do deck**, **PPTX editável** e **ZIP com PNGs**.
+- **Vídeo MP4** da peça em movimento. O vídeo é montado no servidor e pode levar alguns minutos.
+
+**Enviar**
+- **Link público:** página navegável, sem login, para mandar a quem vai ver. Dá para despublicar depois.
+- **Canva:** um design só, com o texto ainda editável. 🟡
+
+Se a peça está como rascunho, o Designer diz o motivo antes de baixar ou enviar e pergunta se você quer seguir assim mesmo.
+
+---
+
+## 9. Usar pelo Claude
+
+Quem trabalha no Claude pode ligar o conector do Designer. O Claude lê a ficha, a identidade e as regras do projeto, monta a peça e salva no Designer, onde ela abre no editor como qualquer outra. Nesse caminho não há gasto de IA do Designer: quem gera é o seu Claude.
+
+---
+
+## 10. Gasto de IA
+
+A IA do próprio Designer é ligada a cada uso, e a tela mostra uma estimativa antes de gerar. O gasto do mês aparece em Gastos, na tela de configurações.
+
+O combinado é um teto de R$ 200 por mês: acima disso, a geração precisa de aprovação antes. O sistema não bloqueia sozinho nesse valor; acompanhe em Gastos.
+
+As chaves de voz e de vídeo (ElevenLabs, Higgsfield) são de cada pessoa: cada designer cadastra a sua em Integrações.
+
+---
+
+## 11. Quando algo dá errado
+
+- **"Não consegui ler a ficha deste projeto":** Espere um instante e envie de novo. Nada foi gerado nem cobrado.
+- **O Designer pede o texto aprovado:** Mande o texto de cada slide, sem marca ou com [APROVADO].
+- **A peça saiu como rascunho:** Leia o motivo no aviso do topo do editor e resolva, ou confirme a entrega como rascunho.
+- **"O texto não coube com folga no slide N":** Corte trechos, divida em mais slides ou diminua o texto. A decisão é sua.
+- **Outra pessoa salvou antes de você:** Recarregue a peça e refaça só a sua mudança.
+- **O vídeo demora:** É normal levar alguns minutos: ele é montado numa fila no servidor.
 `,
   },
   {

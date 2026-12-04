@@ -30,7 +30,22 @@ const securityHeaders = [
   { key: 'Content-Security-Policy', value: contentSecurityPolicy },
 ];
 
+// Endereço do backend: vem só de API_URL. Aceita a raiz do host (com ou sem barra no fim) ou já com
+// /api. Sem a variável, o build de produção usa o backend do Easypanel e o local a porta 4000.
+function resolveApiBase(): string {
+  const raw = (process.env.API_URL ?? '').trim().replace(/\/+$/, '');
+  if (!raw) {
+    return isProd ? 'https://assinatura-designerv2.rzkso2.easypanel.host/api' : 'http://localhost:4000/api';
+  }
+  return raw.endsWith('/api') ? raw : `${raw}/api`;
+}
+
 const nextConfig: NextConfig = {
+  // `env` grava o valor no bundle na hora do build: é o que deixa o navegador ler API_URL sem o
+  // prefixo NEXT_PUBLIC_.
+  env: {
+    API_URL: resolveApiBase(),
+  },
   images: {
     remotePatterns: [
       {

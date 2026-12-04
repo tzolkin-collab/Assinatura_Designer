@@ -10,7 +10,7 @@ import { randomUUID } from 'crypto';
 import { Queue, Worker, type Job } from 'bullmq';
 import IORedis from 'ioredis';
 import prisma from './prisma.js';
-import { getSession, updateSession } from '../studio/sessionStore.js';
+import { getSession, getSessionMeta, updateSession } from '../studio/sessionStore.js';
 import { config } from '../config.js';
 import { ws } from './websocket.js';
 import { runPipeline, type PipelineParams } from '../agents/pipeline.js';
@@ -24,6 +24,7 @@ import { clearInterrupt } from '../studio/interrupt.js';
 import { getAiContext } from '../ai/aiContext.js';
 import { createError } from '../middleware/errorHandler.js';
 import { NATIVE_AI_MESSAGE, NATIVE_AI_NOT_ACTIVATED, isNativeAiGateOn } from '../ai/nativeAiGate.js';
+import { artistChoiceForJob, type ArtistChoice } from '../ai/artistModel.js';
 
 const QUEUE_NAME = 'pipeline';
 
@@ -54,6 +55,29 @@ export const pipelineQueue = new Queue<PipelineParams>(QUEUE_NAME, {
 pipelineQueue.on('error', (err) => logger.error('Fila de pipeline com erro', { error: err.message }));
 
 /**
+ * Opção de modelo da arte deste job (ai/artistModel.ts). Geração nova usa a opção que a pessoa
+ * deixou marcada na janela de ativação, lida no contexto da mensagem como a ativação, e a grava
+ * na conversa. Retomada de pausa usa a que a peça já tinha: a capa não sai num modelo e o resto
+ * do deck em outro. Falha ao ler ou gravar não impede a geração: vale o que veio na mensagem.
+ */
+async function resolveArtistChoice(params: PipelineParams): Promise<ArtistChoice | undefined> {
+  const resume = params.resumeFromStyleProof === true || params.resumeFromImageApproval === true;
+  const asked = params.artistChoice ?? getAiContext().artistChoice;
+  try {
+    const pinned = resume ? (await getSessionMeta(params.sessionId))?.artistChoice : undefined;
+    const choice = artistChoiceForJob({ resume, pinned, asked });
+    if (!resume) await updateSession(params.sessionId, { artistChoice: choice ?? null });
+    return choice;
+  } catch (err) {
+    logger.warn('Não foi possível ler ou gravar o modelo da arte da conversa', {
+      sessionId: params.sessionId,
+      error: (err as Error).message,
+    });
+    return asked;
+  }
+}
+
+/**
  * Enfileira uma geração de design. Substitui o antigo `runPipeline(...).catch()`.
  * Retorna assim que o job está persistido no Redis — não espera a geração.
  */
@@ -65,7 +89,8 @@ export async function enqueuePipeline(params: PipelineParams): Promise<void> {
   // Sem ativação, nada entra na fila: a peça não começa a ser gerada para falhar no meio.
   const nativeAi = params.nativeAi ?? getAiContext().nativeAi === true;
   if (isNativeAiGateOn() && !nativeAi) throw createError(428, NATIVE_AI_MESSAGE, NATIVE_AI_NOT_ACTIVATED);
-  const withPostId: PipelineParams = { ...params, nativeAi, postId: params.postId ?? randomUUID() };
+  const artistChoice = await resolveArtistChoice(params);
+  const withPostId: PipelineParams = { ...params, nativeAi, artistChoice, postId: params.postId ?? randomUUID() };
   // Uma geração nova é uma intenção nova: um pedido de "Pausar e enviar" que sobrou
   // da anterior (a flag vive 5 min) cancelaria este job no primeiro limite de lote.
   await clearInterrupt(params.sessionId);

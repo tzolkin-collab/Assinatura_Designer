@@ -23,6 +23,11 @@ export interface AiContext {
    * Sem isto, nenhuma chamada ao modelo passa (ai/nativeAiGate.ts).
    */
   nativeAi?: boolean;
+  /**
+   * Opção de modelo da arte que a pessoa deixou marcada na janela de ativação (ai/artistModel.ts).
+   * Viaja com a mensagem, como a ativação, e é lida no enfileiramento da geração.
+   */
+  artistChoice?: 'padrao' | 'alternativo';
 }
 
 const storage = new AsyncLocalStorage<AiContext>();

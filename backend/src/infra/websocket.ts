@@ -6,6 +6,7 @@ import { logger } from './logger.js';
 import { setSessionProgress } from '../studio/sessionStore.js';
 import { runWithAiContext } from '../ai/aiContext.js';
 import { NATIVE_AI_MESSAGE, estimateNativeAiMany, isNativeAiGateOn } from '../ai/nativeAiGate.js';
+import { toArtistChoice } from '../ai/artistModel.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -190,12 +191,15 @@ export async function initWebSocket(server: Server): Promise<WebSocketServer> {
       // pessoa confirma e vê a expectativa de gasto. Mensagem de chat sem ativação nem chega ao
       // agente: o servidor devolve a estimativa e a tela pergunta.
       const nativeAi = (msg.data as { nativeAi?: unknown } | null | undefined)?.nativeAi === true;
+      // Modelo da arte que a pessoa deixou marcado na mesma janela. Só as opções conhecidas passam:
+      // a tela nunca escolhe um modelo pelo nome.
+      const artistChoice = toArtistChoice((msg.data as { artistChoice?: unknown } | null | undefined)?.artistChoice);
       if (NATIVE_AI_WS_TYPES.has(msg.type) && isNativeAiGateOn() && !nativeAi) {
         const estimates = await estimateNativeAiMany(['chat', 'pipeline']);
         broadcast(sessionId, { type: 'native_ai:required', data: { message: NATIVE_AI_MESSAGE, estimates } });
         return;
       }
-      await runWithAiContext({ sessionId, userId, nativeAi, feature: 'chat', requestId: sessionId }, () =>
+      await runWithAiContext({ sessionId, userId, nativeAi, artistChoice, feature: 'chat', requestId: sessionId }, () =>
         handler(sessionId, userId, msg.data),
       ).catch((e) =>
         logger.error('[WS handler error]', { type: msg.type, error: (e as Error).message }),

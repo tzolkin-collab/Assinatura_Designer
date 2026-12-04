@@ -10,6 +10,7 @@ import {
   correctTextDivergences,
   fontSubstitutionNotice,
   computeFinalGate,
+  formatTextConflict,
   extractOverflowSlides,
   hasApprovedText,
   isBrainOnWithoutProfile,
@@ -29,7 +30,9 @@ import { runHtmlReviewer } from './reviewer/index.js';
 import type { ReviewResult } from './reviewer/index.js';
 import { editHtmlSlide, generateHtmlDesignBatched, type HtmlDesignSlide } from '../design/htmlDesign.js';
 import { deriveDeckName } from '../design/deckName.js';
+import { measureDeck, measuredSummary, measuredToDeviations } from '../design/measuredQa.js';
 import { onlyProvidedAssets } from '../designerBrain/index.js';
+import { resolveIdentitySource } from '../designerBrain/identitySource.js';
 import { normalizeEmptyPhotoSlots } from '../design/photoSlot.js';
 import { resolveCanvasSize, resolvePostType, type DesignFormat } from '../design/canvasSize.js';
 import { autoFrameSlidePhotos } from '../design/photoFraming.js';
@@ -39,6 +42,7 @@ import { researchBrand, type VisualRef } from '../studio/brandResearch.js';
 import { resolveSlideImages, resolveImageCandidateDecisions, type AmbiguousImageCandidate, type ResolvedSlideImage } from '../media/imageResolver.js';
 import { buildSlidesHtmlBlob, detectAssetUrlsInHtml, mergeUsedAssetUrls } from '../media/assetUsage.js';
 import { humanizeGeminiError } from '../ai/geminiRetry.js';
+import { artistModelFor, type ArtistChoice } from '../ai/artistModel.js';
 import { extractJsonObject } from '../infra/jsonHelper.js';
 import { getGeminiClient } from '../ai/geminiClient.js';
 import { r2KeyFromUrl } from '../infra/r2.js';
@@ -147,6 +151,11 @@ export interface PipelineParams {
   sessionId: string;
   /** A pessoa ativou a IA nativa na mensagem que pediu esta geração. Preenchido no enfileiramento. */
   nativeAi?: boolean;
+  /**
+   * Opção de modelo da arte desta peça ('padrao' | 'alternativo'), decidida no enfileiramento
+   * (queue.ts). Ausente = o modelo de sempre.
+   */
+  artistChoice?: ArtistChoice;
   brief: string;
   format: DesignFormat;
   /** Identidade do Post, gerada no ENFILEIRAMENTO (queue.ts). Antes nascia
@@ -328,6 +337,8 @@ async function runPipelineInner(
   }
   const savedProfile = layers?.projectProfile ?? null;
   const designerBrainOn = layers !== null || isBrainOnWithoutProfile(session.brandSlug);
+  // Fonte única da identidade: com a ficha preenchida, cores e fontes vêm dela (o cadastro só completa o que falta).
+  const identity = resolveIdentitySource({ colors: brand.colors, primaryFonts: brand.primaryFonts }, savedProfile, designerBrainOn);
   // Regra de foto real (Cérebro de IA §5): estrutural, vale para todo projeto. Ligada pelo cérebro OU
   // pela pessoa, que a ativa/confirma no chat antes de gerar; não depende de o projeto ter ficha.
   const photoRuleOn = designerBrainOn || session.photoRule === 'on';
@@ -644,7 +655,7 @@ async function runPipelineInner(
         brandSlug: brand.slug,
         libraryBrandIds: brand.libraryBrandIds,
         brandName: brand.name,
-        brandColors: brand.colors,
+        brandColors: identity.colors,
         width,
         height,
         skeleton,
@@ -688,6 +699,9 @@ async function runPipelineInner(
             allowFreeform: false,
             allowSkip: false,
             mode: session.reviewMode,
+            // Ponto de decisão do pipeline, não dúvida do modelo: fora do teto de
+            // perguntas e do registro de decisões (studio/questionLedger.ts).
+            source: 'system',
           },
         });
         const paused = await getSession(sessionId);
@@ -721,7 +735,7 @@ async function runPipelineInner(
     ws.progress(sessionId, 30, 'Gerando design...');
 
     try {
-      const preferredModel = config.models.artist;
+      const preferredModel = artistModelFor(params.artistChoice);
 
       // Persistência do preview parcial no Redis, COM THROTTLE. O transporte ao
       // vivo é por deltas WS (design:slide), mas quem sai e volta no meio da
@@ -797,8 +811,8 @@ async function runPipelineInner(
           slideCount: batchSkeleton.length,
           brand: {
             name: brand.name,
-            colors: brand.colors,
-            primaryFonts: brand.primaryFonts,
+            colors: identity.colors,
+            primaryFonts: identity.primaryFonts,
             ownFonts,
             guidelines: brand.guidelines,
             agentPrompt: brand.agentPrompt,
@@ -958,8 +972,8 @@ async function runPipelineInner(
               instruction,
               brand: {
                 name: brand.name,
-                colors: brand.colors,
-                primaryFonts: brand.primaryFonts,
+                colors: identity.colors,
+                primaryFonts: identity.primaryFonts,
                 ownFonts,
                 guidelines: brand.guidelines ?? undefined,
                 // Com o cérebro ligado as camadas já estão no contexto; ele é a memória do projeto.
@@ -1095,6 +1109,22 @@ async function runPipelineInner(
           reviewResult = { approved: true, score: 75, deviations: [], feedback: 'Revisão automática indisponível', correctionInstructions: undefined };
         }
 
+        // Conferência medida: o revisor vê uma amostra e dá uma nota; isto mede TODOS os slides no
+        // render (texto fora do slide, cortado, encostado, letra pequena). Não muda o veredito, para
+        // um falso alarme não reprovar a peça: soma os pontos à análise e avisa a pessoa.
+        try {
+          const medidos = measuredToDeviations(await measureDeck(design));
+          if (medidos.length > 0) {
+            reviewResult = { ...reviewResult, deviations: [...(reviewResult.deviations ?? []), ...medidos] };
+            if (reviewResult.approved) {
+              const linhas = medidos.map((d) => `- Slide ${d.slideIndex + 1}: ${d.description}`).join('\n');
+              ws.token(sessionId, `\n\n${measuredSummary(medidos)}\n${linhas}\n`);
+            }
+          }
+        } catch (measureErr) {
+          logger.warn('Conferência medida falhou; segue sem ela', { error: (measureErr as Error).message });
+        }
+
         // O que o laço de correção não conseguiu resolver vira desvio do mesmo formato do reviewer:
         // aparece na análise do chat, deixa o deck como "precisa de revisão" e alimenta o ajuste
         // cirúrgico quando a pessoa recusa. Um veredito só: se o texto reprova, o "peça aprovada"
@@ -1157,6 +1187,7 @@ async function runPipelineInner(
         const linhas = [
           fora.length > 0 ? `**Texto da peça:** ${fora.join('; ')} e não ${guidance + withheld > 1 ? 'aparecem' : 'aparece'} na arte.` : '',
           copy.hasInReview ? '**Texto em revisão:** há texto marcado como "em revisão" na peça. Ela está diagramada como rascunho e não deve ser tratada como final até a aprovação.' : '',
+          ...copy.conflicts.map((c) => `**Conflito de versões:** ${formatTextConflict(c)}`),
         ].filter(Boolean);
         if (linhas.length > 0) ws.token(sessionId, `\n\n${linhas.join('\n\n')}\n`);
       }
@@ -1208,7 +1239,7 @@ ${aviso}
       logger.error('Erro na geração de design', {
         postId,
         slideCount,
-        model: config.models.artist,
+        model: artistModelFor(params.artistChoice),
         error: (err as Error).message,
         stack: (err as Error).stack,
       });
@@ -1277,6 +1308,7 @@ ${aviso}
       const overflowSlides = extractOverflowSlides(reviewResult?.deviations);
       const gate = computeFinalGate({
         hasInReview: copy?.hasInReview ?? false,
+        textConflicts: (copy?.conflicts ?? []).map(formatTextConflict),
         requestedCount,
         generatedCount: Array.isArray(envelope.slides) ? envelope.slides.length : slideCount,
         fontNotice: fontNoticeText,
@@ -1376,6 +1408,7 @@ ${aviso}
         allowFreeform: true,
         allowSkip: false,
         mode: session.reviewMode,
+        source: 'system',
       }
     });
   } else {
@@ -1383,18 +1416,15 @@ ${aviso}
       phase: 'done', 
       workerStatus: 'done',
       currentDesign: currentPages,
-      activeQuestion: {
-        id: randomUUID(),
-        kind: 'generic',
-        question: 'O que achou do resultado?',
-        options: [
-          { id: 'aprovado', label: 'Ficou ótimo!', description: 'Finalizar e manter assim' },
-          { id: 'reprovado', label: 'Quero mudar algo', description: 'Pedir ajustes e salvar na memória' }
-        ],
-        allowFreeform: true,
-        allowSkip: true,
-        mode: session.reviewMode,
-      }
+      // Peça pronta NÃO deixa pergunta ativa. Aqui era gravado um "O que achou do
+      // resultado?" que o `session:state` logo abaixo não levava: o cartão não aparecia
+      // ao terminar a geração e ficava guardado na sessão, para brotar na thread no
+      // primeiro `session:state` que o carregasse — toda reconexão automática de socket
+      // (troca de aba, oscilação de rede), em toda geração. Era uma das origens do
+      // "pop-up que volta". A decisão sobre o resultado já tem lugar próprio: o aviso
+      // "Pronto"/"Revisar" (NotificationCard, com Aprovar e Refazer) e o próprio chat.
+      // Regra 1 de docs/features/06_modo_guiado_pergunta_ativa.md.
+      activeQuestion: null,
     });
   }
   const finalSession = await getSession(sessionId);
@@ -1405,6 +1435,10 @@ ${aviso}
       currentDesign: finalSession.currentDesign,
       workerStatus: finalSession.workerStatus,
       reviewMode: finalSession.reviewMode,
+      // O estado que a tela recebe é o estado que o servidor tem. Sem este campo a
+      // pergunta da Amostra de Estilo (acima) ficava só no Redis e só aparecia numa
+      // reconexão — a mesma omissão já corrigida no bundle de imagens, mais acima.
+      activeQuestion: finalSession.activeQuestion ?? null,
     });
   }
 

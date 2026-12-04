@@ -101,6 +101,18 @@ Quando houver fotografia, use somente arquivos reais fornecidos. Se a foto não 
 Se o texto não couber de forma legível, não reduza excessivamente. Mantenha o conteúdo e sinalize necessidade de decisão editorial.
 Ao gerar imagens de slides, cada arquivo deve conter somente um slide, sem mosaico, prancha, mockup, perspectiva ou colagem de páginas.`;
 
+/**
+ * §8: regras de narrativa e composição para apresentações. O documento dela traz estas seis regras em
+ * lista, fora de uma caixa de prompt; entram literais, logo depois do modo apresentação.
+ */
+export const PRESENTATION_NARRATIVE_RULES_PROMPT = `REGRAS DE NARRATIVA E COMPOSIÇÃO PARA APRESENTAÇÕES
+- A IA deve começar pela função de cada slide, e só depois escolher o layout.
+- Problema, contexto, risco, tese, método, dados, comparação, case, exercício e fechamento precisam ser visualmente reconhecíveis como funções diferentes.
+- A narrativa pode alternar páginas mais densas e páginas de impacto; não usar a mesma densidade em tudo.
+- O deck deve parecer visualmente curto mesmo quando preserva bastante conteúdo: isso é obtido por hierarquia e distribuição, não por apagar informação.
+- Fechamento precisa ser intencional e forte; não terminar apenas porque acabaram os textos.
+- Espaços para case, depoimento, logo, vídeo ou foto real devem ser planejados quando o briefing indicar que esses ativos serão inseridos.`;
+
 /** §7.2 */
 export const MODE_SINGLE_IMAGE_PROMPT = `MODO: IMAGEM AVULSA
 A composição deve resolver uma única peça e uma única mensagem principal.

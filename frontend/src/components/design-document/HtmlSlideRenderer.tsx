@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { fontFaceCss, parseFontRefs, remoteFontHrefs } from '@/lib/design/fontFamilies';
+import { useBrandFontData } from '@/lib/design/brandFontData';
 import { API_BASE } from '@/lib/api/client';
 import { buildSlideMotionCss } from '@/lib/motion/cssGenerator';
 import type { DeckMotionConfig } from '@/lib/motion/types';
+import { SLIDE_TEXT_EDIT_SCRIPT } from './slideTextEditScript';
 
 export interface HtmlSlide {
   html: string;
@@ -29,6 +31,8 @@ export interface HtmlSlideRendererProps {
   mode?: 'contain' | 'cover';
   className?: string;
   inspectorMode?: boolean;
+  /** Dois cliques num texto do slide editam ali mesmo; o pai recebe SLIDE_TEXT_EDITED por postMessage. */
+  textEditable?: boolean;
   /** Configuração declarativa de motion; ativa apenas quando `motionPlayback === 'play'`. */
   motion?: DeckMotionConfig | null;
   motionPlayback?: 'play' | 'static';
@@ -58,6 +62,9 @@ function buildSlideDoc(
   inspectorMode?: boolean,
   fontFaces?: unknown,
   motionCss = '',
+  /** Fontes próprias já baixadas pela página (data:). O iframe, de origem opaca, não consegue buscá-las na API. */
+  fontData?: Record<string, string> | null,
+  textEditable?: boolean,
 ): string {
   const css = sanitize(slide.css ?? '');
   const html = sanitize(slide.html ?? '');
@@ -133,8 +140,11 @@ function buildSlideDoc(
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 ${remoteFontHrefs(fonts, ownFaces).map((href) => `<link href="${href}" rel="stylesheet">`).join('\n')}
-<style>${fontFaceCss(ownFaces, API_BASE)}*{margin:0;padding:0;box-sizing:border-box;}html,body{width:${width}px;height:${height}px;overflow:hidden;}.slide-root{width:${width}px;height:${height}px;position:relative;overflow:hidden;}${css}${motionCss ? `\n${motionCss}` : ''}</style>
-</head><body><div class="slide-root">${html}</div>${inspectorScript}</body></html>`;
+<style>${fontFaceCss(ownFaces, API_BASE, (r) => fontData?.[r.assetId])}*{margin:0;padding:0;box-sizing:border-box;}html,body{width:${width}px;height:${height}px;overflow:hidden;}.slide-root{width:${width}px;height:${height}px;position:relative;overflow:hidden;}${css}${motionCss ? `\n${motionCss}` : ''}</style>
+</head><body><div class="slide-root">${html}</div>${inspectorScript}${
+    // O inspetor e a edição de texto disputam o mesmo clique: com o inspetor ligado, só ele.
+    textEditable && !inspectorMode ? `<script>${SLIDE_TEXT_EDIT_SCRIPT}</script>` : ''
+  }</body></html>`;
 }
 
 export default function HtmlSlideRenderer({
@@ -145,6 +155,7 @@ export default function HtmlSlideRenderer({
   mode = 'contain',
   className,
   inspectorMode,
+  textEditable,
   motion,
   motionPlayback = 'static',
   replayKey = 0,
@@ -176,13 +187,17 @@ export default function HtmlSlideRenderer({
   const rawIdx = controlledSlide ?? internalIdx;
   const activeIdx = Math.min(Math.max(rawIdx, 0), Math.max(0, slides.length - 1));
 
+  // Enquanto as fontes próprias baixam o slide aparece com a fonte reserva e troca sozinho quando
+  // elas chegam: melhor que segurar o palco em branco.
+  const fontData = useBrandFontData(valid ? content.fontFaces : undefined);
+
   const srcDoc = useMemo(() => {
     if (!valid || !slides[activeIdx]) return '';
     const motionCss = motion && motionPlayback === 'play' && motion.preset !== 'none'
       ? buildSlideMotionCss(motion, activeIdx)
       : '';
-    return buildSlideDoc(slides[activeIdx], content.fonts, width, height, inspectorMode, content.fontFaces, motionCss);
-  }, [valid, slides, activeIdx, content, width, height, inspectorMode, motion, motionPlayback]);
+    return buildSlideDoc(slides[activeIdx], content.fonts, width, height, inspectorMode, content.fontFaces, motionCss, fontData, textEditable);
+  }, [valid, slides, activeIdx, content, width, height, inspectorMode, motion, motionPlayback, fontData, textEditable]);
 
   if (!valid) {
     return <div className={className} style={{ display: 'grid', placeItems: 'center', color: '#888', fontSize: 12 }}>Design inválido</div>;
@@ -226,7 +241,7 @@ export default function HtmlSlideRenderer({
             // Nunca allow-scripts + allow-same-origin juntos: a combinação anula o sandbox e o HTML
             // gerado pela IA leria o token de login do app. O inspetor só precisa rodar o próprio
             // script e falar com o pai por postMessage — funciona com origem opaca.
-            sandbox={inspectorMode ? 'allow-scripts' : ''}
+            sandbox={inspectorMode || textEditable ? 'allow-scripts' : ''}
             srcDoc={srcDoc}
             scrolling="no"
             style={innerStyle}

@@ -17,6 +17,11 @@ import { resolveBrandContext } from '../brand/brandContext.js';
 import { mergeSlidesIntoPost, syncPostSlides } from '../design/postHelper.js';
 import { snapshotPost, restorePostVersion } from '../design/postVersions.js';
 import { applySlideCode } from '../design/slideEdit.js';
+import { MAX_DECK_SLIDES, applySlideStructure, slideStructureSchema } from '../design/slideStructure.js';
+import { applySlideText, slideTextSchema } from '../design/slideText.js';
+import { checkLiveSelectors, liveSlideSchema, sanitizeLiveCss, type LiveDeck } from '../design/liveDeck.js';
+import { resolveSlideEditBrand } from '../design/slideEditContext.js';
+import type { DesignFormat } from '../design/canvasSize.js';
 import { applySlidePhoto } from '../design/slidePhoto.js';
 import { CanvaNotConnectedError, readCanvaExportStatus, readDeckExportStatus, requestCanvaExport, requestDeckExport, type ExportablePost } from '../export/exportJobs.js';
 import { withServerOwnedMcp } from '../design/mcpOwnership.js';
@@ -32,8 +37,8 @@ import { z } from 'zod';
 import { parseBody } from '../infra/validate.js';
 
 const exportFileSchema = z.object({
-  format: z.enum(['pdf', 'zip', 'pptx', 'html'], {
-    errorMap: () => ({ message: "format deve ser 'pdf', 'zip', 'pptx' ou 'html'" }),
+  format: z.enum(['pdf', 'zip', 'pptx', 'html', 'mp4'], {
+    errorMap: () => ({ message: "format deve ser 'pdf', 'zip', 'pptx', 'html' ou 'mp4'" }),
   }),
   confirmarRascunho: z.boolean().optional(),
 });
@@ -136,13 +141,26 @@ postsRouter.post('/:id/edit-slide', async (req: AuthRequest, res: Response, next
 
     const brand = await resolveBrandContext(post.brand.slug);
     const model = config.models.artist;
+    // As mesmas regras da geração (Cérebro em camadas, fontes próprias), não só o cadastro antigo.
+    // O Cérebro só distingue apresentação de imagem avulsa (carrossel, story e reel são lâminas avulsas).
+    // O e-book A4 tem o mesmo tipo de apresentação no banco; o que o distingue é o formato do conteúdo.
+    const formato: DesignFormat = (content as { format?: unknown }).format === 'ebook'
+      ? 'ebook'
+      : String(post.type).toUpperCase() === 'PRESENTATION' ? 'presentation' : 'single';
+    const regras = await resolveSlideEditBrand(brand, formato);
 
     const edited = await editHtmlSlide(
       async (si, up) =>
         (await generateWithRetry(getGeminiClient(), {
           model,
           contents: up,
-          config: { systemInstruction: si, responseMimeType: 'application/json', maxOutputTokens: 32768 },
+          config: {
+            systemInstruction: si,
+            responseMimeType: 'application/json',
+            maxOutputTokens: 32768,
+            // Sem o teto, o raciocínio comia a saída e o JSON vinha cortado (o mesmo da geração).
+            ...(config.geminiThinkingBudget >= 0 ? { thinkingConfig: { thinkingBudget: config.geminiThinkingBudget } } : {}),
+          },
         }, model)).text ?? '{}',
       {
         slide: content.slides[idx],
@@ -152,8 +170,9 @@ postsRouter.post('/:id/edit-slide', async (req: AuthRequest, res: Response, next
           name: brand.name,
           colors: brand.colors,
           primaryFonts: brand.primaryFonts,
-          guidelines: brand.guidelines,
-          agentPrompt: brand.agentPrompt,
+          ownFonts: regras.ownFonts,
+          guidelines: regras.guidelines,
+          agentPrompt: regras.agentPrompt,
         },
         width: content.width ?? 1080,
         height: content.height ?? 1080,
@@ -220,6 +239,83 @@ postsRouter.put('/:id/slides/:index/code', async (req: AuthRequest, res: Respons
   }
 });
 
+// Texto editado direto no palco (dois cliques no texto do slide), sem IA. O navegador manda onde
+// estava o elemento e o miolo novo; o servidor troca só isso no HTML gravado e sanitiza.
+postsRouter.put('/:id/slides/:index/text', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const idx = Math.max(0, parseInt(req.params.index as string, 10) || 0);
+    const edit = parseBody(slideTextSchema, req.body ?? {});
+    await findPostForUser(id, req.user?.userId, EDITORS);
+    const { slideIndex, slide } = await applySlideText({ postId: id, index: idx, edit, userId: req.user?.userId });
+    res.json({ data: { slideIndex, slide } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ── Estrutura do deck ────────────────────────────────────────────────────────
+// Duplicar, excluir, mover e reinserir um slide, sem IA. A ordem nova é montada no servidor a
+// partir do que já está gravado; o roteiro ao vivo e os ajustes de animação por slide andam junto.
+postsRouter.post('/:id/slides/structure', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const op = parseBody(slideStructureSchema, req.body ?? {});
+    await findPostForUser(id, req.user?.userId, EDITORS);
+    const result = await applySlideStructure({ postId: id, op, userId: req.user?.userId });
+    res.json({ data: result });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ── Roteiro ao vivo ──────────────────────────────────────────────────────────
+// O roteiro de movimento (content.live) só entrava pelo agente (set_live_motion). Esta rota deixa
+// a pessoa ajustar no editor o que o palco toca: mesma validação, mesma limpeza de CSS.
+const liveBodySchema = z.object({ slides: z.array(liveSlideSchema).max(MAX_DECK_SLIDES) });
+
+postsRouter.put('/:id/live', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const id = req.params.id as string;
+    const { slides } = parseBody(liveBodySchema, req.body ?? {});
+    await findPostForUser(id, req.user?.userId, EDITORS);
+
+    const post = await prisma.post.findFirst({
+      where: { id },
+      select: { id: true, content: true, slides: { orderBy: { position: 'asc' }, select: { contentJson: true } } },
+    });
+    if (!post) throw createError(404, 'Post not found');
+    const slidesHtml = post.slides.map((s) => {
+      const cj = (s.contentJson ?? {}) as { html?: unknown };
+      return typeof cj.html === 'string' ? cj.html : '';
+    });
+    if (slidesHtml.length === 0) throw createError(400, 'Esta peça não tem slides em HTML.');
+    if (slides.length > slidesHtml.length) throw createError(400, 'O roteiro tem mais slides que a peça.');
+
+    const live: LiveDeck = {
+      version: 1,
+      slides: Array.from({ length: slidesHtml.length }, (_, i) => {
+        const s = slides[i] ?? {};
+        return s.css ? { ...s, css: sanitizeLiveCss(s.css) } : s;
+      }),
+    };
+    const hasMotion = live.slides.some((s) => s.enter?.length || s.builds?.length || s.in);
+    const base = (post.content && typeof post.content === 'object' && !Array.isArray(post.content) ? post.content : {}) as Record<string, unknown>;
+    const { live: _old, ...rest } = base;
+
+    await snapshotPost(post.id, { source: 'EDITOR', userId: req.user?.userId, label: 'Antes de ajustar o roteiro de movimento' });
+    await prisma.post.update({
+      where: { id: post.id },
+      // Sem movimento em nenhum slide o roteiro sai: a peça volta ao player comum.
+      data: { content: (hasMotion ? { ...rest, live } : rest) as unknown as Prisma.InputJsonValue },
+    });
+
+    res.json({ data: { live: hasMotion ? live : null, issues: hasMotion ? checkLiveSelectors(live, slidesHtml) : [] } });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // ── Espaço de foto ─────────────────────────────────────────────────────────────
 // O artista reserva a área da foto como <div data-photo-slot="N"> (ver lib/photoSlot.ts).
 // Estas duas rotas são o que deixa a pessoa colocar, trocar e enquadrar a foto depois,
@@ -231,6 +327,8 @@ const photoSlotSchema = z.object({
   assetUrl: z.string().url().max(2048).nullable().optional(),
   position: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
   fit: z.enum(['cover', 'contain']).optional(),
+  // Enquadrar pelo assunto a foto que já está no espaço. Usa a IA nativa: só roda com a ativação.
+  autoFrame: z.boolean().optional(),
 });
 
 postsRouter.get('/:id/slides/:index/photo-slots', async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -270,6 +368,7 @@ postsRouter.put('/:id/slides/:index/photo', async (req: AuthRequest, res: Respon
       assetUrl: body.assetUrl,
       position: body.position,
       fit: body.fit,
+      autoFrame: body.autoFrame,
       userId: req.user?.userId,
       source: 'EDITOR',
     });

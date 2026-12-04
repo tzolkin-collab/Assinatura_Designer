@@ -96,8 +96,8 @@ function LoginContent() {
     }
   };
 
-  const handleGoogleLogin = () => {
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
+  const handleGoogleLogin = async () => {
+    const { API_BASE: apiBase } = await import('@/lib/api/client');
     const redirectParam = redirectTo ? `?redirect=${encodeURIComponent(redirectTo)}` : '';
     window.location.href = `${apiBase}/auth/google/login${redirectParam}`;
   };

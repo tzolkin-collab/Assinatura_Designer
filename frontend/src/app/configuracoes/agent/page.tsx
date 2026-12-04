@@ -110,7 +110,7 @@ export default function GlobalAgentSettingsPage() {
             </div>
 
             <div>
-              <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>Teto diário por projeto (Tenant)</span>
+              <span style={{ fontSize: '12px', color: 'var(--color-text-secondary)' }}>Teto diário por projeto</span>
               <p style={{ margin: '4px 0 0 0', fontSize: '20px', fontWeight: 600 }}>
                 {!config ? '—' : config.brandDailyTokenBudget ? config.brandDailyTokenBudget.toLocaleString('pt-BR') : 'Sem limite'}
               </p>

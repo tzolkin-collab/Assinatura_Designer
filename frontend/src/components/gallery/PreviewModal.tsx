@@ -99,7 +99,7 @@ export function PreviewModal({
         <div className={styles.adobePanelArea}>
           <div className={styles.adobePanelHeader}>
             <div className={styles.adobeMetaBadge}>
-              {formatPostType(post.type)}
+              {formatPostType(post.type, (post.content as { format?: unknown } | null | undefined)?.format)}
             </div>
             <h3 id="preview-modal-title" className={styles.adobePostTitle}>
               {post.name || `Arte ${post.id.split('-')[0]}`}
