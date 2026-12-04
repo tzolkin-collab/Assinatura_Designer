@@ -13,7 +13,16 @@ import {
   type FabricaSession,
 } from '../../studio/sessionStore.js';
 import { touchRecentBrand } from '../../brand/memoryStore.js';
-import type { FabricaQuestion, PresentationConfig, ReviewMode } from '../../studio/sessionState.js';
+import { isActiveGenerationPhase } from '../../studio/sessionState.js';
+import type { AnsweredQuestion, FabricaQuestion, PresentationConfig, ReviewMode } from '../../studio/sessionState.js';
+import {
+  admitModelQuestion,
+  answerNoteForModel,
+  answeredQuestionsBlock,
+  questionAsHistoryText,
+  recordAnswer,
+  MAX_MODEL_QUESTIONS,
+} from '../../studio/questionLedger.js';
 import { ws, onWsMessage, type WsAttachment } from '../../infra/websocket.js';
 import { generateStreamWithRetry, generateWithRetry, humanizeGeminiError, GenerationAbortedError } from '../../ai/geminiRetry.js';
 import { consumePendingAdvice, expirePendingAdvice, brainAdviceBlock, listAdvice, pruneAdvice, ADVICE_SCOPE_CHAT, type AdviceItem } from '../../studio/advice.js';
@@ -24,6 +33,7 @@ import { editHtmlSlide, type HtmlDesignSlide } from '../../design/htmlDesign.js'
 import { enqueuePipeline } from '../../infra/queue.js';
 import { uploadFileToR2 } from '../../infra/r2.js';
 import { buildMessageParts } from '../../studio/chatMessageParts.js';
+import { classifyImageChoice, classifyPauseReply, pauseNoteForModel, type PauseKind } from '../../studio/pauseReply.js';
 import { uploadChatAttachments, stripUploadedBase64 } from '../../studio/chatAttachments.js';
 import { buildBrainSystemPrompt } from './prompts.js';
 import { parseFontRefs } from '../../brand/customFonts.js';
@@ -126,12 +136,47 @@ function parseQuestionTag(response: string, mode: ReviewMode): FabricaQuestion |
       allowFreeform: parsed.allowFreeform !== false,
       allowSkip: parsed.allowSkip !== false,
       mode,
+      source: 'model',
       field: typeof parsed.field === 'string' ? parsed.field : undefined,
       helperText: typeof parsed.helperText === 'string' ? parsed.helperText : undefined,
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * O portão das regras 1, 2 e 4 (docs/features/06_modo_guiado_pergunta_ativa.md): o
+ * modelo PEDE a pergunta, o servidor decide se ela aparece. Um modelo que esquece o que
+ * já perguntou não pode transformar esquecimento em pop-up — e era exatamente isso que
+ * acontecia, porque cada reemissão vinha com um id novo e a tela a tratava como
+ * pergunta inédita.
+ */
+function admitirPergunta(
+  question: FabricaQuestion | null,
+  session: Pick<FabricaSession, 'answeredQuestions' | 'modelQuestionCount' | 'phase' | 'reviewMode' | 'currentDesign'>,
+): FabricaQuestion | null {
+  if (!question) return null;
+
+  const veredito = admitModelQuestion({
+    question: question.question,
+    field: question.field,
+    answered: session.answeredQuestions,
+    askedCount: session.modelQuestionCount,
+    generationActive: isActiveGenerationPhase(session.phase),
+    hasGenerated: (session.currentDesign?.length ?? 0) > 0,
+    autoMode: session.reviewMode === 'auto',
+  });
+  if (veredito.admit) return question;
+
+  const anterior: AnsweredQuestion | undefined =
+    veredito.reason === 'ja-respondida' ? veredito.previous : undefined;
+  logger.info('Pergunta do modelo recusada pelo modo guiado', {
+    motivo: veredito.reason,
+    pergunta: question.question,
+    ...(anterior ? { jaRespondidaCom: anterior.answer } : {}),
+  });
+  return null;
 }
 
 function stripQuestionTag(content: string): string {
@@ -175,26 +220,41 @@ function emitSessionState(
   });
 }
 
+/**
+ * Fala do SERVIDOR fora do turno do modelo: aviso, roteiro proposto, resumo de edição,
+ * confirmação de aprovar/refazer/parar. Manda o texto e FECHA o stream que ele abre.
+ *
+ * A tela liga o estado "respondendo" a cada `agent:token` e só o desliga no `agent:end`
+ * (frontend/src/hooks/useStudioWs.ts). Um token solto depois do fim do turno a deixava presa
+ * em "ocupado" sem nada rodando: o Enter passava a mandar ORIENTAÇÃO em vez de mensagem, o
+ * servidor a devolvia ao campo (`advice.expired`, motivo `idle`) e a resposta digitada nunca
+ * chegava a handleUserMessage. Na pausa do roteiro isso acontecia sempre, porque o próprio
+ * roteiro é uma fala dessas: o cartão ficava na tela e a resposta no chat não contava.
+ * Regra 3 de docs/features/06_modo_guiado_pergunta_ativa.md.
+ *
+ * Dentro do turno do modelo (o laço de stream em handleUserMessageInner) continua valendo
+ * `ws.token`: ali quem fecha é o `ws.end` do fim do turno.
+ */
+function narrar(sessionId: string, texto: string): void {
+  ws.token(sessionId, texto);
+  ws.end(sessionId);
+}
+
+/**
+ * A mensagem que fica no chat é o que a PESSOA respondeu, e nada mais — igual ao que o
+ * frontend já mostra de forma otimista (useStudioWs `answerQuestion`). Antes o servidor
+ * persistia "Em resposta à pergunta \"...\": x" e, na reidratação, a bolha da pessoa
+ * MUDAVA na tela para um texto que ela não escreveu. A ligação pergunta→resposta que o
+ * modelo precisa viaja só no turno dele (ver answerNoteForModel), não no histórico visível.
+ */
+export const SKIP_ANSWER_MESSAGE = 'Pode pular e decidir no modo automático.';
+
 function buildQuestionAnswerMessage(
-  question: FabricaQuestion | null | undefined,
+  _question: FabricaQuestion | null | undefined,
   payload: { optionLabel?: string; freeform?: string; skipped?: boolean },
 ): string {
-  if (!question) {
-    return payload.freeform?.trim() || payload.optionLabel?.trim() || 'Pode pular e decidir no modo automático.';
-  }
-
-  if (payload.skipped) {
-    return `Pode pular a pergunta "${question.question}" e decidir no modo automático.`;
-  }
-
-  if (payload.freeform && payload.freeform.trim()) {
-    return `Em resposta à pergunta "${question.question}": ${payload.freeform.trim()}`;
-  }
-
-  const answer = payload.optionLabel?.trim();
-  if (answer) return answer;
-
-  return `Pode pular a pergunta "${question.question}" e decidir no modo automático.`;
+  if (payload.skipped) return SKIP_ANSWER_MESSAGE;
+  return payload.freeform?.trim() || payload.optionLabel?.trim() || SKIP_ANSWER_MESSAGE;
 }
 
 const BRAIN_MODEL = config.models.brain;
@@ -265,7 +325,7 @@ async function planAndAskApproval(
     const aviso =
       'Todo o texto que você mandou está marcado como fala, contexto, apoio ou interno, e nada disso vira texto da peça. ' +
       'Me mande o texto de cada slide marcado como [APROVADO] (ou sem marca) que eu distribuo sem alterar nenhuma palavra.';
-    ws.token(sessionId, `\n\n${aviso}\n`);
+    narrar(sessionId, `\n\n${aviso}\n`);
     await appendMessage(sessionId, { role: 'assistant', content: aviso, timestamp: Date.now() });
     await updateSession(sessionId, { phase: 'listening', workerStatus: 'idle' });
     return;
@@ -274,7 +334,7 @@ async function planAndAskApproval(
   await updateSession(sessionId, { phase: 'ready', workerStatus: 'running' });
   const planning = await getSession(sessionId);
   if (planning) emitSessionState(sessionId, planning);
-  ws.token(sessionId, session.reviewMode === 'auto'
+  narrar(sessionId, session.reviewMode === 'auto'
     ? '\n\nRecebi a copy oficial — montando o roteiro para iniciar a geração automaticamente...\n'
     : '\n\nRecebi a copy oficial — montando o roteiro slide a slide para você aprovar antes de eu gerar...\n');
 
@@ -291,7 +351,7 @@ async function planAndAskApproval(
       await updateSession(sessionId, { phase: 'ready', workerStatus: 'running', activeQuestion: null, lastApprovedSkeleton: skeleton });
       const atual = await getSession(sessionId);
       if (atual) emitSessionState(sessionId, atual);
-      ws.token(sessionId, '\n\nRoteiro montado e aprovado automaticamente — iniciando a geração.\n');
+      narrar(sessionId, '\n\nRoteiro montado e aprovado automaticamente — iniciando a geração.\n');
       await enqueuePipelineOrFailSession({
         sessionId,
         brief: fullBrief,
@@ -305,7 +365,7 @@ async function planAndAskApproval(
     }
 
     const texto = `\n**Roteiro proposto (${skeleton.length} slides, copy oficial distribuída):**\n\n${resumoDoRoteiro(skeleton)}\n\n*Confira se a divisão da copy faz sentido. Ao aprovar, eu gero o deck inteiro de uma vez, sem mais pausas.*`;
-    ws.token(sessionId, texto);
+    narrar(sessionId, texto);
     await appendMessage(sessionId, { role: 'assistant', content: texto.trim(), timestamp: Date.now() });
 
     await updateSession(sessionId, {
@@ -321,6 +381,7 @@ async function planAndAskApproval(
         allowFreeform: true,
         allowSkip: false,
         mode: session.reviewMode,
+        source: 'system',
       },
       phase: 'listening',
       workerStatus: 'idle',
@@ -331,7 +392,7 @@ async function planAndAskApproval(
     // Planner indisponível: não trava a entrega — gera direto (o pipeline ainda
     // recebe a copy e replaneja lá dentro, só perde a pausa de aprovação).
     logger.error('Roteiro copy-first falhou; caindo para geração direta', { error: (err as Error).message });
-    ws.token(sessionId, '\n\n*Não consegui montar o roteiro prévio agora — vou gerar direto usando a copy como fonte.*\n');
+    narrar(sessionId, '\n\n*Não consegui montar o roteiro prévio agora — vou gerar direto usando a copy como fonte.*\n');
     // Este ramo enfileira sem `approvedSkeleton`: o roteiro guardado de uma geração anterior (ou desta mesma, se o
     // erro veio depois de o modo automático gravá-lo) é de OUTRA copy e não pode ser reaproveitado numa regeneração
     // após recusa. Zerado, a regeneração seguinte replaneja a partir da copy da sessão.
@@ -409,7 +470,7 @@ export function initBrainHandlers(): void {
     await updateSession(sessionId, { phase: 'done', activeQuestion: null, pendingReview: null });
     const updated = await getSession(sessionId);
     if (updated) emitSessionState(sessionId, updated);
-    ws.token(sessionId, '\n\nPerfeito! O design foi aprovado e está na galeria.');
+    narrar(sessionId, '\n\nPerfeito! O design foi aprovado e está na galeria.');
   });
 
   // Rejeição manual com instruções de correção.
@@ -442,7 +503,7 @@ export function initBrainHandlers(): void {
       });
       const updated = await getSession(sessionId);
       if (updated) emitSessionState(sessionId, updated);
-      ws.token(sessionId, '\n\nEntendido, vou corrigir. Um momento...');
+      narrar(sessionId, '\n\nEntendido, vou corrigir. Um momento...');
       // Reaproveita a copy já enviada na sessão e o roteiro aprovado, quando existem: com o cérebro global a
       // geração só roda com texto aprovado, e sem eles a pessoa receberia "só gera com texto aprovado" embora
       // já tenha mandado a copy. O pipeline faz a mesma limpeza de [INTERNO]/[NÃO EXIBIR] que na 1a geração.
@@ -486,14 +547,14 @@ export function initBrainHandlers(): void {
         const resultado = await applySlideEdits(sessionId, session, JSON.stringify({ edits }));
         if (resultado.outcome === 'editado') {
           const slides = [...new Set(edits.map((e) => e.index + 1))].sort((a, b) => a - b).join(', ');
-          ws.token(sessionId, `\n\nAjustei os slides ${slides} com base na revisão e mantive o resto do design intacto.`);
+          narrar(sessionId, `\n\nAjustei os slides ${slides} com base na revisão e mantive o resto do design intacto.`);
           await updateSession(sessionId, { pendingReview: null });
           return;
         }
         if (resultado.outcome === 'falhou') {
           // Diz a verdade antes de regenerar: a cirurgia falhou, então o que resta
           // é o que o decline sempre fez.
-          ws.token(sessionId, `\n\n*Não consegui aplicar os ajustes pontuais (${resultado.motivo}) — vou refazer a peça inteira.*`);
+          narrar(sessionId, `\n\n*Não consegui aplicar os ajustes pontuais (${resultado.motivo}) — vou refazer a peça inteira.*`);
         }
         // 'sem-arte' aqui = a arte sumiu entre a checagem e a edição; cai no legado.
       }
@@ -538,7 +599,7 @@ export function initBrainHandlers(): void {
     if (latest) emitSessionState(sessionId, latest);
 
     // Emite mensagem no chat informando o cancelamento
-    ws.token(sessionId, '\n\nGeração interrompida pelo usuário.');
+    narrar(sessionId, '\n\nGeração interrompida pelo usuário.');
 
     // Cancela/remove os jobs correspondentes na fila do BullMQ
     try {
@@ -700,6 +761,15 @@ function keepAdviceScopes(session: FabricaSession): string[] {
   return ids.filter((id): id is string => typeof id === 'string' && id.length > 0);
 }
 
+/** A pausa do pipeline que está esperando resposta. Elas são sequenciais: só uma por vez. */
+function pausaAberta(session: FabricaSession): { kind: PauseKind } | null {
+  if (session.pendingPhotoRule) return { kind: 'foto-real' };
+  if (session.pendingPlan) return { kind: 'roteiro' };
+  if (session.pendingStyleProof) return { kind: 'amostra-de-estilo' };
+  if (session.pendingImageCandidates) return { kind: 'candidatos-de-imagem' };
+  return null;
+}
+
 async function handleUserMessageInner(
   sessionId: string,
   userId: string | undefined,
@@ -741,45 +811,88 @@ async function handleUserMessageInner(
   }
   const persistedAttachments = stripUploadedBase64(attachments);
 
+  // ── Há uma pausa do pipeline na tela? A resposta é lida AQUI, sem modelo (regra 3) ──
+  // Roteiro, amostra de estilo, regra de foto real e candidatos de imagem só entendiam o
+  // rótulo exato do botão (ou uma regex curta). Quem respondia conversando — "sim, pode
+  // seguir" — perdia a pausa e via a pergunta voltar depois de um replanejamento. Agora
+  // a mensagem digitada vale: aprovação clara aprova, dúvida mantém a pausa aberta, e o
+  // resto segue como sempre (a pausa morre e o modelo responde). Ver studio/pauseReply.ts.
+  const pausa = pausaAberta(session);
+  const temAnexo = (attachments?.length ?? 0) > 0;
+  const veredito = pausa ? classifyPauseReply(userMessage, pausa.kind, { hasAttachments: temAnexo }) : null;
+  const aprovou = (kind: PauseKind): boolean => pausa?.kind === kind && veredito === 'approve';
+  // Dúvida não é decisão. A pausa continua aberta e o MESMO cartão segue gravado na sessão
+  // durante o turno inteiro: nunca existe pausa viva sem o cartão dela.
+  const pausaMantida: { kind: PauseKind; question: FabricaQuestion } | null =
+    pausa && veredito === 'undecided' && session.activeQuestion?.source === 'system'
+      ? { kind: pausa.kind, question: session.activeQuestion }
+      : null;
+
   // Persiste mensagem do usuário
   await appendMessage(sessionId, {
     role: 'user',
     content: userMessage,
     timestamp: Date.now(),
     attachments: persistedAttachments,
+    // Aprovar uma pausa é resposta de controle, não pedido de design: fica fora do briefing.
+    ...(veredito === 'approve' ? { pauseReply: true } : {}),
   });
-  if (session.activeQuestion) {
-    await updateSession(sessionId, { activeQuestion: null });
+  // ── A pergunta ativa fecha AQUI, com qualquer mensagem (regra 3) ─────────────
+  // Vale o clique na opção, o texto livre, o "pular" e — o caso que estava quebrado —
+  // uma mensagem digitada normalmente no chat. Antes a pergunta só saía da sessão e
+  // nada registrava que ela tinha sido respondida: o modelo, sem memória do que
+  // perguntou, repetia a pergunta, `parseQuestionTag` gerava um uuid novo e o cartão
+  // voltava à tela como pop-up. Agora o par pergunta→resposta vai para o registro da
+  // sessão, e é ele que recusa a repetição (ver studio/questionLedger.ts).
+  //
+  // Perguntas do SISTEMA (roteiro, regra de foto, amostra de estilo, candidatos de
+  // imagem) ficam fora do registro: são pontos de decisão do pipeline, com máquina de
+  // estado própria (pending*), e recusar uma delas não é uma decisão fechada.
+  let answerNote: string | undefined;
+  if (session.activeQuestion && !pausaMantida) {
+    const respondida = session.activeQuestion;
+    const doModelo = respondida.source !== 'system';
+    // "Pular" é "decida você": o sistema não pergunta mais nada nesta conversa (regra 1).
+    const pulou = userMessage.trim() === SKIP_ANSWER_MESSAGE;
+    await updateSession(sessionId, {
+      activeQuestion: null,
+      ...(doModelo ? { answeredQuestions: recordAnswer(session.answeredQuestions, respondida, userMessage) } : {}),
+      ...(pulou ? { modelQuestionCount: MAX_MODEL_QUESTIONS } : {}),
+    });
+    if (doModelo) answerNote = answerNoteForModel(respondida, userMessage);
+  }
+  // A pergunta de uma pausa é um cartão, não uma mensagem: ela não está no histórico. Sem
+  // esta nota o modelo recebe "não quero essa regra" sem saber de que regra se fala.
+  if (pausa && veredito && veredito !== 'approve') {
+    answerNote = pauseNoteForModel(pausa.kind, pausaMantida ? 'undecided' : 'decline');
   }
 
-  // ── Regra de foto real: a resposta é um dos botões, sem passar pelo LLM ──────
-  // Confirmou/ativou → a regra vale para a conversa inteira e a geração pedida segue exatamente
-  // como foi pedida. Qualquer outra resposta cancela a pausa e a conversa continua; o próximo
-  // pedido de geração pergunta de novo.
+  // ── Regra de foto real: a confirmação não passa pelo LLM ─────────────────────
+  // Confirmou/ativou (no botão ou digitando "sim", "pode ativar") → a regra vale para a
+  // conversa inteira e a geração pedida segue exatamente como foi pedida. Dúvida mantém a
+  // pausa. Qualquer outra resposta cancela a pausa e a conversa continua; o próximo pedido
+  // de geração pergunta de novo.
   if (session.pendingPhotoRule) {
     const pedido = session.pendingPhotoRule;
-    const msg = userMessage.trim().toLowerCase();
-    if (msg === PHOTO_RULE_CONFIRM_LABEL.toLowerCase() || msg === PHOTO_RULE_ACTIVATE_LABEL.toLowerCase()) {
+    if (aprovou('foto-real')) {
       await updateSession(sessionId, { photoRule: 'on', pendingPhotoRule: null, activeQuestion: null });
       ws.end(sessionId);
       const retomada = await getSession(sessionId);
       if (retomada) await executeDispatch(sessionId, retomada, pedido);
       return;
     }
-    await updateSession(sessionId, { pendingPhotoRule: null });
+    if (pausaMantida?.kind !== 'foto-real') await updateSession(sessionId, { pendingPhotoRule: null });
   }
 
   // ── Pausa do fluxo copy-first: a aprovação do roteiro é DETERMINÍSTICA ───────
   // O roteiro pendente foi mostrado no chat; a resposta não passa pelo LLM (que
   // poderia "decidir" replanejar). Aprovou → gera com o roteiro exato aprovado.
+  // Dúvida ("quantos slides são?") → o roteiro continua valendo e o cartão segue na tela.
   // Qualquer outra resposta → o plano pendente morre e a conversa segue; um
   // próximo [DISPATCH] replaneja com o contexto novo.
   if (session.pendingPlan) {
     const plan = session.pendingPlan;
-    const msg = userMessage.trim();
-    const aprovou = msg.toLowerCase() === APROVAR_ROTEIRO_LABEL.toLowerCase()
-      || /^(aprovado|aprovo|aprovar|pode gerar|gera|manda ver|perfeito,? pode gerar)[.!]?$/i.test(msg);
-    if (aprovou) {
+    if (aprovou('roteiro')) {
       await updateSession(sessionId, { pendingPlan: null, activeQuestion: null, phase: 'ready', workerStatus: 'running', lastApprovedSkeleton: plan.skeleton });
       const aprovada = await getSession(sessionId);
       if (aprovada) emitSessionState(sessionId, aprovada);
@@ -796,15 +909,13 @@ async function handleUserMessageInner(
       }, 'roteiro aprovado');
       return;
     }
-    await updateSession(sessionId, { pendingPlan: null });
+    if (pausaMantida?.kind !== 'roteiro') await updateSession(sessionId, { pendingPlan: null });
   }
 
   // ── Pausa estratégica (Amostra de Estilo) ────────────────────────────────────
   if (session.pendingStyleProof) {
     const proof = session.pendingStyleProof;
-    const msg = userMessage.trim();
-    const aprovou = msg.toLowerCase() === 'aprovado' || /^(aprovado|aprovo|aprovar|pode gerar|gera|manda ver|perfeito,? pode gerar)[.!]?$/i.test(msg);
-    if (aprovou) {
+    if (aprovou('amostra-de-estilo')) {
       await updateSession(sessionId, { pendingStyleProof: null, activeQuestion: null, phase: 'ready', workerStatus: 'running' });
       const aprovada = await getSession(sessionId);
       if (aprovada) emitSessionState(sessionId, aprovada);
@@ -823,17 +934,20 @@ async function handleUserMessageInner(
       return;
     }
     // Se não aprovou, o fluxo morre aqui e o LLM responde (podendo disparar outro DISPATCH).
-    await updateSession(sessionId, { pendingStyleProof: null });
+    // Dúvida não é reprovação: a amostra continua esperando.
+    if (pausaMantida?.kind !== 'amostra-de-estilo') await updateSession(sessionId, { pendingStyleProof: null });
   }
 
   // ── Bundle de candidatos de imagem ambíguos (reaproveitamento "meio-termo") ──
-  // Resposta é sempre um dos dois botões da activeQuestion (allowFreeform:false),
-  // então compara pelo label exato em vez de um regex livre feito para texto solto.
+  // O cartão só tem os dois botões (allowFreeform:false), mas a caixa do chat continua
+  // aberta: "usa as da biblioteca" digitado é a mesma escolha. Aqui a peça já está pela
+  // metade, então quem não escolheu NÃO perde a pausa — só uma desistência dita com todas
+  // as letras ("cancela") a encerra.
   if (session.pendingImageCandidates) {
     const pending = session.pendingImageCandidates;
-    const msg = userMessage.trim().toLowerCase();
-    const aceitouBiblioteca = msg === 'usar as fotos da biblioteca';
-    const pediuNovas = msg === 'gerar novas fotos';
+    const escolha = aprovou('candidatos-de-imagem') ? classifyImageChoice(userMessage) : null;
+    const aceitouBiblioteca = escolha === 'library';
+    const pediuNovas = escolha === 'new';
 
     if (aceitouBiblioteca || pediuNovas) {
       await updateSession(sessionId, { pendingImageCandidates: null, activeQuestion: null, phase: 'ready', workerStatus: 'running' });
@@ -859,9 +973,8 @@ async function handleUserMessageInner(
       }, 'decisão de imagens');
       return;
     }
-    // Resposta inesperada (não deveria acontecer com allowFreeform:false, mas por
-    // segurança não deixa a sessão travada num bundle morto).
-    await updateSession(sessionId, { pendingImageCandidates: null });
+    // Desistência: não deixa a sessão travada num bundle morto.
+    if (pausaMantida?.kind !== 'candidatos-de-imagem') await updateSession(sessionId, { pendingImageCandidates: null });
   }
 
   const latestSession = await getSession(sessionId);
@@ -886,12 +999,14 @@ async function handleUserMessageInner(
       idx < mediaCutoff ? stripUploadedBase64(m.attachments) : m.attachments,
     ),
   }));
+  // A nota de interrupção e a de resposta à pergunta ativa vão só neste turno do modelo;
+  // a mensagem PERSISTIDA (e o que o usuário vê no chat) continua sendo exatamente o que
+  // ele digitou ou clicou.
+  const systemNote = [interruptionNote, answerNote].filter(Boolean).join('\n');
   const currentTurnContents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [
     ...historyWithoutLast,
-    // A nota de interrupção vai só neste turno do modelo; a mensagem PERSISTIDA (e o que
-    // o usuário vê no chat) continua sendo exatamente o que ele digitou.
     { role: 'user' as const, parts: buildMessageParts(
-      `[FASE: ${latestSession.phase.toUpperCase()}]\n\n${interruptionNote ? `[CONTEXTO DO SISTEMA]\n${interruptionNote}\n\n[MENSAGEM DO USUÁRIO]\n` : ''}${userMessage}`,
+      `[FASE: ${latestSession.phase.toUpperCase()}]\n\n${systemNote ? `[CONTEXTO DO SISTEMA]\n${systemNote}\n\n[MENSAGEM DO USUÁRIO]\n` : ''}${userMessage}`,
       attachments,
     ) },
   ];
@@ -928,6 +1043,9 @@ async function handleUserMessageInner(
             systemInstruction: [
               buildBrainSystemPrompt({ brainActive, photoRuleOn: latestSession.photoRule === 'on' }),
               brandContextSummary ? `## Contexto atual da marca\n${brandContextSummary}` : '',
+              // A memória do modo guiado (regra 6): sem este bloco o modelo recomeçava o
+              // checklist pré-geração a cada turno e reperguntava o que já estava decidido.
+              answeredQuestionsBlock(latestSession.answeredQuestions),
               brainAdviceBlock(adviceTexts),
             ].filter(Boolean).join('\n\n'),
             temperature: 0.7,
@@ -990,7 +1108,7 @@ async function handleUserMessageInner(
 
       if (functionCallsToExecute.length === 0) {
         // Nenhuma tool chamada, terminou a iteração do agente
-        activeQuestion = parseQuestionTag(fullResponse, latestSession.reviewMode);
+        activeQuestion = admitirPergunta(parseQuestionTag(fullResponse, latestSession.reviewMode), latestSession);
         break;
       }
 
@@ -1071,16 +1189,42 @@ async function handleUserMessageInner(
         ws.token(sessionId, marcador);
         await appendMessage(sessionId, { role: 'assistant', content: parcial + marcador, timestamp: Date.now() });
       }
-      await updateSession(sessionId, { activeQuestion: null });
+      // Com pausa mantida o cartão fica: a mensagem nova que motivou a parada é a próxima
+      // resposta a ela.
+      if (!pausaMantida) await updateSession(sessionId, { activeQuestion: null });
       ws.end(sessionId);
       return;
     }
 
-    const assistantMessage = stripQuestionTag(fullResponse);
+    // Quando a resposta do modelo era SÓ a tag [QUESTION], o texto limpo sai VAZIO: o
+    // histórico guardava uma mensagem de assistente em branco — `{role:'model',parts:[{text:''}]}`
+    // para o Gemini — e no turno seguinte o modelo não tinha como saber que havia
+    // perguntado. Era o que fazia a mesma pergunta voltar. Agora o que fica registrado é
+    // a pergunta que ele fez, com as opções que ofereceu. Texto vazio sem pergunta
+    // (ex.: resposta que era só um [DISPATCH]) não entra no histórico.
+    //
+    // Pausa mantida (a pessoa perguntou em vez de decidir): se o modelo só respondeu, o
+    // MESMO cartão segue na tela e uma pergunta nova dele não disputa o lugar. Se o modelo
+    // agiu ([DISPATCH] ou [EDIT]), a pausa antiga é descartada inteira antes da ação.
+    const modeloAgiu = Boolean(parseDispatchTag(fullResponse) || extractBracketedJson(fullResponse, 'EDIT'));
+    const pausaSegue = pausaMantida !== null && !modeloAgiu;
+    if (pausaSegue) activeQuestion = null;
+    const textoLimpo = stripQuestionTag(fullResponse).trim();
+    const assistantMessage = textoLimpo || (activeQuestion ? questionAsHistoryText(activeQuestion) : '');
 
     // Persiste resposta do Brain
-    await appendMessage(sessionId, { role: 'assistant', content: assistantMessage, timestamp: Date.now() });
-    await updateSession(sessionId, { activeQuestion });
+    if (assistantMessage) {
+      await appendMessage(sessionId, { role: 'assistant', content: assistantMessage, timestamp: Date.now() });
+    }
+    await updateSession(sessionId, {
+      ...(pausaSegue ? {} : { activeQuestion }),
+      ...(pausaMantida && modeloAgiu
+        ? { pendingPlan: null, pendingStyleProof: null, pendingImageCandidates: null, pendingPhotoRule: null }
+        : {}),
+      ...(activeQuestion?.source === 'model'
+        ? { modelQuestionCount: (latestSession.modelQuestionCount ?? 0) + 1 }
+        : {}),
+    });
 
     // Sinaliza fim do stream conversacional (habilita input no frontend)
     ws.end(sessionId);
@@ -1093,6 +1237,12 @@ async function handleUserMessageInner(
 
   } catch (err) {
     ws.error(sessionId, humanizeGeminiError(err));
+    // A tela fechou o cartão ao enviar. Com a pausa mantida ele continua gravado, e
+    // pergunta gravada é pergunta mostrada (regra 5): devolve o estado para ele voltar.
+    if (pausaMantida) {
+      const atual = await getSession(sessionId).catch(() => null);
+      if (atual) emitSessionState(sessionId, atual);
+    }
   }
 }
 
@@ -1124,7 +1274,7 @@ async function detectAndDispatch(
     // nenhum. E regenerar o deck por conta própria seria pior: ninguém pediu para
     // refazer a peça inteira.
     if (resultado.outcome === 'falhou') {
-      ws.token(
+      narrar(
         sessionId,
         `\n\n*Não consegui fazer esse ajuste (${resultado.motivo}). O design continua como estava — descreva de outro jeito, ou peça para eu refazer a peça do zero.*\n`,
       );
@@ -1165,7 +1315,7 @@ async function detectAndDispatch(
     // morreria calado — o mesmo silêncio que este bloco inteiro existe para matar.
     // Não geramos por conta própria: criar uma peça do zero é uma decisão da pessoa.
     if (semArteParaEditar) {
-      ws.token(
+      narrar(
         sessionId,
         '\n\n*Ainda não há nenhuma arte criada para eu ajustar. Quer que eu crie a peça do zero?*\n',
       );
@@ -1247,6 +1397,7 @@ async function askPhotoRule(
       allowFreeform: false,
       allowSkip: false,
       mode: session.reviewMode,
+      source: 'system',
       // O assistente já pode ter dito "a geração foi iniciada" (visto no teste real). O card é o que a
       // pessoa lê agora, e a tela descarta tokens que chegam depois do fim da resposta.
       helperText: 'Ainda não comecei a gerar: só começo depois da sua resposta.',
@@ -1273,7 +1424,7 @@ async function executeDispatch(
   // Concatena as intenções do usuário para formar o brief completo (essencial para edições)
   const rawBrief = session.messages
     // O clique na pergunta da regra de foto real é uma resposta de controle, não um pedido de design.
-    .filter(m => m.role === 'user' && ![PHOTO_RULE_CONFIRM_LABEL, PHOTO_RULE_ACTIVATE_LABEL].includes(m.content.trim()))
+    .filter(m => m.role === 'user' && !m.pauseReply && ![PHOTO_RULE_CONFIRM_LABEL, PHOTO_RULE_ACTIVATE_LABEL].includes(m.content.trim()))
     .map(m => m.content)
     .join(`\n\n${BRIEF_MESSAGE_SEPARATOR}\n`);
   // O briefing carrega a mensagem colada inteira. Com o cérebro global (com ou sem ficha) o [INTERNO] e o
@@ -1520,7 +1671,7 @@ async function applySlideEdits(
   const aviso = falhas.length > 0
     ? `\n*Não consegui aplicar o pedido em: ${falhas.join(', ')}. Tente descrever de outro jeito.*\n`
     : '';
-  ws.token(sessionId, resumo + aviso);
+  narrar(sessionId, resumo + aviso);
 
   return { outcome: 'editado', changed };
 }

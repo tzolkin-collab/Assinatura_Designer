@@ -126,7 +126,8 @@ export default function FabricaPage() {
 
   // "Ocupado" = cérebro fazendo stream OU pipeline rodando. É o portão único que
   // decide o que Enter faz, se o "Pausar e enviar" aparece e o texto do input.
-  const busy = isSessionBusy(isStreaming, workerStatus);
+  // Com pergunta na tela nunca está ocupado: o Enter responde a ela.
+  const busy = isSessionBusy(isStreaming, workerStatus, activeQuestion !== null);
 
   const handleApproveImage = useCallback((url: string) => {
     const approveMsg = `Adorei a imagem ${url}. Por favor, aplique ela no meu design usando [EDIT].`;

@@ -105,6 +105,25 @@ describe('isSessionBusy (portão do modo ocupado)', () => {
     expect(isSessionBusy(false, 'done')).toBe(false);
     expect(isSessionBusy(false, 'error')).toBe(false);
   });
+
+  // Diante do cartão, o que a pessoa digita é a resposta. Ocupada, a tela mandaria uma
+  // orientação, que o servidor devolve ao campo quando não há geração rodando.
+  it('com pergunta ativa na tela nunca está ocupado, nem com resto de stream ou de geração', () => {
+    expect(isSessionBusy(true, 'idle', true)).toBe(false);
+    expect(isSessionBusy(false, 'running', true)).toBe(false);
+    expect(isSessionBusy(true, 'running', true)).toBe(false);
+  });
+
+  it('sem pergunta ativa o critério não muda', () => {
+    expect(isSessionBusy(true, 'idle', false)).toBe(true);
+    expect(isSessionBusy(false, 'running', false)).toBe(true);
+    expect(isSessionBusy(false, 'idle', false)).toBe(false);
+  });
+
+  it('pergunta ativa + Enter com texto = mensagem (a resposta), não orientação', () => {
+    const busy = isSessionBusy(true, 'idle', true);
+    expect(decideEnterAction({ shiftKey: false, ctrlKey: false, slashOpen: false, busy, hasText: true })).toBe('message');
+  });
 });
 
 describe('decideEnterAction (o que Enter faz, dado o estado)', () => {
