@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   artistChoiceOf,
   confirmNativeAi,
-  confirmNativeAiForPiece,
+  confirmNativeAiForConversation,
   formatNativeAiCost,
   nativeAiEstimateQuery,
   nativeAiFeatureOf,
@@ -40,18 +40,27 @@ describe('confirmNativeAi', () => {
   });
 });
 
-// Nas mensagens do chat a mesma janela mostra as opções de modelo da arte e devolve a marcada.
-describe('confirmNativeAiForPiece', () => {
+// Na conversa da Fábrica a janela abre uma vez por conversa e diz isso; com a peça, mostra também
+// as opções de modelo da arte e devolve a marcada.
+describe('confirmNativeAiForConversation', () => {
   it('sem janela montada a resposta é não, e sem modelo', async () => {
-    expect(await confirmNativeAiForPiece(['chat', 'pipeline'], { sessionId: 's-1' })).toEqual({ ok: false });
+    expect(await confirmNativeAiForConversation(['chat', 'pipeline'], { sessionId: 's-1' })).toEqual({ ok: false });
   });
 
-  it('manda a peça para a janela e devolve o sim com a opção marcada', async () => {
+  it('pede a pergunta da conversa, com a peça, e devolve o sim com a opção marcada', async () => {
     const ask = vi.fn().mockResolvedValue({ ok: true, artistChoice: 'alternativo' });
     const limpar = registerNativeAiAsk(ask);
     const piece = { sessionId: 's-1', format: 'single' };
-    expect(await confirmNativeAiForPiece(['chat', 'pipeline'], piece)).toEqual({ ok: true, artistChoice: 'alternativo' });
-    expect(ask).toHaveBeenCalledWith(['chat', 'pipeline'], piece);
+    expect(await confirmNativeAiForConversation(['chat', 'pipeline'], piece)).toEqual({ ok: true, artistChoice: 'alternativo' });
+    expect(ask).toHaveBeenCalledWith(['chat', 'pipeline'], piece, 'conversa');
+    limpar();
+  });
+
+  it('a recusa da peça pergunta pela conversa sem mandar peça: sem opções de modelo', async () => {
+    const ask = vi.fn().mockResolvedValue({ ok: true });
+    const limpar = registerNativeAiAsk(ask);
+    await confirmNativeAiForConversation(['pipeline']);
+    expect(ask).toHaveBeenCalledWith(['pipeline'], undefined, 'conversa');
     limpar();
   });
 });

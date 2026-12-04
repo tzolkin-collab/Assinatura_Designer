@@ -1,12 +1,16 @@
 // Ativação da IA nativa (a IA que o próprio Designer chama por API e paga).
 //
-// Regra do produto: ela nunca roda sozinha. A cada uso a pessoa precisa ativar, depois de ver a
-// expectativa de gasto. O servidor recusa qualquer chamada sem ativação (código
-// NATIVE_AI_NOT_ACTIVATED); este módulo é a ponte entre quem dispara a ação e a janela que pergunta.
-// A janela é o componente NativeAiGate, montado uma vez no AppShell.
+// Regra do produto: ela nunca roda sozinha. A pessoa ativa depois de ver a expectativa de gasto.
+// O servidor recusa qualquer chamada sem ativação (código NATIVE_AI_NOT_ACTIVATED); este módulo é
+// a ponte entre quem dispara a ação e a janela que pergunta. A janela é o componente NativeAiGate,
+// montado uma vez no AppShell.
 //
-// Quando a ação pode gerar a peça, a mesma janela mostra as opções de modelo da arte, com a
-// recomendada para aquela peça. A opção marcada volta junto com o "sim" (confirmNativeAiForPiece).
+// Duas medidas de pergunta:
+//  - Na conversa da Fábrica (mensagem, resposta em cartão, "Pausar e enviar", recusa da peça), a
+//    janela abre UMA VEZ POR CONVERSA (decisão do Gustavo, 03/12/2026): confirmNativeAiForConversation,
+//    com o registro em nativeAiConversation.ts. Ali ela mostra também o modelo da arte, com o
+//    recomendado para a peça marcado.
+//  - Nas outras ações (edição de slide, leitura de brandbook, fotos), a cada uso: confirmNativeAi.
 
 export const NATIVE_AI_NOT_ACTIVATED = 'NATIVE_AI_NOT_ACTIVATED';
 export const NATIVE_AI_HEADER = 'X-Native-Ai';
@@ -59,7 +63,10 @@ export interface NativeAiAnswer {
   artistChoice?: ArtistChoice;
 }
 
-type Ask = (features: NativeAiFeature[], piece?: NativeAiPiece) => Promise<NativeAiAnswer>;
+/** 'acao' = vale só para esta ação. 'conversa' = vale para a conversa inteira. Muda o texto da janela. */
+export type NativeAiScope = 'acao' | 'conversa';
+
+type Ask = (features: NativeAiFeature[], piece?: NativeAiPiece, scope?: NativeAiScope) => Promise<NativeAiAnswer>;
 
 let ask: Ask | null = null;
 
@@ -80,11 +87,12 @@ export function confirmNativeAi(features: NativeAiFeature[]): Promise<boolean> {
 }
 
 /**
- * A mesma pergunta, para ações do chat que podem gerar a peça: a janela mostra também as opções de
- * modelo da arte e devolve a que estava marcada. Quem chama manda essa opção junto com a mensagem.
+ * A pergunta das ações da conversa: o "sim" vale para a conversa inteira, e a janela diz isso. Com
+ * a peça, ela mostra também o modelo da arte, com o recomendado marcado, e devolve a opção escolhida.
+ * Quem chama guarda a ativação (ensureConversationAi, em nativeAiConversation.ts).
  */
-export function confirmNativeAiForPiece(features: NativeAiFeature[], piece: NativeAiPiece): Promise<NativeAiAnswer> {
-  return ask ? ask(features, piece) : Promise.resolve({ ok: false });
+export function confirmNativeAiForConversation(features: NativeAiFeature[], piece?: NativeAiPiece): Promise<NativeAiAnswer> {
+  return ask ? ask(features, piece, 'conversa') : Promise.resolve({ ok: false });
 }
 
 /** Query da estimativa. A conversa e o formato só entram quando existem. */
