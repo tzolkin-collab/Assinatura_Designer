@@ -67,7 +67,14 @@ const EXTRA: Record<PauseKind, { strong: string[]; filler: string[] }> = {
 };
 
 /** Pedido de mudança, recusa ou desistência. Com um destes a mensagem nunca é "só uma dúvida". */
-const CHANGE_OR_REFUSAL = /\b(nao|nunca|troc\w*|mud\w*|ajust\w*|alter\w*|tira\w*|tire\w*|remov\w*|coloc\w*|adicion\w*|inclu\w*|acrescent\w*|refa\w*|substitu\w*|aument\w*|diminu\w*|reduz\w*|deix\w*|ponh\w*|poe|bota\w*|cort\w*|encurt\w*|reescrev\w*|corrig\w*|melhor\w*|invert\w*|reorden\w*|apag\w*|exclu\w*|delet\w*|prefir\w*|cancel\w*|desist\w*|esquec\w*)\b/;
+const PIECE_CHANGE_WORDS = String.raw`troc\w*|mud\w*|ajust\w*|alter\w*|tira\w*|tire\w*|remov\w*|coloc\w*|adicion\w*|inclu\w*|acrescent\w*|refa\w*|substitu\w*|aument\w*|diminu\w*|reduz\w*|deix\w*|ponh\w*|poe|bota\w*|cort\w*|encurt\w*|reescrev\w*|corrig\w*|melhor\w*|invert\w*|reorden\w*|apag\w*|exclu\w*|delet\w*`;
+const CHANGE_OR_REFUSAL = new RegExp(String.raw`\b(nao|nunca|${PIECE_CHANGE_WORDS}|prefir\w*|cancel\w*|desist\w*|esquec\w*)\b`);
+/**
+ * Pedido de mudança NA PEÇA, para a pausa da regra de foto real. Fica de fora o que ali recusa a
+ * regra em vez de pedir outra peça: o "não" sozinho e o "prefiro" ("prefiro foto gerada").
+ * Desistência é lida à parte, por CANCEL.
+ */
+const PIECE_CHANGE = new RegExp(String.raw`\b(${PIECE_CHANGE_WORDS})\b`);
 
 /**
  * Desistência dita com todas as letras. Vem ANTES de qualquer leitura de "sim": "pode
@@ -185,13 +192,21 @@ export function classifyPauseReply(
   }
   if (isApproval(message, kind)) return 'approve';
   if (isPlainQuestion(message)) return 'undecided';
+  // Regra de foto real: ela é obrigatória em todo projeto, então recusá-la não abre outro caminho,
+  // e derrubar a pausa só jogava fora a geração pedida (o "Não" digitado sumia com o pedido e o
+  // cartão voltava no disparo seguinte). A pausa segue e o modelo explica o que a regra proíbe.
+  // Só pedido de mudança ou desistência dita com todas as letras a encerra.
+  if (kind === 'foto-real') {
+    const norm = normalizeReply(message);
+    if (!PIECE_CHANGE.test(norm) && !CANCEL.test(norm)) return 'undecided';
+  }
   return 'decline';
 }
 
 const O_QUE_ESTA_NA_TELA: Record<PauseKind, string> = {
   'roteiro': 'o roteiro proposto, à espera de aprovação (nada foi gerado ainda)',
   'amostra-de-estilo': 'a amostra de estilo — só o primeiro slide foi gerado, o restante espera a aprovação dela',
-  'foto-real': 'a pergunta do sistema sobre a regra de foto real (usar somente as fotografias reais fornecidas; nunca gerar pessoa, rosto, banco de imagem nem cenário artificial; onde faltar foto fica uma área reservada). A geração pedida ainda NÃO começou',
+  'foto-real': 'a pergunta do sistema sobre a regra de foto real (usar somente as fotografias reais fornecidas; nunca gerar pessoa, rosto, banco de imagem nem cenário artificial; onde faltar foto fica uma área reservada; formas, elementos gráficos e desenho vetorial continuam liberados). A regra vale para todo projeto e não pode ser desligada. A geração pedida ainda NÃO começou',
   'candidatos-de-imagem': 'a escolha entre usar as fotos sugeridas da biblioteca ou gerar fotos novas, com a geração parada no meio à espera dessa escolha',
 };
 
@@ -214,7 +229,10 @@ export function pauseNoteForModel(kind: PauseKind, verdict: Exclude<PauseVerdict
       `A pessoa está diante de uma pausa do sistema: ${naTela}. Em vez de decidir, ela mandou a mensagem abaixo.`,
       'Responda só o que ela perguntou, em 1 a 3 frases. A decisão continua aberta: o MESMO cartão segue na tela e ela decide por ele ou digitando.',
       'Não emita [QUESTION]. Não diga que mudou ou começou algo. Só emita [DISPATCH] se a mensagem pedir claramente outra peça ou uma mudança — aí a pausa atual é descartada.',
-    ].join(' ');
+      kind === 'foto-real'
+        ? 'Se ela recusou ou estranhou a regra, explique: ela vale para todo projeto e só proíbe inventar fotografia; formas, elementos gráficos e desenho vetorial continuam liberados; sem confirmar, nada é gerado. Não prometa desligar a regra. Ela confirma no cartão ou respondendo "sim".'
+        : '',
+    ].filter(Boolean).join(' ');
   }
   return [
     `A pessoa estava diante de uma pausa do sistema: ${naTela}. A mensagem abaixo é a resposta dela, e NÃO é uma aprovação.`,
