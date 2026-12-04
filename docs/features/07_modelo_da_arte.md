@@ -2,7 +2,7 @@
 
 ## O que é
 
-A janela "Usar a IA do Designer nesta ação?" mostra, nas mensagens do chat, os dois modelos do Gemini que podem fazer a arte, com um deles marcado como recomendado para aquela peça e uma frase com o motivo. A pessoa pode trocar antes de ativar. A opção marcada vai junto com a mensagem e vale para a geração que ela disparar.
+A janela de ativação da IA mostra os dois modelos do Gemini que podem fazer a arte, com um deles marcado como recomendado para aquela peça e uma frase com o motivo. A pessoa pode trocar antes de ativar. A janela abre uma vez por conversa (ver `08_ativacao_da_ia_por_conversa.md`); depois, o modelo se troca no controle "IA ativa", ao lado do campo de mensagem, que mostra a recomendação para a peça do momento. A opção escolhida vai junto com cada mensagem e vale para a geração que ela disparar.
 
 Pedido do Gustavo em 03/12/2026: "Ele deve recomendar o modelo mais eficaz para cada apresentação."
 
@@ -16,7 +16,7 @@ Pedido do Gustavo em 03/12/2026: "Ele deve recomendar o modelo mais eficaz para 
 1. A tela manda a opção (`padrao` ou `alternativo`), nunca o nome de um modelo. O servidor valida e traduz para o modelo configurado.
 2. Sem opção na mensagem, vale o modelo padrão. O servidor não troca de modelo sozinho.
 3. A opção fica presa à peça. Retomar uma pausa (amostra de estilo, aprovação de imagens), ajustar slides e refazer após recusa usam o modelo em que a peça começou. Na pausa a janela mostra a opção travada.
-4. A janela só mostra os modelos quando quem pergunta consegue mandar a opção (mensagem, "Pausar e enviar" e resposta a pergunta). Nas outras ações ela continua como era.
+4. A janela só mostra os modelos quando quem pergunta consegue mandar a opção (mensagem, "Pausar e enviar" e resposta a pergunta). Ela abre uma vez por conversa; trocar o modelo depois fica no controle "IA ativa", nunca numa pergunta nova. Nas outras ações ela continua como era.
 5. Falha do modelo alternativo não cai para um modelo de chat: ele tem tier próprio em `geminiRetry.ts`, sem reserva, e o tempo limite longo da arte.
 6. A opção fica gravada na conversa, que expira no Redis. Um ajuste feito depois que a conversa expirou usa o modelo padrão.
 

@@ -54,7 +54,8 @@ export default function Modal({
     const container = contentRef.current;
 
     if (container && !container.contains(document.activeElement)) {
-      const autoFocusTarget = container.querySelector<HTMLElement>('[autofocus]');
+      // `data-autofocus` marca um elemento que não é campo (um título com tabIndex -1) como o foco inicial.
+      const autoFocusTarget = container.querySelector<HTMLElement>('[autofocus], [data-autofocus]');
       const firstFocusable = autoFocusTarget ?? getFocusableElements(container)[0] ?? container;
       firstFocusable.focus();
     }

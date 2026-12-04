@@ -1,0 +1,101 @@
+/* Mesmo formato dos outros controles ao lado do campo (pasta, briefing): pílula de 30px. */
+.box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-hover);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.pill:hover {
+  background: var(--color-surface-hover);
+}
+
+/* Ligado = preto. Sem cor de acento. */
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+}
+
+.on {
+  color: var(--color-text);
+}
+
+.model {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--color-text-tertiary);
+}
+
+.panel {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: var(--z-dropdown);
+  width: min(320px, calc(100vw - 32px));
+  margin-bottom: 6px;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.text {
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.off {
+  width: 100%;
+  height: 34px;
+  margin-top: var(--space-4);
+  border: 1px solid var(--color-border-hover);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.off:hover {
+  background: var(--color-surface-hover);
+}
+
+.hint {
+  margin-top: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}

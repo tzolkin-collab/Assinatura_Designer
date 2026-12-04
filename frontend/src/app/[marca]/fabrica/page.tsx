@@ -27,6 +27,7 @@ import CreativeFormatBar, {
 import { briefingModeForPreset, composeBriefing, EMPTY_BRIEFING, isBriefingEmpty, type Briefing } from '@/lib/studio/briefing';
 import { designFormatForPreset } from '@/lib/studio/pieceFormat';
 import BrandBundlePanel from '@/components/studio/BrandBundlePanel';
+import NativeAiConversationControl from '@/components/ai/NativeAiConversationControl';
 import { useFabricaWs } from '@/hooks/useStudioWs';
 import { fetchBrandCached } from '@/lib/brand/brandFetchCache';
 import { useBrandPermissions } from '@/hooks/useBrandPermissions';
@@ -862,6 +863,10 @@ export default function FabricaPage() {
               <FolderPicker marca={marca} sessionId={sessionId} disabled={busy || !canGenerate} />
 
               <BriefingPanel value={briefing} onChange={setBriefing} disabled={busy || !canGenerate} mode={briefingModeForPreset(creativeFormat)} />
+
+            {/* A IA do Designer ativada nesta conversa (a janela pergunta uma vez por conversa): fica
+                à vista, com o modelo da arte e o desligar. Some quando a conversa não tem a IA ativa. */}
+              <NativeAiConversationControl sessionId={sessionId} format={designFormatForPreset(creativeFormat)} />
             </div>
 
             <div className={`${s.inputBar} ${!canGenerate ? s.inputBarDisabled : ''}`}>
