@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { ArrowUp, Paperclip, Sparkles, X, MessageSquarePlus, Check, Loader2, StopCircle } from 'lucide-react';
 import { AdviceList } from '@/components/studio/AdviceList';
 import { decideEnterAction, isSessionBusy, matchSlashCommand } from '@/lib/studio/advice';
+import { planFabricaOpening } from '@/lib/studio/createLinks';
 import dynamic from 'next/dynamic';
 const HtmlSlideRenderer = dynamic(() => import('@/components/design-document/HtmlSlideRenderer'), { ssr: false });
 import { type HtmlDesignPostContent } from '@/lib/design/content';
@@ -86,13 +87,35 @@ export default function FabricaPage() {
   const searchParams = useSearchParams();
   const sessionIdFromUrl = searchParams ? searchParams.get('sessionId') : null;
 
-  // Carregado uma única vez na inicialização para evitar o loop de reconexão infinito
-  // ao ler o sessionStorage em cada render.
-  const [cachedSessionId] = useState<string | null>(() =>
-    typeof window !== 'undefined' ? sessionStorage.getItem(`fabrica_session_${marca}`) : null
+  // Que conversa abrir, decidido UMA vez na montagem (ler o sessionStorage a cada render
+  // causava loop de reconexão). Quem chega por um atalho de criar (`?formato=` ou `?nova=`:
+  // "Nova apresentação", "Post", "Novo material"...) pediu peça NOVA e não reabre a conversa
+  // guardada na aba. Antes reabria: a pessoa pedia uma peça nova e caía numa conversa antiga.
+  const [abertura] = useState(() =>
+    planFabricaOpening({
+      sessionIdFromUrl,
+      formatoFromUrl: searchParams?.get('formato') ?? null,
+      novaFromUrl: searchParams?.get('nova') ?? null,
+      storedSessionId: typeof window !== 'undefined' ? sessionStorage.getItem(`fabrica_session_${marca}`) : null,
+    }),
   );
+  // A conversa guardada na montagem é só a reserva para quando não há `?sessionId=`. Ela deixa
+  // de valer quando a pessoa pede uma conversa nova (ver handleNewConversation).
+  const [cachedSessionId, setCachedSessionId] = useState<string | null>(abertura.resume);
 
   const initialSessionId = sessionIdFromUrl || cachedSessionId;
+
+  // Atalho de criar já usado: a conversa antiga deixa de ser a da aba e o parâmetro sai da URL.
+  // Assim um F5 reabre a conversa nova (que a esta altura já está guardada), em vez de abrir
+  // outra, e a resposta seguinte não sai com o prefixo de formato. O formato escolhido já
+  // está no estado da barra de formatos.
+  const atalhoConsumido = useRef(false);
+  useEffect(() => {
+    if (!abertura.startFresh || atalhoConsumido.current) return;
+    atalhoConsumido.current = true;
+    sessionStorage.removeItem(`fabrica_session_${marca}`);
+    router.replace(`/${marca}/fabrica`);
+  }, [abertura.startFresh, marca, router]);
 
   const {
     messages,
@@ -491,6 +514,10 @@ export default function FabricaPage() {
         if (!confirmed) return;
       }
       resetSession();
+      // A conversa guardada na montagem não pode voltar como reserva quando o `?sessionId=`
+      // sai da URL: sem isto, "Nova" numa conversa aberta pela galeria caía na conversa
+      // antiga que a aba tinha antes.
+      setCachedSessionId(null);
       router.replace(`/${marca}/fabrica`);
       setInput('');
       aplicarAnexos([]);
