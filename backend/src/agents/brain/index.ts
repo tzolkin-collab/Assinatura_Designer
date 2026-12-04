@@ -1386,6 +1386,9 @@ async function askPhotoRule(
       question: [
         jaTemRegras ? 'Antes de começar: confirmo a regra de foto real para este projeto?' : 'Antes de começar: ativo a regra de foto real para este projeto?',
         'Uso somente as fotografias reais fornecidas (da biblioteca do projeto ou anexadas aqui). Nunca gero pessoa, rosto, banco de imagem nem cenário fotográfico artificial.',
+        // Visto em produção (03/12): a pessoa leu "nunca gero" como "não posso gerar nada", recusou e a
+        // geração não saía. A regra é obrigatória, então o cartão diz o que ela NÃO bloqueia.
+        'A regra não impede a geração: formas, elementos gráficos e desenho vetorial continuam liberados. Ela vale para todo projeto.',
         'Onde faltar foto, deixo uma área reservada e limpa para ela entrar depois, no editor.',
         `Fotos reais disponíveis agora: ${fotos}.`,
       ].join('\n\n'),

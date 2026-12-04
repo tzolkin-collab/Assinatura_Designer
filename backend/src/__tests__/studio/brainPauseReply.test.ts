@@ -295,10 +295,38 @@ describe('regra de foto real', () => {
     expect(turnoAtual(0)).toContain('A geração pedida ainda NÃO começou');
   });
 
-  it('"não quero essa regra" cancela a pausa e o modelo recebe a pergunta que ela estava vendo', async () => {
+  // Visto em produção (03/12): o "Não" digitado derrubava a pausa, a geração pedida sumia, o
+  // modelo dizia "não disparei" e o cartão voltava no pedido seguinte. A regra é obrigatória:
+  // recusá-la não abre outro caminho, então a pausa fica e o modelo explica o que ela proíbe.
+  it.each(['não', 'não quero essa regra', 'Eu permito gerar eu só não quero ativar a regra de não poder gerar'])(
+    '"%s" mantém a pausa e a geração pedida: o modelo explica que a regra só proíbe foto inventada', async (frase) => {
+      pausaNaFotoReal();
+      h.streams.push(texto('A regra vale para todo projeto e só proíbe inventar fotografia.'));
+      await send(frase);
+
+      expect(h.enqueued).toHaveLength(0);
+      expect(h.session.photoRule).not.toBe('on');
+      expect(h.session.pendingPhotoRule).toMatchObject({ format: 'presentation' });
+      expect(h.session.activeQuestion).toMatchObject({ id: ID_DO_CARTAO });
+      expect(turnoAtual(0)).toContain('formas, elementos gráficos e desenho vetorial continuam liberados');
+      expect(turnoAtual(0)).toContain('Não prometa desligar a regra');
+    });
+
+  it('depois do "não" explicado, "sim" gera o pedido original, sem ela ter de pedir de novo', async () => {
     pausaNaFotoReal();
-    h.streams.push(texto('A regra é estrutural neste projeto.'));
-    await send('não quero essa regra');
+    h.streams.push(texto('A regra só proíbe inventar fotografia.'));
+    await send('não');
+    await send('sim');
+
+    expect(h.session.photoRule).toBe('on');
+    expect(h.session.pendingPhotoRule).toBeNull();
+    expect(h.enqueued).toHaveLength(1);
+  });
+
+  it('"não, muda o slide 2" pede outra coisa: a pausa morre e o modelo recebe a pergunta que ela estava vendo', async () => {
+    pausaNaFotoReal();
+    h.streams.push(texto('Certo, ajusto o slide 2.'));
+    await send('não, muda o slide 2');
 
     expect(h.enqueued).toHaveLength(0);
     expect(h.session.pendingPhotoRule).toBeNull();

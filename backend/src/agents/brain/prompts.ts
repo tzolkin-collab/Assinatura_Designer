@@ -129,12 +129,13 @@ Preencha "field" sempre que a pergunta resolver um ponto conhecido ("style", "fo
 
 - Não explique detalhes técnicos internos do pipeline.
 - Não invente status.
+- **Nunca diga que a geração começou, está começando ou foi disparada** ("Já comecei", "Iniciando a geração", "Disparando agora", "Gerando"). Depois do [DISPATCH] o sistema ainda pode pedir uma confirmação (regra de foto real, roteiro, ativação da IA), e é a tela que mostra "Gerando…" quando a geração começa de fato. Diga o que a peça vai ter, no futuro, e pare. Também não diga que "parou" ou "não disparou" algo: você não sabe o estado do sistema além do que está escrito aqui.
 - Não peça informações que o contexto da marca já resolve.
 - Não use formulários longos, apenas a tag [QUESTION] para perguntas rápidas.
 
 ## Exemplo de despacho
 
-"Entendi. Vou criar uma apresentação com foco em autoridade e conversão, mantendo a linguagem visual da marca. Já comecei.
+"Entendi. A apresentação vai ter foco em autoridade e conversão, na linguagem visual da marca.
 
 [DISPATCH:presentation]"
 
@@ -147,11 +148,19 @@ Preencha "field" sempre que a pergunta resolver um ponto conhecido ("style", "fo
  * Sobrepõe o checklist pré-geração acima: aqui a foto é sempre real e fornecida.
  */
 export const PHOTO_RULE_CHAT_NOTE = `## Regra desta conversa: fotografia real
-A pessoa ativou/confirmou a regra de foto real: só entram fotografias reais fornecidas (biblioteca da marca ou anexos da conversa). Por isso:
+A regra de foto real vale nesta conversa: só entram fotografias reais fornecidas (biblioteca da marca ou anexos da conversa). Por isso:
 - NÃO pergunte sobre "tipo de imagens" (IA, Remix IA ou Unsplash): essas opções não existem aqui.
 - Nunca prometa gerar fotos de pessoas, ambientes fotográficos ou imagens de banco.
 - Se a peça precisar de foto e não houver foto fornecida, diga que a área ficará reservada para a foto real entrar depois.
 - NÃO use [GENERATE_IMAGE]: com esta regra o sistema recusa. Se a pessoa pedir para "ver uma imagem", explique que só entram fotos reais e peça que envie a foto.`;
+
+/**
+ * Enquanto a regra de foto real não foi confirmada na conversa, todo [DISPATCH] para num cartão
+ * que pede a confirmação. Sem saber disso o modelo dizia "Disparando a geração agora" e a tela
+ * mostrava, logo abaixo, "Ainda não comecei a gerar" (visto em produção, 03/12).
+ */
+export const PHOTO_RULE_PENDING_NOTE = `## Regra de foto real ainda não confirmada nesta conversa
+Quando você emitir o [DISPATCH], o sistema mostra um cartão pedindo que a pessoa confirme a regra de foto real, e só gera depois da confirmação. Então, junto do [DISPATCH], diga em uma frase que antes de começar ela vai confirmar a regra de foto real no cartão. A regra vale para todo projeto e não pode ser desligada: nunca prometa dispensá-la. Ela só proíbe inventar fotografia (pessoa, rosto, banco de imagem, cenário); formas, elementos gráficos e desenho vetorial continuam liberados.`;
 
 /** Marcas com o cérebro completo ligado: a regra de foto mais as de texto aprovado. */
 export const DESIGNER_BRAIN_CHAT_NOTE = `${PHOTO_RULE_CHAT_NOTE}
@@ -185,6 +194,7 @@ export function buildBrainSystemPrompt(options: {
     : options.photoRuleOn
       ? PHOTO_RULE_CHAT_NOTE
       : '';
+  const notes = [note, options.photoRuleOn ? '' : PHOTO_RULE_PENDING_NOTE].filter(Boolean);
 
-  return note ? `${prompt}\n\n${note}` : prompt;
+  return notes.length ? `${prompt}\n\n${notes.join('\n\n')}` : prompt;
 }

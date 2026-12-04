@@ -80,10 +80,28 @@ describe('aprovação nas outras pausas', () => {
     expect(classifyPauseReply(frase, 'foto-real')).toBe('approve');
   });
 
-  it.each(['não quero essa regra', 'prefiro foto gerada', 'pode gerar pessoa', 'não'])(
-    'foto real: "%s" não confirma', (frase) => {
+  // A regra é obrigatória em todo projeto: recusá-la não abre outro caminho. Derrubar a pausa jogava
+  // fora a geração pedida, e o cartão voltava no disparo seguinte (visto em produção, 03/12).
+  it.each([
+    'não', 'Não', 'não quero essa regra', 'prefiro foto gerada', 'pode gerar pessoa',
+    'Eu permito gerar eu só não quero ativar a regra de não poder gerar', 'nao ativa', 'não precisa',
+  ])('foto real: "%s" não confirma, e a pausa fica com a geração pedida', (frase) => {
+    expect(classifyPauseReply(frase, 'foto-real')).toBe('undecided');
+  });
+
+  it.each(['não, muda o slide 2', 'troca o título', 'deixa pra lá', 'cancela', 'não quero mais essa peça', 'esquece'])(
+    'foto real: "%s" pede outra coisa ou desiste, e a pausa morre', (frase) => {
       expect(classifyPauseReply(frase, 'foto-real')).toBe('decline');
     });
+
+  it('foto real com anexo: material novo, a pausa morre como nas outras', () => {
+    expect(classifyPauseReply('não', 'foto-real', { hasAttachments: true })).toBe('decline');
+  });
+
+  it('o "não" sozinho continua derrubando as outras pausas', () => {
+    expect(classifyPauseReply('não', 'roteiro')).toBe('decline');
+    expect(classifyPauseReply('prefiro outra fonte', 'amostra-de-estilo')).toBe('decline');
+  });
 
   it('o assunto de uma pausa não vale como "sim" na outra', () => {
     expect(isApproval('usa a regra', 'foto-real')).toBe(true);
@@ -150,6 +168,18 @@ describe('nota ao modelo', () => {
     expect(nota).toContain('roteiro proposto');
     expect(nota).toContain('A decisão continua aberta');
     expect(nota).toContain('Não emita [QUESTION]');
+  });
+
+  it('foto real sem decisão: diz o que a regra libera, que ela não desliga e como confirmar', () => {
+    const nota = pauseNoteForModel('foto-real', 'undecided');
+    expect(nota).toContain('formas, elementos gráficos e desenho vetorial continuam liberados');
+    expect(nota).toContain('não pode ser desligada');
+    expect(nota).toContain('Não prometa desligar a regra');
+    expect(nota).toContain('A geração pedida ainda NÃO começou');
+  });
+
+  it('a explicação da regra só entra na pausa de foto real', () => {
+    expect(pauseNoteForModel('roteiro', 'undecided')).not.toContain('Não prometa desligar a regra');
   });
 
   it('recusa: diz que não é aprovação e como retomar', () => {

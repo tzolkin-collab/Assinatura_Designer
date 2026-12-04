@@ -4,7 +4,7 @@
 // a regex não, a substituição falha em silêncio e o modelo recebe a regra que a nota nega.
 
 import { describe, it, expect } from 'vitest';
-import { BRAIN_SYSTEM_PROMPT, buildBrainSystemPrompt } from '../../agents/brain/prompts';
+import { BRAIN_SYSTEM_PROMPT, PHOTO_RULE_PENDING_NOTE, buildBrainSystemPrompt } from '../../agents/brain/prompts';
 
 describe('regras de pergunta no prompt', () => {
   it('não manda mais encadear perguntas obrigatórias antes de gerar', () => {
@@ -26,8 +26,8 @@ describe('buildBrainSystemPrompt: as substituições continuam casando', () => {
   const padrao = buildBrainSystemPrompt({ brainActive: false, photoRuleOn: false });
   const fotoReal = buildBrainSystemPrompt({ brainActive: false, photoRuleOn: true });
 
-  it('sem a regra de foto real, o prompt segue inteiro', () => {
-    expect(padrao).toBe(BRAIN_SYSTEM_PROMPT);
+  it('sem a regra de foto real, o prompt segue inteiro, com o aviso de que ela ainda vai ser pedida', () => {
+    expect(padrao).toBe(`${BRAIN_SYSTEM_PROMPT}\n\n${PHOTO_RULE_PENDING_NOTE}`);
     expect(padrao).toContain('banco Unsplash');
     expect(padrao).toContain('acrescente ":force-ai"');
     expect(padrao).toContain('Gerar Imagem Avulsa');
@@ -41,5 +41,31 @@ describe('buildBrainSystemPrompt: as substituições continuam casando', () => {
     expect(fotoReal).toContain('**CHECKLIST PRÉ-GERAÇÃO:**');
     expect(fotoReal).toContain('uma única');
     expect(fotoReal).toContain('## Regra desta conversa: fotografia real');
+  });
+});
+
+// Visto em produção (03/12): o modelo dizia "Disparando a geração agora" e logo abaixo o cartão da
+// regra de foto real dizia "Ainda não comecei a gerar". O exemplo do prompt ensinava "Já comecei.".
+describe('o chat não anuncia geração que não começou', () => {
+  it('o exemplo de despacho não diz mais que começou', () => {
+    const exemplo = BRAIN_SYSTEM_PROMPT.split('## Exemplo de despacho')[1]?.split('\n## ')[0] ?? '';
+    expect(exemplo).toContain('[DISPATCH:presentation]');
+    expect(exemplo).not.toMatch(/comecei|começando|disparando|gerando/i);
+  });
+
+  it('proíbe anunciar começo e parada da geração', () => {
+    expect(BRAIN_SYSTEM_PROMPT).toContain('Nunca diga que a geração começou, está começando ou foi disparada');
+    expect(BRAIN_SYSTEM_PROMPT).toContain('não diga que "parou" ou "não disparou"');
+  });
+
+  it('o aviso da regra pendente sai quando a regra já foi confirmada, com ou sem o cérebro', () => {
+    expect(buildBrainSystemPrompt({ brainActive: false, photoRuleOn: true })).not.toContain(PHOTO_RULE_PENDING_NOTE);
+    expect(buildBrainSystemPrompt({ brainActive: true, photoRuleOn: true })).not.toContain(PHOTO_RULE_PENDING_NOTE);
+    expect(buildBrainSystemPrompt({ brainActive: true, photoRuleOn: false })).toContain(PHOTO_RULE_PENDING_NOTE);
+  });
+
+  it('o aviso não promete dispensar a regra e diz o que ela libera', () => {
+    expect(PHOTO_RULE_PENDING_NOTE).toContain('nunca prometa dispensá-la');
+    expect(PHOTO_RULE_PENDING_NOTE).toContain('formas, elementos gráficos e desenho vetorial continuam liberados');
   });
 });
