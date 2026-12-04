@@ -25,6 +25,8 @@ export interface ReviewResult {
   deviations: ReviewDeviation[];
   feedback: string;
   correctionInstructions?: string;
+  /** Ninguém viu a arte (render ou modelo falhou) e o veredito é o "aprova por segurança". */
+  unavailable?: boolean;
 }
 
 // ── Núcleo da crítica visual: recebe PNGs já renderizados e o modelo os avalia ──
@@ -102,16 +104,22 @@ Responda APENAS com JSON:
     };
   } catch (err) {
     logger.error('Revisão visual falhou; aprovando por segurança', { error: (err as Error).message });
-    return { approved: true, score: 70, deviations: [], feedback: 'Revisão visual parcial', correctionInstructions: undefined };
+    return { approved: true, score: 70, deviations: [], feedback: 'Revisão visual parcial', correctionInstructions: undefined, unavailable: true };
   }
 }
 
 // ── Crítico do caminho HTML: render fiel (chromium) -> visão ────────────────────
-export async function runHtmlReviewer(content: HtmlDesignContent, brandContext: string, objective: string): Promise<ReviewResult> {
+export async function runHtmlReviewer(
+  content: HtmlDesignContent,
+  brandContext: string,
+  objective: string,
+  options: { mustSee?: number[] } = {},
+): Promise<ReviewResult> {
   // Amostra ESPALHADA pelo deck (capa, encerramento e o meio distribuído) —
   // antes era slice(0, 8): num deck de 200, 96% dos slides nunca eram vistos
-  // e o slide 150 quebrado passava reto pelo QA.
-  const indexes = sampleSlideIndexes(content.slides.length, config.reviewerSampleSize);
+  // e o slide 150 quebrado passava reto pelo QA. `mustSee` entra além da amostra:
+  // na segunda revisão, os slides que acabaram de ser corrigidos precisam ser vistos.
+  const indexes = withMustSee(sampleSlideIndexes(content.slides.length, config.reviewerSampleSize), options.mustSee, content.slides.length);
 
   // O erro de UM slide não pode desligar o QA do deck. Antes era um
   // `Promise.all` cru: o chromium falhando em renderizar uma única lâmina
@@ -147,7 +155,7 @@ export async function runHtmlReviewer(content: HtmlDesignContent, brandContext: 
     logger.error('Nenhum slide renderizou para a revisão; aprovando por segurança', {
       tentados: indexes.length,
     });
-    return { approved: true, score: 70, deviations: [], feedback: 'Revisão visual indisponível', correctionInstructions: undefined };
+    return { approved: true, score: 70, deviations: [], feedback: 'Revisão visual indisponível', correctionInstructions: undefined, unavailable: true };
   }
 
   if (amostra.length < indexes.length) {
@@ -157,6 +165,12 @@ export async function runHtmlReviewer(content: HtmlDesignContent, brandContext: 
   }
 
   return critiqueRenderedSlides(amostra.map((a) => a.img), brandContext, objective, amostra.map((a) => a.i));
+}
+
+/** Amostra + slides obrigatórios (válidos), sem repetição e em ordem. */
+export function withMustSee(sample: number[], mustSee: number[] | undefined, total: number): number[] {
+  const extra = (mustSee ?? []).filter((i) => Number.isInteger(i) && i >= 0 && i < total);
+  return [...new Set([...sample, ...extra])].sort((a, b) => a - b);
 }
 
 /**

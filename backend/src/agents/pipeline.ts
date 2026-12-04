@@ -7,6 +7,7 @@ import { ws } from '../infra/websocket.js';
 import { buildBrandContextSummary, resolveBrandContext } from '../brand/brandContext.js';
 import {
   buildPipelineBrainContext,
+  checkApprovedText,
   correctTextDivergences,
   fontSubstitutionNotice,
   computeFinalGate,
@@ -28,6 +29,7 @@ import type { TextIssue } from '../designerBrain/index.js';
 import { executeTool } from './tools/index.js';
 import { runPlanner, MAX_SLIDES, type SlideSkeletonItem } from './planner/index.js';
 import { runHtmlReviewer } from './reviewer/index.js';
+import { runReviewCorrectionRound } from './reviewer/correctionRound.js';
 import type { ReviewResult } from './reviewer/index.js';
 import { editHtmlSlide, generateHtmlDesignBatched, type HtmlDesignSlide } from '../design/htmlDesign.js';
 import { deriveDeckName } from '../design/deckName.js';
@@ -948,47 +950,49 @@ async function runPipelineInner(
       const textoSemCopiaPorSlide = designerBrainOn && !geradosDaCopia.some((item) => item.copy?.trim());
       let textIssuesLeft: TextIssue[] = [];
       let textSlidesFixed = 0;
+      // Edição de UM slide pelo artista: usada pela correção do texto aprovado e pela rodada de
+      // correção depois do revisor.
+      const corrigir = async (slide: { html: string; css?: string }, instruction: string): Promise<{ html: string; css?: string }> => {
+        await checkCancelled();
+        return editHtmlSlide(
+          async (systemInstruction, userPrompt) => {
+            const response = await generateWithRetry(getGeminiClient(), {
+              model: preferredModel,
+              contents: userPrompt,
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                maxOutputTokens: 16384,
+                ...(config.geminiThinkingBudget >= 0 ? { thinkingConfig: { thinkingBudget: config.geminiThinkingBudget } } : {}),
+              },
+            }, preferredModel);
+            return response.text ?? '{}';
+          },
+          {
+            slide,
+            instruction,
+            brand: {
+              name: brand.name,
+              colors: identity.colors,
+              primaryFonts: identity.primaryFonts,
+              ownFonts,
+              guidelines: brand.guidelines ?? undefined,
+              // Com o cérebro ligado as camadas já estão no contexto; ele é a memória do projeto.
+              agentPrompt: brandContext,
+            },
+            width: design.width,
+            height: design.height,
+            isolate: true,
+          },
+          extractJsonObject,
+        );
+      };
       if (textoSemCopiaPorSlide) {
         // Sem a copy distribuída por slide (o planner falhou e caiu no esqueleto genérico) não
         // há como conferir slide a slide: pular com aviso é melhor que acusar o deck inteiro.
         logger.warn('Cérebro ligado, mas o roteiro não distribuiu a copy por slide: checagem de texto pulada', { brandSlug: brand.slug });
       } else if (designerBrainOn && !stop.interruption) {
         ws.progress(sessionId, 83, 'Conferindo o texto com o aprovado...');
-        const corrigir = async (slide: { html: string; css?: string }, instruction: string): Promise<{ html: string; css?: string }> => {
-          await checkCancelled();
-          return editHtmlSlide(
-            async (systemInstruction, userPrompt) => {
-              const response = await generateWithRetry(getGeminiClient(), {
-                model: preferredModel,
-                contents: userPrompt,
-                config: {
-                  systemInstruction,
-                  responseMimeType: 'application/json',
-                  maxOutputTokens: 16384,
-                  ...(config.geminiThinkingBudget >= 0 ? { thinkingConfig: { thinkingBudget: config.geminiThinkingBudget } } : {}),
-                },
-              }, preferredModel);
-              return response.text ?? '{}';
-            },
-            {
-              slide,
-              instruction,
-              brand: {
-                name: brand.name,
-                colors: identity.colors,
-                primaryFonts: identity.primaryFonts,
-                ownFonts,
-                guidelines: brand.guidelines ?? undefined,
-                // Com o cérebro ligado as camadas já estão no contexto; ele é a memória do projeto.
-                agentPrompt: brandContext,
-              },
-              width: design.width,
-              height: design.height,
-              isolate: true,
-            },
-            extractJsonObject,
-          );
-        };
         const resultado = await correctTextDivergences({
           approved: geradosDaCopia.map((item) => item.copy),
           slides: design.slides,
@@ -1107,10 +1111,72 @@ async function runPipelineInner(
         // para não travar a entrega.
         try {
           reviewResult = await runHtmlReviewer(design, brandContext, reviewerBrief);
+          // Fail-safe interno do revisor (nada renderizou ou o modelo falhou): aprovado sem ninguém ver.
+          if (reviewResult.unavailable) reviewUnavailable = true;
         } catch (reviewErr) {
           logger.error('Reviewer HTML falhou; aprovando por segurança (fail-safe)', { error: (reviewErr as Error).message });
           reviewResult = { approved: true, score: 75, deviations: [], feedback: 'Revisão automática indisponível', correctionInstructions: undefined };
           reviewUnavailable = true;
+        }
+
+        // Rodada de correção: o revisor reprovou → os slides com problema grave voltam ao artista
+        // uma vez, com a correção que ele mesmo escreveu, e o deck é revisado de novo vendo esses
+        // slides. Uma rodada só; o que seguir reprovado vai para a pessoa como rascunho.
+        if (config.reviewCorrectionRound && !reviewUnavailable && !reviewResult.approved && design.slides.length > 0) {
+          ws.progress(sessionId, 87, 'Corrigindo o que a revisão apontou...');
+          const textOffset = params.resumeFromStyleProof ? 1 : 0;
+          const confereTexto = designerBrainOn && !textoSemCopiaPorSlide;
+          const pesoTexto = (html: string, i: number): number => {
+            const issue = checkApprovedText([geradosDaCopia[i - textOffset]?.copy], [html], i)[0];
+            return issue ? (issue.missingCount ?? issue.missing.length) + (issue.extraCount ?? issue.extra.length) : 0;
+          };
+          const rodada = await runReviewCorrectionRound({
+            slides: design.slides,
+            review: reviewResult,
+            editSlide: (slide, instruction) => corrigir(slide, instruction),
+            // A correção visual não pode estragar o texto aprovado que a conferência já acertou.
+            acceptEdit: (antes, depois, i) =>
+              !confereTexto || i < textOffset || pesoTexto(depois.html, i) <= pesoTexto(antes.html, i),
+            reReview: async (slides, mustSee) => {
+              await checkCancelled();
+              ws.progress(sessionId, 89, 'Revisando de novo...');
+              const segunda = await runHtmlReviewer({ ...design, slides }, brandContext, reviewerBrief, { mustSee });
+              // Aprovação "por segurança" não vale como veredito da correção: ninguém viu os slides novos.
+              if (segunda.unavailable) throw new Error('segunda revisão indisponível');
+              return segunda;
+            },
+            isFatal: (err) => (err as Error)?.message === 'Generation cancelled by user',
+          });
+          if (rodada.corrected.length > 0) {
+            design.slides = photoRuleOn
+              ? rodada.slides.map((slide, i) => (rodada.corrected.includes(i) ? { ...slide, html: normalizeEmptyPhotoSlots(slide.html) } : slide))
+              : rodada.slides;
+            reviewResult = rodada.review;
+            if (textIssuesLeft.length > 0 && confereTexto) {
+              textIssuesLeft = checkApprovedText(
+                geradosDaCopia.map((item) => item.copy),
+                design.slides.slice(textOffset).map((slide) => slide.html),
+                textOffset,
+              );
+            }
+            currentPages = await executeTool('set_design', { pages: [{ ...content, slides: design.slides }] }, sessionId, currentPages);
+            const lista = rodada.corrected.map((i) => i + 1).join(', ');
+            const desfecho = rodada.reReviewFailed
+              ? 'A segunda revisão não rodou, então a peça segue como reprovada.'
+              : `Na segunda revisão a nota foi ${reviewResult.score}/100${reviewResult.approved ? ' e a peça foi aprovada.' : '.'}`;
+            ws.token(
+              sessionId,
+              `\n\n*A revisão reprovou a primeira versão (nota ${rodada.firstScore}/100). Ajustei ${rodada.corrected.length > 1 ? 'os slides' : 'o slide'} ${lista} com base nela. ${desfecho}*\n`,
+            );
+          }
+          logger.info('Rodada de correção do revisor', {
+            brandSlug: brand.slug,
+            notaInicial: rodada.firstScore,
+            corrigidos: rodada.corrected.map((i) => i + 1),
+            notaFinal: reviewResult.score,
+            aprovado: reviewResult.approved,
+            segundaRevisaoFalhou: rodada.reReviewFailed,
+          });
         }
 
         // Conferência medida: o revisor vê uma amostra e dá uma nota; isto mede TODOS os slides no

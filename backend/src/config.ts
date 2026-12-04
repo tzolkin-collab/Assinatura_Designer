@@ -219,6 +219,10 @@ export const config = {
   // encerramento e o meio distribuído), não os N primeiros. Subir custa render +
   // tokens de imagem por geração.
   reviewerSampleSize: parseInt(process.env.REVIEWER_SAMPLE_SIZE || '8', 10),
+  // Rodada de correção depois do revisor: se ele reprovar, os slides com problema grave voltam
+  // ao artista uma vez e o deck é revisado de novo. Custa até 8 edições de slide + 1 revisão,
+  // só nas peças reprovadas. REVIEW_CORRECTION_ROUND=off desliga.
+  reviewCorrectionRound: process.env.REVIEW_CORRECTION_ROUND !== 'off',
   // ── Canva Connect API ──
   canvaClientId: process.env.CANVA_CLIENT_ID || '',
   canvaClientSecret: process.env.CANVA_CLIENT_SECRET || '',
