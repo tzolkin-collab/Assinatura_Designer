@@ -5,6 +5,7 @@ import { API_BASE } from '@/lib/api/client';
 import { artistChoiceOf, confirmNativeAiForConversation, type NativeAiFeature } from '@/lib/api/nativeAi';
 import { ensureConversationAi } from '@/lib/api/nativeAiConversation';
 import { getAuthToken } from '@/lib/api/authSession';
+import { formatOf } from '@/lib/studio/pieceFormat';
 import type { FabricaQuestion, SessionPhase, WorkerStatus, ReviewMode } from '@/lib/studio/session';
 import { applyAdviceEvent, hydrateAdviceList, type AdviceItem, type AdviceEventType } from '@/lib/studio/advice';
 
@@ -717,7 +718,9 @@ export function useFabricaWs(brandSlug: string, initialSessionId?: string | null
     const id = crypto.randomUUID();
     setMessages(prev => [...prev, { id, role: 'user', content, timestamp: Date.now(), attachments }]);
     setActiveQuestion(null);
-    if (!send('message', { content, attachments, nativeAi: true, ...artistChoiceOf(ativacao) })) {
+    // O formato vai junto: a barra da tela volta para "Livre" depois do envio, e é a conversa que
+    // passa a saber que peça foi pedida (o servidor a guarda para recomendar o modelo da próxima).
+    if (!send('message', { content, attachments, nativeAi: true, ...formatOf(format), ...artistChoiceOf(ativacao) })) {
       setNotification({ kind: 'error', message: 'Conexão perdida — reconectando. Tente enviar novamente em instantes.' });
       return true;
     }
@@ -771,7 +774,7 @@ export function useFabricaWs(brandSlug: string, initialSessionId?: string | null
     const id = crypto.randomUUID();
     setMessages(prev => [...prev, { id, role: 'user', content: text, timestamp: Date.now(), attachments }]);
     setActiveQuestion(null);
-    if (!send('message:interrupt', { content: text, attachments, nativeAi: true, ...artistChoiceOf(ativacao) })) {
+    if (!send('message:interrupt', { content: text, attachments, nativeAi: true, ...formatOf(format), ...artistChoiceOf(ativacao) })) {
       setNotification({ kind: 'error', message: 'Conexão perdida — reconectando. Tente enviar novamente em instantes.' });
       return;
     }

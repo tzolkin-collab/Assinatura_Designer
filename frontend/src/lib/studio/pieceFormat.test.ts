@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CREATIVE_FORMAT_OPTIONS } from '@/components/studio/CreativeFormatBar';
-import { designFormatForPreset } from './pieceFormat';
+import { designFormatForPreset, formatOf } from './pieceFormat';
 
 // O formato marcado na barra vai para a janela de ativação da IA, que recomenda o modelo da arte.
 describe('designFormatForPreset', () => {
@@ -25,5 +25,19 @@ describe('designFormatForPreset', () => {
       if (option.id === 'auto') continue;
       expect(designFormatForPreset(option.id), option.id).not.toBeNull();
     }
+  });
+});
+
+// O formato vai junto da mensagem para o servidor guardá-lo na conversa: a barra volta para
+// "Livre" depois do envio e a janela da mensagem seguinte não teria mais de onde tirá-lo.
+describe('formatOf', () => {
+  it('manda o formato quando a barra diz algum', () => {
+    expect(formatOf('single')).toEqual({ format: 'single' });
+  });
+
+  it('sem formato o campo não vai: mandar vazio apagaria o que a conversa já declarou', () => {
+    expect(formatOf(null)).toEqual({});
+    expect(formatOf(undefined)).toEqual({});
+    expect(formatOf('')).toEqual({});
   });
 });

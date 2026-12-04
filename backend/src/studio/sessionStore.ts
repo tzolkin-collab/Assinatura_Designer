@@ -136,6 +136,14 @@ export interface FabricaSession {
    */
   artistChoice?: 'padrao' | 'alternativo' | null;
   /**
+   * Formato que ESTA conversa já declarou, gravado quando a mensagem chega com ele. A barra de
+   * formatos da tela volta para "Livre" depois de cada envio, então da segunda mensagem em diante
+   * ela não diz mais que peça vem aí; a conversa, sim. Serve só para a janela de ativação
+   * recomendar o modelo da arte (ai/artistModel.ts) enquanto não existe roteiro — havendo
+   * roteiro, o formato e a contagem de slides saem dele. null ou ausente = nada declarado.
+   */
+  declaredFormat?: DesignFormat | null;
+  /**
    * Geração parada esperando a pessoa ativar/confirmar a regra de foto real. Guarda o que foi
    * pedido para retomar exatamente igual quando ela responder (sem passar pelo LLM).
    */

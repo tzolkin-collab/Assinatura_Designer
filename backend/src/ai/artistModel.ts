@@ -146,9 +146,19 @@ export interface PieceSessionView {
   pendingStyleProof?: { format: DesignFormat; skeleton: unknown[] } | null;
   pendingImageCandidates?: { format: DesignFormat; enrichedSkeleton: unknown[] } | null;
   pendingPhotoRule?: { format: DesignFormat } | null;
+  /** O formato que a conversa já declarou, quando a tela não está dizendo nenhum. */
+  declaredFormat?: DesignFormat | null;
 }
 
-/** A peça que a próxima geração desta conversa vai fazer, pelo que o servidor já sabe dela. */
+/**
+ * A peça que a próxima geração desta conversa vai fazer, pelo que o servidor já sabe dela.
+ *
+ * Sem roteiro nem pausa, o formato vem da barra da tela (`formatHint`) e, faltando ela, do que a
+ * conversa declarou em alguma mensagem. A barra volta para "Livre" a cada envio, então da segunda
+ * mensagem em diante só a conversa sabe que o pedido era um post 4:5 — sem esta volta a janela
+ * recomendava o modelo de deck logo depois de a pessoa ter pedido uma peça de um slide. A barra
+ * vence porque é uma escolha que a pessoa acabou de fazer.
+ */
 export function pieceProfileOf(session: PieceSessionView | null | undefined, formatHint?: DesignFormat | null): PieceProfile {
   if (session?.pendingStyleProof) {
     return { format: session.pendingStyleProof.format, slides: session.pendingStyleProof.skeleton.length };
@@ -160,7 +170,7 @@ export function pieceProfileOf(session: PieceSessionView | null | undefined, for
     return { format: session.pendingPlan.format, slides: session.pendingPlan.skeleton.length };
   }
   if (session?.pendingPhotoRule) return { format: session.pendingPhotoRule.format };
-  return { format: formatHint ?? null };
+  return { format: formatHint ?? session?.declaredFormat ?? null };
 }
 
 /** A peça já começou num modelo e está parada numa pausa: a continuação não troca de modelo. */
