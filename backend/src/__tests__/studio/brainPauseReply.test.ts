@@ -54,7 +54,7 @@ vi.mock('../../ai/geminiRetry.js', () => ({
 }));
 vi.mock('../../infra/queue.js', () => ({ enqueuePipeline: vi.fn(async (p: any) => { h.enqueued.push(p); }) }));
 vi.mock('../../infra/r2.js', () => ({ uploadFileToR2: vi.fn(async () => 'https://r2/x.png') }));
-vi.mock('../../infra/prisma.js', () => ({ default: { post: { findFirst: vi.fn(async () => null) }, brand: { findUnique: vi.fn(async () => null) } } }));
+vi.mock('../../infra/prisma.js', () => ({ default: { post: { findFirst: vi.fn(async () => null), update: vi.fn(async () => ({})) }, brand: { findUnique: vi.fn(async () => null) } } }));
 vi.mock('../../agents/tools/index.js', () => ({ executeTool: vi.fn() }));
 vi.mock('../../design/postHelper.js', () => ({ mergeSlidesIntoPost: vi.fn(), persistPostContent: vi.fn() }));
 vi.mock('../../design/postVersions.js', () => ({ snapshotPost: vi.fn() }));
@@ -64,6 +64,8 @@ vi.mock('../../media/imageResolver.js', () => ({ generatePhotoBuffer: vi.fn(), s
 vi.mock('../../agents/brain/skills.js', () => ({ brainTools: [], executeSkill: vi.fn(async () => ({ ok: true })) }));
 
 import { initBrainHandlers } from '../../agents/brain/index';
+import prisma from '../../infra/prisma.js';
+import { reviewRejectionBlock } from '../../designerBrain/finalGate';
 import { runPlanner } from '../../agents/planner/index';
 import { setAdviceStore } from '../../studio/advice';
 import { setInterruptStore } from '../../studio/interrupt';
@@ -484,6 +486,46 @@ describe('a tela não fica presa em "ocupado" depois de o servidor falar fora do
 
     expect(servidorDisse('aprovado e está na galeria')).toBe(true);
     expect(telaOcupada()).toBe(false);
+  });
+
+  it('"Aprovar" uma peça que o revisor reprovou: a reprovação sai da porta e o rascunho vira pronto', async () => {
+    const reprovacao = reviewRejectionBlock(45, [{ severity: 'critical', slideIndex: 2 }]);
+    const pendenciaDeTexto = 'Há texto em revisão na copy.';
+    const gate = { blocking: [reprovacao, pendenciaDeTexto], notes: [] };
+    vi.mocked(prisma.post.findFirst).mockResolvedValueOnce(
+      { id: 'post-9', status: 'DRAFT', content: { kind: 'html-design', sessionId: S, finalGate: gate } } as never,
+    );
+    h.session.currentDesign = [{ kind: 'html-design', finalGate: gate }];
+
+    await h.handlers.get('review:approve')!(S, 'u1', {});
+
+    expect(prisma.post.update).toHaveBeenCalledWith({
+      where: { id: 'post-9' },
+      data: {
+        status: 'READY',
+        content: { kind: 'html-design', sessionId: S, finalGate: { blocking: [pendenciaDeTexto], notes: [] } },
+      },
+    });
+    expect(h.session.currentDesign[0].finalGate).toEqual({ blocking: [pendenciaDeTexto], notes: [] });
+  });
+
+  it('"Aprovar" sem reprovação gravada não regrava o post', async () => {
+    vi.mocked(prisma.post.update).mockClear();
+    vi.mocked(prisma.post.findFirst).mockResolvedValueOnce(
+      { id: 'post-9', status: 'READY', content: { kind: 'html-design', sessionId: S } } as never,
+    );
+
+    await h.handlers.get('review:approve')!(S, 'u1', {});
+
+    expect(prisma.post.update).not.toHaveBeenCalled();
+  });
+
+  it('"Aprovar" a sessão de outra pessoa não mexe no post', async () => {
+    vi.mocked(prisma.post.findFirst).mockClear();
+    await h.handlers.get('review:approve')!(S, 'intrusa', {});
+
+    expect(prisma.post.findFirst).not.toHaveBeenCalled();
+    expect(servidorDisse('aprovado e está na galeria')).toBe(false);
   });
 
   it('pausa da foto real: o cartão abre sem fala do servidor e o Enter manda mensagem', async () => {

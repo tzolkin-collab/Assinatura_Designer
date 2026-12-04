@@ -10,6 +10,7 @@ import {
   correctTextDivergences,
   fontSubstitutionNotice,
   computeFinalGate,
+  reviewRejectionBlock,
   formatTextConflict,
   extractOverflowSlides,
   hasApprovedText,
@@ -424,6 +425,8 @@ async function runPipelineInner(
     }
   };
   let reviewResult: ReviewResult | null = null;
+  // O revisor falhou e o fail-safe aprovou: a peça segue, mas a pessoa precisa saber que ninguém a revisou.
+  let reviewUnavailable = false;
   let researchedRefs: VisualRef[] = [];
   let researchSummary = '';
 
@@ -1107,6 +1110,7 @@ async function runPipelineInner(
         } catch (reviewErr) {
           logger.error('Reviewer HTML falhou; aprovando por segurança (fail-safe)', { error: (reviewErr as Error).message });
           reviewResult = { approved: true, score: 75, deviations: [], feedback: 'Revisão automática indisponível', correctionInstructions: undefined };
+          reviewUnavailable = true;
         }
 
         // Conferência medida: o revisor vê uma amostra e dá uma nota; isto mede TODOS os slides no
@@ -1165,14 +1169,15 @@ async function runPipelineInner(
       }
 
       // Sem auto-regeneração: se o revisor não aprovou, mantemos ESTE design e
-      // mostramos a análise para o usuário decidir o próximo passo no chat.
+      // mostramos a análise para o usuário decidir o próximo passo no chat. A peça é
+      // salva como rascunho, com a reprovação na porta de final (ver o salvamento abaixo).
       if (reviewResult && !reviewResult.approved) {
         const deviationsText = (reviewResult.deviations ?? [])
           .map((d) => `- [${d.severity}] Slide ${d.slideIndex + 1}: ${d.description}${d.fix ? ` → ${d.fix}` : ''}`)
           .join('\n');
         ws.token(
           sessionId,
-          `\n\n**Análise do revisor (score ${reviewResult.score}/100):** ${reviewResult.feedback}\n${deviationsText ? `\n${deviationsText}\n` : ''}\n*Mantive este design como está. Me diga se quer que eu ajuste algo específico ou refaça do zero.*\n`,
+          `\n\n**Análise do revisor (score ${reviewResult.score}/100):** ${reviewResult.feedback}\n${deviationsText ? `\n${deviationsText}\n` : ''}\n*Salvei este design como rascunho. Aprove para marcá-lo como pronto, ou me diga o que ajustar ou se prefere que eu refaça do zero.*\n`,
         );
       }
 
@@ -1303,18 +1308,27 @@ ${aviso}
     delete contentToSave.slides;
 
     // Porta de "final" (§2, §4.1, §13): pendências objetivas e o que impede a entrega. É gravada pelo
-    // servidor; publicar e exportar a conferem. Só marcas com o cérebro ligado têm porta.
-    if (designerBrainOn) {
-      const overflowSlides = extractOverflowSlides(reviewResult?.deviations);
-      const gate = computeFinalGate({
-        hasInReview: copy?.hasInReview ?? false,
-        textConflicts: (copy?.conflicts ?? []).map(formatTextConflict),
-        requestedCount,
-        generatedCount: Array.isArray(envelope.slides) ? envelope.slides.length : slideCount,
-        fontNotice: fontNoticeText,
-        brainPending,
-        overflowSlides,
-      });
+    // servidor; publicar e exportar a conferem. As pendências do cérebro só valem para marcas com o
+    // cérebro ligado; a reprovação do revisor vale para qualquer marca.
+    const reviewRejected = reviewResult !== null && !reviewResult.approved;
+    const reviewRejection = reviewRejected
+      ? reviewRejectionBlock(reviewResult?.score, reviewResult?.deviations ?? [])
+      : undefined;
+    const generatedCount = Array.isArray(envelope.slides) ? envelope.slides.length : slideCount;
+    if (designerBrainOn || reviewRejection || reviewUnavailable) {
+      const gate = computeFinalGate(designerBrainOn
+        ? {
+            hasInReview: copy?.hasInReview ?? false,
+            textConflicts: (copy?.conflicts ?? []).map(formatTextConflict),
+            requestedCount,
+            generatedCount,
+            fontNotice: fontNoticeText,
+            brainPending,
+            overflowSlides: extractOverflowSlides(reviewResult?.deviations),
+            reviewRejection,
+            reviewUnavailable,
+          }
+        : { hasInReview: false, generatedCount, reviewRejection, reviewUnavailable });
       if (gate.blocking.length > 0 || gate.notes.length > 0) {
         contentToSave.finalGate = gate;
         if (currentPages[0] && typeof currentPages[0] === 'object') {
@@ -1348,7 +1362,8 @@ ${aviso}
     await prisma.post.update({
       where: { id: postId },
       data: {
-        status: 'READY',
+        // Reprovada pelo revisor não é "Pronto": fica rascunho até a pessoa aprovar (review:approve).
+        status: reviewRejected ? 'DRAFT' : 'READY',
         content: contentToSave as Prisma.InputJsonValue,
       },
     });

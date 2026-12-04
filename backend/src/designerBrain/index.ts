@@ -32,11 +32,14 @@ export { fontSubstitutionNotice, officialFontsFor, INSTALLED_CUSTOM_FONTS } from
 export { onlyProvidedAssets } from './providedAssets.js';
 export {
   canBeDelivered,
+  clearReviewRejection,
   computeFinalGate,
   draftRefusal,
   extractOverflowSlides,
   formatOverflowNotice,
   readFinalGate,
+  reviewRejectionBlock,
+  withoutReviewRejection,
   withServerOwnedFinalGate,
 } from './finalGate.js';
 export type { FinalGate, FinalGateInput } from './finalGate.js';

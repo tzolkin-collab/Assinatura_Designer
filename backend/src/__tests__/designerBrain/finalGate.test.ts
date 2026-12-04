@@ -5,7 +5,12 @@ import { prismaMock } from '../helpers/client';
 import { app } from '../../app';
 import {
   canBeDelivered,
+  clearReviewRejection,
   computeFinalGate,
+  REVIEW_REJECTION_PREFIX,
+  REVIEW_UNAVAILABLE_NOTE,
+  reviewRejectionBlock,
+  withoutReviewRejection,
   readFinalGate,
   withServerOwnedFinalGate,
   formatOverflowNotice,
@@ -152,5 +157,45 @@ describe('porta de final nas rotas de entrega', () => {
     const res = await auth(request(app).post('/api/posts/post-1/export-canva')).send({});
     expect(res.status).toBe(409);
     expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('reprovação do revisor na porta final', () => {
+  it('a frase diz a nota e os slides dos problemas graves, contados a partir de 1', () => {
+    const frase = reviewRejectionBlock(45, [
+      { severity: 'critical', slideIndex: 4 },
+      { severity: 'minor', slideIndex: 0 },
+      { severity: 'major', slideIndex: 1 },
+      { severity: 'major', slideIndex: 4 },
+    ]);
+    expect(frase.startsWith(REVIEW_REJECTION_PREFIX)).toBe(true);
+    expect(frase).toContain('(nota 45/100)');
+    expect(frase).toContain('3 problema(s) grave(s), nos slides 2, 5');
+    expect(frase).not.toContain('slides 1,');
+  });
+
+  it('sem problema grave, aponta onde estão os menores; sem nota, não inventa nota', () => {
+    const frase = reviewRejectionBlock(undefined, [{ severity: 'minor', slideIndex: 2 }]);
+    expect(frase).toContain('problemas, no slide 3');
+    expect(frase).not.toContain('nota');
+  });
+
+  it('computeFinalGate: reprovação bloqueia a entrega; revisão que não rodou só avisa', () => {
+    const gate = computeFinalGate({ hasInReview: false, reviewRejection: 'X reprovou', reviewUnavailable: true });
+    expect(gate.blocking).toEqual(['X reprovou']);
+    expect(gate.notes).toEqual([REVIEW_UNAVAILABLE_NOTE]);
+    expect(canBeDelivered({ finalGate: gate })).toBe(false);
+  });
+
+  it('withoutReviewRejection tira só a reprovação', () => {
+    const reprovacao = reviewRejectionBlock(40, []);
+    expect(withoutReviewRejection({ blocking: [reprovacao, 'outra'], notes: ['n'] })).toEqual({ blocking: ['outra'], notes: ['n'] });
+  });
+
+  it('clearReviewRejection: sem nada sobrando a porta some; sem reprovação devolve null', () => {
+    const reprovacao = reviewRejectionBlock(40, []);
+    expect(clearReviewRejection({ kind: 'html-design', finalGate: { blocking: [reprovacao], notes: [] } })).toEqual({ kind: 'html-design' });
+    expect(clearReviewRejection({ kind: 'html-design', finalGate: { blocking: ['outra'], notes: [] } })).toBeNull();
+    expect(clearReviewRejection({ kind: 'html-design' })).toBeNull();
   });
 });
