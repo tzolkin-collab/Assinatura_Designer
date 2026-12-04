@@ -7,17 +7,31 @@ import { normalizeImage, isSupportedMimeType } from '../media/imageNormalizer.js
 import { generateWithRetry } from '../ai/geminiRetry.js';
 import { requireBrandRole, EDITORS, type BrandRequest } from '../middleware/brandAccess.js';
 import { estimateNativeAiMany, isNativeAiGateOn, toNativeAiFeature } from '../ai/nativeAiGate.js';
+import { buildArtistAdvice, toDesignFormat, type ArtistAdvice } from '../ai/artistModel.js';
+import { getSessionMeta } from '../studio/sessionStore.js';
+import type { AuthRequest } from '../middleware/auth.js';
 
 export const aiRouter = Router();
 
-// GET /api/ai/native/estimate?features=chat,pipeline
+// GET /api/ai/native/estimate?features=chat,pipeline[&sessionId=...][&format=single]
 // Expectativa de gasto da IA nativa, mostrada ANTES de a pessoa ativar o uso. Só devolve números
 // agregados (mediana do histórico ou valor de referência); não expõe peça nem projeto.
-aiRouter.get('/native/estimate', async (req, res: Response, next: NextFunction) => {
+// Quando a ação pode gerar a peça, vem junto o bloco `artist`: as opções de modelo da arte e a
+// recomendada para ESTA peça, com o motivo (ai/artistModel.ts). A conversa só é lida se
+// for de quem pergunta; senão a recomendação sai apenas do formato que a tela informou.
+aiRouter.get('/native/estimate', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const raw = String(req.query.features ?? req.query.feature ?? 'other');
     const features = raw.split(',').map((f) => toNativeAiFeature(f.trim())).slice(0, 5);
-    res.json({ data: { required: isNativeAiGateOn(), estimates: await estimateNativeAiMany(features) } });
+    const estimates = await estimateNativeAiMany(features);
+    let artist: ArtistAdvice | undefined;
+    if (estimates.some((e) => e.feature === 'pipeline')) {
+      const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : '';
+      let session = sessionId ? await getSessionMeta(sessionId).catch(() => null) : null;
+      if (session?.userId && session.userId !== req.user?.userId) session = null;
+      artist = buildArtistAdvice({ session, formatHint: toDesignFormat(req.query.format) });
+    }
+    res.json({ data: { required: isNativeAiGateOn(), estimates, ...(artist ? { artist } : {}) } });
   } catch (error) {
     next(error);
   }

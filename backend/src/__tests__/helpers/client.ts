@@ -54,6 +54,7 @@ vi.mock('../../infra/redis', () => {
 vi.mock('../../studio/sessionStore', () => ({
   createSession: vi.fn(),
   getSession: vi.fn(async () => null),
+  getSessionMeta: vi.fn(async () => null),
   updateSession: vi.fn(),
   appendMessage: vi.fn(),
   getRecentSession: vi.fn(async () => null),

@@ -41,6 +41,15 @@ const DEFAULT_MODEL_PRICES: Record<string, ModelPrice> = {
   'gemini-3.5-flash': { input: 0.3, output: 2.5 },
   'gemini-2.5-flash': { input: 0.3, output: 2.5 },
   'gemini-2.5-flash-lite': { input: 0.1, output: 0.4 },
+  // Geração Gemini 4 e os flash 3.x, lidos em aistudio.google.com/docs/pricing em 03/12/2026.
+  // Sem eles, a arte feita num desses modelos entrava na conta como US$ 0,00.
+  'gemini-4-carbon': { input: 4.0, output: 20.0 },
+  'gemini-4-neon': { input: 3.0, output: 15.0 },
+  'gemini-4-hydrogen': { input: 1.5, output: 7.5 },
+  // 3.8 e 3.6 Flash sobem para 1,50 / 7,50 em 01/01/2027 (está na mesma página).
+  'gemini-3.8-flash': { input: 0.75, output: 3.75 },
+  'gemini-3.6-flash': { input: 0.75, output: 3.75 },
+  'gemini-3.5-flash-lite': { input: 0.3, output: 2.5 },
   // Modelos de IMAGEM. Faltavam aqui, e como o preço de reserva
   // (AI_USD_PER_MILLION_TOKENS) é 0, toda geração de imagem entrava na
   // contabilidade como US$ 0,00 — justo a parte mais cara por token.
@@ -90,6 +99,12 @@ export const config = {
   models: {
     /** A arte: geração de deck e edição de slide. Tier "artista" do geminiRetry. */
     artist: process.env.GEMINI_DESIGN_DOCUMENT_MODEL || 'gemini-3.1-pro-preview',
+    /**
+     * O outro modelo da arte que a janela de ativação oferece: a pessoa escolhe por peça, e o
+     * Designer recomenda (ai/artistModel.ts). Medição de 03/12/2026 em
+     * docs/features/07_modelo_da_arte.md.
+     */
+    artistAlt: process.env.GEMINI_ARTIST_ALT_MODEL || 'gemini-4-hydrogen',
     /** O cérebro do chat da Fábrica (multimodal, streaming, decide DISPATCH/EDIT). */
     brain: process.env.GEMINI_BRAIN_MODEL || 'gemini-2.5-pro',
     /** Planner/roteirista, reviewer textual, pesquisa: rápido > perfeito. */

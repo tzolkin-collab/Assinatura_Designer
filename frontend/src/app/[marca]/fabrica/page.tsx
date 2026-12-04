@@ -25,6 +25,7 @@ import CreativeFormatBar, {
   type CreativeFormatPresetId,
 } from '@/components/studio/CreativeFormatBar';
 import { briefingModeForPreset, composeBriefing, EMPTY_BRIEFING, isBriefingEmpty, type Briefing } from '@/lib/studio/briefing';
+import { designFormatForPreset } from '@/lib/studio/pieceFormat';
 import BrandBundlePanel from '@/components/studio/BrandBundlePanel';
 import { useFabricaWs } from '@/hooks/useStudioWs';
 import { fetchBrandCached } from '@/lib/brand/brandFetchCache';
@@ -352,7 +353,11 @@ export default function FabricaPage() {
     if (asanaAttachments.length > 0) outboundAttachments.push(...asanaAttachments);
 
     // Se a pessoa não ativar a IA, a mensagem não sai e o que ela escreveu fica no campo.
-    const enviada = await sendMessage(fullMessage, outboundAttachments.length > 0 ? outboundAttachments : undefined);
+    const enviada = await sendMessage(
+      fullMessage,
+      outboundAttachments.length > 0 ? outboundAttachments : undefined,
+      designFormatForPreset(creativeFormat),
+    );
     if (!enviada) return;
     setInput('');
     setCreativeFormat('auto');
@@ -391,13 +396,13 @@ export default function FabricaPage() {
     const outboundAttachments: Attachment[] = [];
     if (attachments.length > 0) outboundAttachments.push(...attachments);
     if (asanaAttachments.length > 0) outboundAttachments.push(...asanaAttachments);
-    interruptAndSend(text, outboundAttachments.length > 0 ? outboundAttachments : undefined);
+    interruptAndSend(text, outboundAttachments.length > 0 ? outboundAttachments : undefined, designFormatForPreset(creativeFormat));
     setInput('');
     aplicarAnexos([]);
     setAttachErro(null);
     setAsanaAttachments([]);
     setAsanaContext([]);
-  }, [input, interrupting, attachments, asanaAttachments, interruptAndSend, aplicarAnexos]);
+  }, [input, interrupting, attachments, asanaAttachments, interruptAndSend, aplicarAnexos, creativeFormat]);
 
   const handleKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (showSlash && filteredSlash.length > 0) {

@@ -4,6 +4,9 @@
 // expectativa de gasto. O servidor recusa qualquer chamada sem ativação (código
 // NATIVE_AI_NOT_ACTIVATED); este módulo é a ponte entre quem dispara a ação e a janela que pergunta.
 // A janela é o componente NativeAiGate, montado uma vez no AppShell.
+//
+// Quando a ação pode gerar a peça, a mesma janela mostra as opções de modelo da arte, com a
+// recomendada para aquela peça. A opção marcada volta junto com o "sim" (confirmNativeAiForPiece).
 
 export const NATIVE_AI_NOT_ACTIVATED = 'NATIVE_AI_NOT_ACTIVATED';
 export const NATIVE_AI_HEADER = 'X-Native-Ai';
@@ -20,7 +23,43 @@ export interface NativeAiEstimate {
   sample: number;
 }
 
-type Ask = (features: NativeAiFeature[]) => Promise<boolean>;
+/** Opção de modelo da arte. A tela manda a opção, nunca o nome do modelo. */
+export type ArtistChoice = 'padrao' | 'alternativo';
+
+export interface ArtistOption {
+  choice: ArtistChoice;
+  /** Nome do modelo para ler ("Gemini 4 Hydrogen"). */
+  label: string;
+  /** Identificador do modelo, como o servidor o configura. */
+  model: string;
+  /** O que é esta opção, em uma frase curta. */
+  note: string;
+}
+
+export interface ArtistAdvice {
+  recommended: ArtistChoice;
+  reason: string;
+  /** O que a janela abre marcado: a opção que a peça já tem, ou a recomendada. */
+  selected: ArtistChoice;
+  /** A peça já começou num modelo e está numa pausa: a continuação não troca. */
+  locked: boolean;
+  options: ArtistOption[];
+}
+
+/** O que a tela sabe da peça na hora de perguntar. Serve só para o servidor recomendar o modelo. */
+export interface NativeAiPiece {
+  sessionId?: string | null;
+  /** Formato escolhido na barra de formatos, no vocabulário do servidor ('single', 'presentation'...). */
+  format?: string | null;
+}
+
+export interface NativeAiAnswer {
+  ok: boolean;
+  /** A opção de modelo que estava marcada quando a pessoa ativou. Ausente se a janela não mostrou opções. */
+  artistChoice?: ArtistChoice;
+}
+
+type Ask = (features: NativeAiFeature[], piece?: NativeAiPiece) => Promise<NativeAiAnswer>;
 
 let ask: Ask | null = null;
 
@@ -37,7 +76,23 @@ export function registerNativeAiAsk(fn: Ask): () => void {
  * Sem janela montada (tela pública, teste), a resposta é NÃO: na dúvida, não gasta.
  */
 export function confirmNativeAi(features: NativeAiFeature[]): Promise<boolean> {
-  return ask ? ask(features) : Promise.resolve(false);
+  return ask ? ask(features).then((a) => a.ok) : Promise.resolve(false);
+}
+
+/**
+ * A mesma pergunta, para ações do chat que podem gerar a peça: a janela mostra também as opções de
+ * modelo da arte e devolve a que estava marcada. Quem chama manda essa opção junto com a mensagem.
+ */
+export function confirmNativeAiForPiece(features: NativeAiFeature[], piece: NativeAiPiece): Promise<NativeAiAnswer> {
+  return ask ? ask(features, piece) : Promise.resolve({ ok: false });
+}
+
+/** Query da estimativa. A conversa e o formato só entram quando existem. */
+export function nativeAiEstimateQuery(features: NativeAiFeature[], piece?: NativeAiPiece): string {
+  const query = new URLSearchParams({ features: features.join(',') });
+  if (piece?.sessionId) query.set('sessionId', piece.sessionId);
+  if (piece?.format) query.set('format', piece.format);
+  return query.toString();
 }
 
 /** Que tipo de uso é, pelo endereço da chamada. Serve só para escolher a estimativa mostrada. */
@@ -50,10 +105,15 @@ export function nativeAiFeatureOf(endpoint: string): NativeAiFeature {
 }
 
 /** "R$ 2,30" quando o servidor tem câmbio; senão "US$ 0,40". Menos de um centavo vira "menos de". */
-export function formatNativeAiCost(e: Pick<NativeAiEstimate, 'usd' | 'brl'>): string {
+export function formatNativeAiCost(e: { usd: number; brl: number | null }): string {
   const emReais = e.brl !== null && e.brl !== undefined;
   const valor = emReais ? (e.brl as number) : e.usd;
   const simbolo = emReais ? 'R$' : 'US$';
   if (valor > 0 && valor < 0.01) return `menos de ${simbolo} 0,01`;
   return `${simbolo} ${valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** O campo que vai junto da mensagem. Só existe quando a janela mostrou as opções de modelo. */
+export function artistChoiceOf(answer: NativeAiAnswer): { artistChoice?: ArtistChoice } {
+  return answer.artistChoice ? { artistChoice: answer.artistChoice } : {};
 }

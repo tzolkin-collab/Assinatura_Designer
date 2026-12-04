@@ -31,6 +31,11 @@ const MODEL_TIERS = {
   rapido: ['gemini-2.5-flash', 'gemini-3.5-flash'],
   /** Tarefas mecânicas (classificar, extrair). */
   barato: ['gemini-2.5-flash-lite'],
+  /**
+   * A arte na opção "alternativo" (ai/artistModel.ts). Tier próprio para a reserva não cruzar com
+   * o tier rápido, que é de chat: uma peça que começou neste modelo termina nele ou não termina.
+   */
+  artistaAlternativo: ['gemini-4-hydrogen'],
 } as const;
 
 export type Tier = keyof typeof MODEL_TIERS;
@@ -44,6 +49,10 @@ const DEFAULT_TIER: Tier = 'rapido';
  * silenciosamente no tier errado e degradar a arte sem ninguém notar.
  */
 export function tierOf(model: string): Tier {
+  // O papel configurado manda. Um modelo de arte sem "pro" no nome (gemini-4-carbon, um flash)
+  // cairia no tier rápido pelo palpite do nome: tempo de 25 s e reserva num modelo de chat.
+  if (model === config.models.artist) return 'artista';
+  if (model === config.models.artistAlt) return 'artistaAlternativo';
   for (const [tier, modelos] of Object.entries(MODEL_TIERS)) {
     if ((modelos as readonly string[]).includes(model)) return tier as Tier;
   }
@@ -260,7 +269,10 @@ function extractRetryDelayMs(error: unknown): number | undefined {
  * enquanto o 2.5-flash faz o mesmo em 0,8s.
  */
 export function timeoutForModel(model: string): number {
-  const pesado = /pro/i.test(model);
+  // Pesado = família pro OU qualquer modelo que faz a arte. A arte demora mesmo fora da família
+  // pro: medido em 03/12/2026, UM slide levou 26 s no gemini-4-hydrogen e 64 s no gemini-3.8-flash.
+  const tier = tierOf(model);
+  const pesado = /pro/i.test(model) || tier === 'artista' || tier === 'artistaAlternativo';
   return pesado ? config.aiTimeoutHeavyMs : config.aiTimeoutLightMs;
 }
 

@@ -130,6 +130,12 @@ export interface FabricaSession {
    */
   photoRule?: 'on';
   /**
+   * Opção de modelo da arte da peça desta conversa (ai/artistModel.ts). Gravada quando uma geração
+   * nova entra na fila; retomadas de pausa e ajustes na peça pronta usam a mesma, para o deck não
+   * misturar modelos. null ou ausente = o modelo de sempre.
+   */
+  artistChoice?: 'padrao' | 'alternativo' | null;
+  /**
    * Geração parada esperando a pessoa ativar/confirmar a regra de foto real. Guarda o que foi
    * pedido para retomar exatamente igual quando ela responder (sem passar pelo LLM).
    */

@@ -31,6 +31,7 @@ import { initAdviceHandlers, isSessionBusy, settleAdviceAfterBrainTurn } from '.
 import { extractJsonObject } from '../../infra/jsonHelper.js';
 import { editHtmlSlide, type HtmlDesignSlide } from '../../design/htmlDesign.js';
 import { enqueuePipeline } from '../../infra/queue.js';
+import { artistModelFor } from '../../ai/artistModel.js';
 import { uploadFileToR2 } from '../../infra/r2.js';
 import { buildMessageParts } from '../../studio/chatMessageParts.js';
 import { classifyImageChoice, classifyPauseReply, pauseNoteForModel, type PauseKind } from '../../studio/pauseReply.js';
@@ -518,6 +519,8 @@ export function initBrainHandlers(): void {
         format: 'presentation',
         ...(sourceCopy ? { sourceCopy } : {}),
         ...(approvedSkeleton ? { approvedSkeleton } : {}),
+        // A correção fica no modelo em que a peça foi feita: a janela da recusa não oferece troca.
+        ...(session.artistChoice ? { artistChoice: session.artistChoice } : {}),
       }, 'regeneração após recusa');
     };
 
@@ -1580,7 +1583,8 @@ async function applySlideEdits(
 
   // editHtmlSlide precisa de um gerador de texto; usa o mesmo caminho com retry
   // do resto do produto (tier estética preservada pelo preferredModel).
-  const editModel = config.models.artist;
+  // O ajuste usa o modelo em que a peça foi gerada, para o slide editado não destoar dos outros.
+  const editModel = artistModelFor(session.artistChoice);
   const generateText = async (systemInstruction: string, userPrompt: string): Promise<string> => {
     const response = await generateWithRetry(getGeminiClient(), {
       model: editModel,
