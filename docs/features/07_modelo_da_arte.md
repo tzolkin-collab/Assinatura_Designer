@@ -22,13 +22,15 @@ Pedido do Gustavo em 03/12/2026: "Ele deve recomendar o modelo mais eficaz para 
 
 ## A recomendação
 
-Uma coisa só decide: quantos slides a peça tem. A contagem vem do roteiro da conversa quando ele existe; antes disso, do formato marcado na barra de formatos.
+Uma coisa só decide: quantos slides a peça tem. A contagem vem do roteiro da conversa quando ele existe; antes disso, do formato marcado na barra de formatos e, quando a barra não diz nenhum, do último formato que a conversa declarou.
+
+Essa última volta existe porque a barra de formatos volta para "Livre" depois de cada envio. Só a primeira mensagem informa o formato: sem guardá-lo, a janela da mensagem seguinte dizia "ainda não dá para saber o tamanho da peça" e recomendava o modelo de deck — na conversa em que a pessoa acabara de pedir um post 4:5. O formato declarado vai junto da mensagem e fica na conversa (`declaredFormat`, em `studio/sessionStore.ts`); um formato novo marcado na barra vence o guardado, porque é uma escolha que a pessoa acabou de fazer.
 
 | Peça | Recomendado | Por quê |
 |---|---|---|
 | Um slide (post único, story) | alternativo | Medido: mesmo texto aprovado, mais rápido, cerca de metade do custo |
 | Vários slides (apresentação, carrossel, e-book) | padrão | Prudência: custo igual no teste, e o alternativo ainda não rodou num deck longo |
-| Tamanho desconhecido (formato "Livre", Reels) | padrão | Sem informação, fica o modelo que o Designer já usa |
+| Tamanho desconhecido (nunca declarado, Reels) | padrão | Sem informação, fica o modelo que o Designer já usa |
 
 A regra está em `recommendArtistModel` (`backend/src/ai/artistModel.ts`), com as frases que a janela mostra.
 

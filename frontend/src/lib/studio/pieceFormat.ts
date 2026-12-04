@@ -17,3 +17,12 @@ const FORMAT_BY_PRESET: Record<string, string> = {
 export function designFormatForPreset(presetId: string): string | null {
   return FORMAT_BY_PRESET[presetId] ?? null;
 }
+
+/**
+ * O formato para ir junto da mensagem, quando a barra está dizendo algum. Sem formato o campo
+ * não vai: o servidor guarda o último declarado da conversa, e mandar `null` apagaria o que a
+ * primeira mensagem já contou — justamente o que esta volta existe para lembrar.
+ */
+export function formatOf(format?: string | null): { format?: string } {
+  return format ? { format } : {};
+}

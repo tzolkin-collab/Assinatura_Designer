@@ -3,10 +3,10 @@ import type { Server } from 'http';
 import { verifyAuthToken } from '../auth/jwt.js';
 import { publish, sessionChannel, onEvent, subscribe, initEventBus, type BusEvent } from './eventBus.js';
 import { logger } from './logger.js';
-import { setSessionProgress } from '../studio/sessionStore.js';
+import { setSessionProgress, updateSession } from '../studio/sessionStore.js';
 import { runWithAiContext } from '../ai/aiContext.js';
 import { NATIVE_AI_MESSAGE, estimateNativeAiMany, isNativeAiGateOn } from '../ai/nativeAiGate.js';
-import { toArtistChoice } from '../ai/artistModel.js';
+import { toArtistChoice, toDesignFormat } from '../ai/artistModel.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -105,6 +105,28 @@ type MessageHandler = (sessionId: string, userId: string | undefined, data: unkn
 // Aprovar, cancelar, trocar de modo e mexer nas orientações não gastam IA e passam direto.
 const NATIVE_AI_WS_TYPES: ReadonlySet<string> = new Set(['message', 'message:interrupt', 'question:answer', 'review:decline']);
 
+/**
+ * Guarda na conversa o formato que a mensagem declarou (a barra de formatos da tela).
+ *
+ * A barra volta para "Livre" depois de cada envio, então só a primeira mensagem o informa; sem
+ * guardá-lo, a janela de ativação da mensagem seguinte não sabe mais que peça vem aí e recomenda
+ * o modelo de deck para um post de um slide. A sessão é criada pelo Brain na primeira mensagem:
+ * antes disso `updateSession` não faz nada, e a janela daquela mensagem ainda tem a barra. Falha
+ * aqui não derruba a mensagem — no pior caso a recomendação volta a ser a de "sem formato".
+ */
+async function rememberDeclaredFormat(sessionId: string, data: unknown): Promise<void> {
+  const declaredFormat = toDesignFormat((data as { format?: unknown } | null | undefined)?.format);
+  if (!declaredFormat) return;
+  try {
+    await updateSession(sessionId, { declaredFormat });
+  } catch (err) {
+    logger.warn('Não foi possível guardar o formato declarado da conversa', {
+      sessionId,
+      error: (err as Error).message,
+    });
+  }
+}
+
 const handlers = new Map<WsInboundType, MessageHandler>();
 
 export function onWsMessage(type: WsInboundType, handler: MessageHandler) {
@@ -199,6 +221,7 @@ export async function initWebSocket(server: Server): Promise<WebSocketServer> {
         broadcast(sessionId, { type: 'native_ai:required', data: { message: NATIVE_AI_MESSAGE, estimates } });
         return;
       }
+      await rememberDeclaredFormat(sessionId, msg.data);
       await runWithAiContext({ sessionId, userId, nativeAi, artistChoice, feature: 'chat', requestId: sessionId }, () =>
         handler(sessionId, userId, msg.data),
       ).catch((e) =>

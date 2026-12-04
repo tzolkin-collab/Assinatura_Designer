@@ -133,6 +133,24 @@ describe('a peça que a conversa vai gerar', () => {
     expect(pieceProfileOf({ pendingPlan: { format: 'presentation', skeleton: slides(3) } }, 'single').format).toBe('presentation');
   });
 
+  // A barra de formatos volta para "Livre" depois de cada envio: da segunda mensagem em diante a
+  // tela não informa formato nenhum, e sem o que a conversa declarou a recomendação fica cega.
+  it('sem formato na tela, vale o que a conversa declarou', () => {
+    expect(pieceProfileOf({ declaredFormat: 'single' }, null)).toEqual({ format: 'single' });
+    expect(pieceProfileOf({ declaredFormat: 'single' }, undefined)).toEqual({ format: 'single' });
+  });
+
+  it('formato novo na tela vence o declarado: é uma escolha que a pessoa acabou de fazer', () => {
+    expect(pieceProfileOf({ declaredFormat: 'single' }, 'presentation').format).toBe('presentation');
+  });
+
+  it('roteiro vence o formato declarado, porque ele também diz quantos slides são', () => {
+    expect(pieceProfileOf({ declaredFormat: 'single', pendingPlan: { format: 'carousel', skeleton: slides(4) } })).toEqual({
+      format: 'carousel',
+      slides: 4,
+    });
+  });
+
   it('só trava a opção quando a peça já começou num modelo e está numa pausa de retomada', () => {
     expect(isArtistChoiceLocked({ artistChoice: 'alternativo', pendingStyleProof: { format: 'single', skeleton: slides(1) } })).toBe(true);
     expect(isArtistChoiceLocked({ artistChoice: 'padrao', pendingImageCandidates: { format: 'single', enrichedSkeleton: slides(1) } })).toBe(true);
@@ -178,5 +196,15 @@ describe('o bloco da janela de ativação', () => {
     expect(advice.locked).toBe(true);
     expect(advice.selected).toBe('alternativo');
     expect(advice.recommended).toBe('padrao');
+  });
+
+  // O caso visto na conferência de 03/12: a pessoa pede um post 4:5, envia, a barra volta para
+  // "Livre" e a janela da mensagem seguinte recomendava o modelo de deck dizendo que não dava para
+  // saber o tamanho da peça — na conversa em que a peça já tinha sido descrita.
+  it('depois do primeiro envio a recomendação não esquece o formato da conversa', () => {
+    const advice = buildArtistAdvice({ session: { declaredFormat: 'single' }, formatHint: null });
+    expect(advice.recommended).toBe('alternativo');
+    expect(advice.reason).not.toMatch(/não dá para saber o tamanho/i);
+    expect(advice.reason).toMatch(/um slide/i);
   });
 });
