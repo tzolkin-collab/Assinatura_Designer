@@ -33,10 +33,18 @@ const APPROVED_PLACEHOLDER: Record<BriefingMode, string> = {
   ebook: 'Página 1: título e texto exatos\nPágina 2: ...',
 };
 
+// As observações recebem o que deixou de ser campo próprio do template dela: ocasião, quem apresenta,
+// ritmo por slide, trechos de destaque. O exemplo mostra que esse nível de direção cabe aqui.
+const CONTEXT_PLACEHOLDER: Record<BriefingMode, string> = {
+  presentation: 'Ocasião, quem apresenta, tom.\nSlide 3: impacto, uma frase só\nSlide 7: comparação lado a lado',
+  image: 'Ocasião, tom, o que deve dominar na peça...',
+  ebook: 'Tom, ritmo, trechos que merecem página ou caixa própria...',
+};
+
 /**
  * Briefing da peça em campos: o status do texto é o campo em que ele foi escrito. Quem monta a mensagem
  * para o backend é `composeBriefing`; aqui a pessoa só preenche. Os campos curtos são os do template
- * dela para o tipo de peça escolhido.
+ * dela para o tipo de peça escolhido, enxugados a um campo por decisão que muda a arte.
  */
 export default function BriefingPanel({ value, onChange, disabled, mode = 'presentation' }: Props) {
   const [open, setOpen] = useState(false);
@@ -54,9 +62,9 @@ export default function BriefingPanel({ value, onChange, disabled, mode = 'prese
     },
     {
       key: 'context',
-      label: 'Fala / contexto não visível',
-      hint: 'Orienta a IA, mas nunca aparece na arte.',
-      placeholder: 'Roteiro de fala, cenário, tom...',
+      label: 'Observações',
+      hint: 'Orientam a IA, mas nunca aparecem na arte.',
+      placeholder: CONTEXT_PLACEHOLDER[mode],
     },
     {
       key: 'internal',
