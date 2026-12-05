@@ -5,7 +5,7 @@ import {
   runReviewCorrectionRound,
 } from '../../agents/reviewer/correctionRound';
 import type { ReviewDeviation, ReviewResult } from '../../agents/reviewer/index';
-import { withMustSee } from '../../agents/reviewer/index';
+import { resolveDeviationSlides, sampleSlideIndexes, withMustSee } from '../../agents/reviewer/index';
 
 const slides = (n: number) => Array.from({ length: n }, (_, i) => ({ html: `<div>slide ${i}</div>` }));
 const desvio = (slideIndex: number, severity: ReviewDeviation['severity'], description = `problema ${slideIndex}`): ReviewDeviation => ({
@@ -110,6 +110,35 @@ describe('rodada de correção depois do revisor', () => {
     expect(r.review).toBe(primeira);
   });
 
+  it('segunda revisão com nota menor: desfaz a correção e volta o veredito original', async () => {
+    const original = slides(11);
+    const primeira = reprovado([desvio(1, 'major'), desvio(4, 'critical')], 45);
+    const r = await runReviewCorrectionRound({
+      slides: original,
+      review: primeira,
+      editSlide: editaMarcando,
+      reReview: async () => reprovado([desvio(0, 'critical')], 35),
+    });
+
+    expect(r.reverted).toBe(true);
+    expect(r.corrected).toEqual([]);
+    expect(r.attempted).toEqual([1, 4]);
+    expect(r.slides).toBe(original);
+    expect(r.review).toBe(primeira);
+    expect(r.firstDeviations).toEqual(primeira.deviations);
+  });
+
+  it('segunda revisão com a mesma nota ou maior: a correção fica', async () => {
+    const r = await runReviewCorrectionRound({
+      slides: slides(11),
+      review: reprovado([desvio(4, 'major')], 45),
+      editSlide: editaMarcando,
+      reReview: async () => reprovado([desvio(6, 'major')], 45),
+    });
+    expect(r.reverted).toBe(false);
+    expect(r.corrected).toEqual([4]);
+  });
+
   it('cancelamento pelo usuário não é engolido', async () => {
     const cancel = new Error('Generation cancelled by user');
     await expect(runReviewCorrectionRound({
@@ -133,5 +162,57 @@ describe('withMustSee', () => {
   it('junta amostra e obrigatórios válidos, sem repetir e em ordem', () => {
     expect(withMustSee([0, 5, 10], [5, 3, -1, 11, 2.5], 11)).toEqual([0, 3, 5, 10]);
     expect(withMustSee([0, 1], undefined, 2)).toEqual([0, 1]);
+  });
+});
+
+describe('resolveDeviationSlides: o slide de cada desvio é a posição real no deck', () => {
+  // Amostra real do deck da Solace: 8 de 11 slides.
+  const vistos = sampleSlideIndexes(11, 8);
+  const d = (extra: Record<string, unknown>) => ({ type: 'visual' as const, severity: 'major' as const, description: 'x', fix: 'y', ...extra });
+
+  it('a amostra da Solace é a mesma nas duas revisões', () => {
+    expect(vistos).toEqual([0, 1, 3, 4, 6, 7, 9, 10]);
+  });
+
+  it('caso Solace (formato antigo): índices de posição na amostra viram os slides certos', () => {
+    // A 1ª revisão real devolveu 1,3,4,5,6,7 para as telas 2,5,7,8,10,11. O 5 não foi visto: é posição.
+    const r = resolveDeviationSlides([1, 3, 4, 5, 6, 7].map((i) => d({ slideIndex: i })), vistos);
+    expect(r.map((x) => x.slideIndex)).toEqual([1, 4, 6, 7, 9, 10]);
+  });
+
+  it('formato antigo já com os slides do rótulo: fica como veio', () => {
+    // A 2ª revisão real devolveu 0,4,6,7,9,10, todos slides vistos.
+    const r = resolveDeviationSlides([0, 4, 6, 7, 9, 10].map((i) => d({ slideIndex: i })), vistos);
+    expect(r.map((x) => x.slideIndex)).toEqual([0, 4, 6, 7, 9, 10]);
+  });
+
+  it('número do rótulo e posição concordam: é esse slide', () => {
+    const r = resolveDeviationSlides([d({ slideNumber: 5, imagePosition: 4 })], vistos);
+    expect(r[0]!.slideIndex).toBe(4);
+  });
+
+  it('número e posição iguais mas sem bater com o rótulo: ele contou posições, vale a posição', () => {
+    const r = resolveDeviationSlides([d({ slideNumber: 4, imagePosition: 4 })], vistos);
+    expect(r[0]!.slideIndex).toBe(4); // imagem 4 = slide 5 do deck
+    const r2 = resolveDeviationSlides([d({ slideNumber: 7, imagePosition: 7 })], vistos);
+    expect(r2[0]!.slideIndex).toBe(9); // imagem 7 = slide 10 do deck
+  });
+
+  it('só o número do rótulo, ou só a posição: usa o que veio', () => {
+    expect(resolveDeviationSlides([d({ slideNumber: 11 })], vistos)[0]!.slideIndex).toBe(10);
+    expect(resolveDeviationSlides([d({ imagePosition: 2 })], vistos)[0]!.slideIndex).toBe(1);
+    expect(resolveDeviationSlides([d({ slideNumber: '8' })], vistos)[0]!.slideIndex).toBe(7);
+  });
+
+  it('nada aproveitável: -1, e os campos crus não vazam', () => {
+    const r = resolveDeviationSlides([d({ slideNumber: 99, imagePosition: 0 })], vistos);
+    expect(r[0]!.slideIndex).toBe(-1);
+    expect(r[0]).not.toHaveProperty('slideNumber');
+    expect(r[0]).not.toHaveProperty('imagePosition');
+  });
+
+  it('deck inteiro visto: índice antigo fica como veio', () => {
+    const todos = sampleSlideIndexes(6, 8);
+    expect(resolveDeviationSlides([d({ slideIndex: 3 })], todos)[0]!.slideIndex).toBe(3);
   });
 });

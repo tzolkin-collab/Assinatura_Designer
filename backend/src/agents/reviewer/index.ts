@@ -39,7 +39,7 @@ async function critiqueRenderedSlides(images: string[], brandContext: string, ob
   }
 
   const prompt = `Você é um Diretor de Arte sênior revisando uma peça de social media premium.
-Você está VENDO os ${images.length} slides renderizados (imagens em anexo, na ordem).
+Você está VENDO ${images.length} slides renderizados (imagens em anexo, na ordem). Cada imagem vem com um rótulo "Imagem P de ${images.length} · Slide N do deck": N é o número da tela na peça inteira (o mesmo das "telas" do briefing) e pode ser diferente de P, porque você pode estar vendo só uma amostra.
 
 ## Contexto da marca
 ${brandContext}
@@ -65,7 +65,7 @@ Responda APENAS com JSON:
   "approved": boolean,
   "score": number (0-100),
   "deviations": [
-    { "type": "content|visual|brand|overflow|missing-zone", "severity": "minor|major|critical", "slideIndex": number (0-based — use o número do rótulo "Slide N" da imagem: slideIndex = N - 1), "description": "o que está errado VISUALMENTE", "fix": "instrução concreta de correção" }
+    { "type": "content|visual|brand|overflow|missing-zone", "severity": "minor|major|critical", "slideNumber": number (o N do rótulo "Slide N do deck" da imagem com o problema), "imagePosition": number (o P do rótulo, de 1 a ${images.length}), "description": "o que está errado VISUALMENTE", "fix": "instrução concreta de correção" }
   ],
   "feedback": "mensagem curta para o usuário",
   "correctionInstructions": "instrução consolidada para regenerar (só se não aprovado)"
@@ -74,7 +74,7 @@ Responda APENAS com JSON:
   const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [{ text: prompt }];
   images.forEach((b64, i) => {
     const real = realIndexes?.[i] ?? i;
-    parts.push({ text: `--- Slide ${real + 1} ---` });
+    parts.push({ text: `--- Imagem ${i + 1} de ${images.length} · Slide ${real + 1} do deck ---` });
     parts.push({ inlineData: { mimeType: 'image/png', data: b64 } });
   });
 
@@ -98,7 +98,10 @@ Responda APENAS com JSON:
       reasoning: result.reasoning,
       approved: result.approved ?? true,
       score: typeof result.score === 'number' ? result.score : 70,
-      deviations: Array.isArray(result.deviations) ? result.deviations : [],
+      deviations: resolveDeviationSlides(
+        Array.isArray(result.deviations) ? (result.deviations as RawReviewDeviation[]) : [],
+        realIndexes ?? images.map((_, i) => i),
+      ),
       feedback: result.feedback ?? 'Revisão concluída',
       correctionInstructions: result.correctionInstructions,
     };
@@ -165,6 +168,60 @@ export async function runHtmlReviewer(
   }
 
   return critiqueRenderedSlides(amostra.map((a) => a.img), brandContext, objective, amostra.map((a) => a.i));
+}
+
+/** Desvio como o modelo devolve: o slide pode vir por número do rótulo, por posição da imagem ou no formato antigo. */
+export type RawReviewDeviation = Omit<ReviewDeviation, 'slideIndex'> & {
+  slideIndex?: unknown;
+  slideNumber?: unknown;
+  imagePosition?: unknown;
+};
+
+const inteiro = (v: unknown): number | undefined => {
+  const n = typeof v === 'string' ? Number(v) : v;
+  return typeof n === 'number' && Number.isInteger(n) ? n : undefined;
+};
+
+/**
+ * Traduz o slide de cada desvio para a posição REAL no deck (0-based).
+ *
+ * No teste real da Solace (05/12/2026), com 8 de 11 slides na amostra, a primeira revisão
+ * devolveu a POSIÇÃO DA IMAGEM no lugar do número do rótulo: "Promessa e Oferta", a tela 5,
+ * veio como índice 3. A rodada de correção aplicou 5 de 6 instruções no slide errado e a nota
+ * caiu de 45 para 35. A segunda revisão, com a mesma amostra, usou o rótulo certo. Como o
+ * modelo oscila, ele agora devolve as duas coisas (número do rótulo e posição da imagem) e a
+ * decisão é feita aqui:
+ * - as duas concordam → é esse slide;
+ * - discordam e são o mesmo número → ele contou posições nas duas → vale a posição;
+ * - discordam de outro jeito → vale o número do rótulo, se for um slide que ele viu.
+ * O formato antigo (só `slideIndex`) é posição se algum índice cair fora dos slides vistos.
+ */
+export function resolveDeviationSlides(raw: ReadonlyArray<RawReviewDeviation>, realIndexes: ReadonlyArray<number>): ReviewDeviation[] {
+  const vistos = new Set(realIndexes);
+  const n = realIndexes.length;
+  const legados = raw
+    .filter((d) => inteiro(d.slideNumber) === undefined && inteiro(d.imagePosition) === undefined)
+    .map((d) => inteiro(d.slideIndex))
+    .filter((i): i is number => i !== undefined);
+  const legadoEhPosicao = legados.some((i) => !vistos.has(i)) && legados.every((i) => i >= 0 && i < n);
+
+  return raw.map((d) => {
+    const { slideNumber, imagePosition, slideIndex: _bruto, ...resto } = d;
+    const sn = inteiro(slideNumber);
+    const ip = inteiro(imagePosition);
+    const porPosicao = ip !== undefined && ip >= 1 && ip <= n ? realIndexes[ip - 1] : undefined;
+    const porNumero = sn !== undefined && vistos.has(sn - 1) ? sn - 1 : undefined;
+    let slide: number | undefined;
+    if (porPosicao !== undefined && porNumero !== undefined) {
+      slide = porPosicao === porNumero ? porNumero : sn === ip ? porPosicao : porNumero;
+    } else if (porNumero !== undefined || porPosicao !== undefined) {
+      slide = porNumero ?? porPosicao;
+    } else {
+      const legado = inteiro(d.slideIndex);
+      slide = legado === undefined ? undefined : legadoEhPosicao ? realIndexes[legado] : legado;
+    }
+    return { ...resto, slideIndex: slide ?? -1 } as ReviewDeviation;
+  });
 }
 
 /** Amostra + slides obrigatórios (válidos), sem repetição e em ordem. */

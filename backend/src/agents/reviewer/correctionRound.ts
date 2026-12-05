@@ -33,6 +33,14 @@ export interface CorrectionRoundResult<S extends RoundSlide> {
   corrected: number[];
   /** Nota da primeira revisão, para contar a história no chat. */
   firstScore: number;
+  /** Desvios da primeira revisão (a segunda os substitui em `review`), para o log comparar um a um. */
+  firstDeviations: ReviewDeviation[];
+  /**
+   * A segunda revisão deu nota MENOR que a primeira: a correção foi desfeita e voltam os slides
+   * e o veredito originais. `attempted` diz quais slides chegaram a ser editados.
+   */
+  reverted: boolean;
+  attempted: number[];
   /** A segunda revisão falhou: os slides corrigidos ficam, o veredito é o da primeira. */
   reReviewFailed: boolean;
 }
@@ -61,8 +69,9 @@ export async function runReviewCorrectionRound<S extends RoundSlide>(
   input: CorrectionRoundInput<S>,
 ): Promise<CorrectionRoundResult<S>> {
   const firstScore = input.review.score;
-  const unchanged = (): CorrectionRoundResult<S> => ({
-    slides: input.slides, review: input.review, corrected: [], firstScore, reReviewFailed: false,
+  const firstDeviations = input.review.deviations ?? [];
+  const unchanged = (attempted: number[] = [], reverted = false): CorrectionRoundResult<S> => ({
+    slides: input.slides, review: input.review, corrected: [], firstScore, firstDeviations, reReviewFailed: false, reverted, attempted,
   });
   if (input.review.approved) return unchanged();
 
@@ -99,11 +108,14 @@ export async function runReviewCorrectionRound<S extends RoundSlide>(
   corrected.sort((a, b) => a - b);
   if (corrected.length === 0) return unchanged();
 
+  let review: ReviewResult;
   try {
-    const review = await input.reReview(slides, corrected);
-    return { slides, review, corrected, firstScore, reReviewFailed: false };
+    review = await input.reReview(slides, corrected);
   } catch (err) {
     if (input.isFatal?.(err)) throw err;
-    return { slides, review: input.review, corrected, firstScore, reReviewFailed: true };
+    return { slides, review: input.review, corrected, firstScore, firstDeviations, reReviewFailed: true, reverted: false, attempted: corrected };
   }
+  // Nunca entregar pior do que antes: se a segunda revisão piorou a nota, a correção sai.
+  if (!review.approved && review.score < firstScore) return unchanged(corrected, true);
+  return { slides, review, corrected, firstScore, firstDeviations, reReviewFailed: false, reverted: false, attempted: corrected };
 }

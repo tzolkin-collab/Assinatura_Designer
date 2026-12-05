@@ -49,7 +49,7 @@ export function reviewRejectionBlock(
 ): string {
   const graves = deviations.filter((d) => d.severity === 'critical' || d.severity === 'major');
   const base = graves.length > 0 ? graves : deviations;
-  const slides = [...new Set(base.map((d) => d.slideIndex + 1))].sort((a, b) => a - b);
+  const slides = [...new Set(base.filter((d) => d.slideIndex >= 0).map((d) => d.slideIndex + 1))].sort((a, b) => a - b);
   const nota = typeof score === 'number' ? ` (nota ${score}/100)` : '';
   const onde = slides.length === 0 ? '' : slides.length === 1 ? `, no slide ${slides[0]}` : `, nos slides ${slides.join(', ')}`;
   const qtd = graves.length > 0 ? `${graves.length} problema(s) grave(s)${onde}` : `problemas${onde}`;

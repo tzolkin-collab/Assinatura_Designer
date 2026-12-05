@@ -1169,10 +1169,19 @@ async function runPipelineInner(
               `\n\n*A revisão reprovou a primeira versão (nota ${rodada.firstScore}/100). Ajustei ${rodada.corrected.length > 1 ? 'os slides' : 'o slide'} ${lista} com base nela. ${desfecho}*\n`,
             );
           }
+          if (rodada.reverted) {
+            ws.token(
+              sessionId,
+              `\n\n*A revisão reprovou a primeira versão (nota ${rodada.firstScore}/100). Tentei ajustar ${rodada.attempted.length > 1 ? 'os slides' : 'o slide'} ${rodada.attempted.map((i) => i + 1).join(', ')}, mas a segunda revisão não melhorou, então mantive a primeira versão.*\n`,
+            );
+          }
           logger.info('Rodada de correção do revisor', {
             brandSlug: brand.slug,
             notaInicial: rodada.firstScore,
+            // A primeira revisão some quando a segunda a substitui: fica aqui para comparar desvio a desvio.
+            desviosIniciais: rodada.firstDeviations.map((d) => `${d.slideIndex + 1}:${d.severity}`),
             corrigidos: rodada.corrected.map((i) => i + 1),
+            desfeita: rodada.reverted,
             notaFinal: reviewResult.score,
             aprovado: reviewResult.approved,
             segundaRevisaoFalhou: rodada.reReviewFailed,
@@ -1239,7 +1248,7 @@ async function runPipelineInner(
       // salva como rascunho, com a reprovação na porta de final (ver o salvamento abaixo).
       if (reviewResult && !reviewResult.approved) {
         const deviationsText = (reviewResult.deviations ?? [])
-          .map((d) => `- [${d.severity}] Slide ${d.slideIndex + 1}: ${d.description}${d.fix ? ` → ${d.fix}` : ''}`)
+          .map((d) => `- [${d.severity}] ${d.slideIndex >= 0 ? `Slide ${d.slideIndex + 1}` : 'Geral'}: ${d.description}${d.fix ? ` → ${d.fix}` : ''}`)
           .join('\n');
         ws.token(
           sessionId,
