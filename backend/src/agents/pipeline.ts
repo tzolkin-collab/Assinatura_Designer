@@ -30,6 +30,7 @@ import { executeTool } from './tools/index.js';
 import { runPlanner, MAX_SLIDES, type SlideSkeletonItem } from './planner/index.js';
 import { runHtmlReviewer } from './reviewer/index.js';
 import { runReviewCorrectionRound } from './reviewer/correctionRound.js';
+import { withScreenBrief } from '../design/briefScreens.js';
 import type { ReviewResult } from './reviewer/index.js';
 import { editHtmlSlide, generateHtmlDesignBatched, type HtmlDesignSlide } from '../design/htmlDesign.js';
 import { deriveDeckName } from '../design/deckName.js';
@@ -1133,7 +1134,7 @@ async function runPipelineInner(
           const rodada = await runReviewCorrectionRound({
             slides: design.slides,
             review: reviewResult,
-            editSlide: (slide, instruction) => corrigir(slide, instruction),
+            editSlide: (slide, instruction, i) => corrigir(slide, withScreenBrief(instruction, brief, i + 1)),
             // A correção visual não pode estragar o texto aprovado que a conferência já acertou.
             acceptEdit: (antes, depois, i) =>
               !confereTexto || i < textOffset || pesoTexto(depois.html, i) <= pesoTexto(antes.html, i),

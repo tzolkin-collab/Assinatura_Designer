@@ -4,6 +4,7 @@ import { stripCodeFences } from '../../infra/jsonHelper.js';
 import { generateWithRetry } from '../../ai/geminiRetry.js';
 import { logger } from '../../infra/logger.js';
 import type { DesignFormat } from '../../design/canvasSize.js';
+import { capBrief } from '../../design/briefScreens.js';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -250,7 +251,7 @@ ${end === target ? `3. O slide ${target} é o encerramento/CTA (closing).` : '3.
 6. Retorne SÓ o array JSON dos ${end - start} itens.${copyBlock.rules}
 
 ## Briefing do usuário:
-${params.brief.slice(0, 4000)}
+${capBrief(params.brief)}
 
 ## Contexto da marca:
 ${params.brandContext.slice(0, 1500)}

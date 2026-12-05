@@ -10,6 +10,7 @@ import type { DeckMotionSpec } from './types.js';
 import type { DesignFormat } from './canvasSize.js';
 import { isRecord } from '../infra/utils.js';
 import { logger } from '../infra/logger.js';
+import { briefForBatch } from './briefScreens.js';
 
 export interface HtmlDesignSlide {
   html: string;
@@ -628,6 +629,11 @@ tempo, medidor, seta de fluxo), desenhe <svg> INLINE no próprio HTML, com viewB
 fixos. É o caminho certo — não peça imagem para isso. Formas simples e poucas cores; não tente
 desenhar letra, logotipo ou figura realista em SVG, que sai deformado.
 
+BRIEFING TELA A TELA VENCE ESTE PROMPT: quando o pedido trouxer "COMPOSIÇÃO PEDIDA" para um slide,
+desenhe aquela composição (fundo, divisão, elementos, o que evitar). O catálogo abaixo e as preferências
+genéricas deste prompt (gradientes, fundos vibrantes, faixa de fecho, preencher o quadro) valem só onde
+o briefing não disse nada. Não acrescente faixa, caixa, selo ou gradiente que o bloco do slide não pede.
+
 COMPONENTES ESTRUTURAIS (o vocabulário para slide sem foto):
 Todo slide de conteúdo deve ter UM componente que codifique a LÓGICA do que está sendo dito. Escolha
 pelo tipo de conteúdo, não por variedade. Todos são HTML+CSS puro — sem imagem, sem SVG externo.
@@ -661,6 +667,16 @@ COESÃO: mantenha a MESMA direção de arte dos slides anteriores, mas VARIE o l
 
 PROIBIDO: <script>, <iframe>, handlers on*, conteúdo genérico, placeholders, texto ilegível.
 PROIBIDO TERMINANTEMENTE: data: URLs ou base64 inline em <img>/background/CSS. Imagens SOMENTE por URL https real.`;
+}
+
+/** Número de cada slide do lote no deck (o `order` do roteiro; sem roteiro, a posição). */
+function batchSlideNumbers(input: GenerateHtmlDesignInput, startIndex: number, endIndex: number): number[] {
+  const nums: number[] = [];
+  for (let i = startIndex; i < endIndex; i++) {
+    const order = input.skeleton?.[i]?.order;
+    nums.push(typeof order === 'number' && Number.isInteger(order) && order > 0 ? order : i + 1);
+  }
+  return nums;
 }
 
 function buildBatchUserPrompt(
@@ -722,8 +738,7 @@ ${learnedPreferencesBlock(b.learnedPreferences)}
 ${skeletonPrompt}
 ${renderStyleBible(bible)}${refBlock}
 
-Briefing:
-${input.prompt.slice(0, 6000)}
+${briefForBatch(input.prompt, batchSlideNumbers(input, startIndex, endIndex))}
 ${advice.length ? `\n${pipelineAdviceBlock(advice)}\n` : ''}
 Gere os slides de ${startIndex + 1} a ${endIndex} (${input.width}x${input.height}px) como array "slides" de objetos {html, css}. Copy final real em português.`;
 }
