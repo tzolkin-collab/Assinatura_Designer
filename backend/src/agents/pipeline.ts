@@ -7,9 +7,11 @@ import { ws } from '../infra/websocket.js';
 import { buildBrandContextSummary, resolveBrandContext } from '../brand/brandContext.js';
 import {
   buildPipelineBrainContext,
+  checkApprovedText,
   correctTextDivergences,
   fontSubstitutionNotice,
   computeFinalGate,
+  reviewRejectionBlock,
   formatTextConflict,
   extractOverflowSlides,
   hasApprovedText,
@@ -27,6 +29,8 @@ import type { TextIssue } from '../designerBrain/index.js';
 import { executeTool } from './tools/index.js';
 import { runPlanner, MAX_SLIDES, type SlideSkeletonItem } from './planner/index.js';
 import { runHtmlReviewer } from './reviewer/index.js';
+import { runReviewCorrectionRound } from './reviewer/correctionRound.js';
+import { withScreenBrief } from '../design/briefScreens.js';
 import type { ReviewResult } from './reviewer/index.js';
 import { editHtmlSlide, generateHtmlDesignBatched, type HtmlDesignSlide } from '../design/htmlDesign.js';
 import { deriveDeckName } from '../design/deckName.js';
@@ -424,6 +428,8 @@ async function runPipelineInner(
     }
   };
   let reviewResult: ReviewResult | null = null;
+  // O revisor falhou e o fail-safe aprovou: a peça segue, mas a pessoa precisa saber que ninguém a revisou.
+  let reviewUnavailable = false;
   let researchedRefs: VisualRef[] = [];
   let researchSummary = '';
 
@@ -945,47 +951,49 @@ async function runPipelineInner(
       const textoSemCopiaPorSlide = designerBrainOn && !geradosDaCopia.some((item) => item.copy?.trim());
       let textIssuesLeft: TextIssue[] = [];
       let textSlidesFixed = 0;
+      // Edição de UM slide pelo artista: usada pela correção do texto aprovado e pela rodada de
+      // correção depois do revisor.
+      const corrigir = async (slide: { html: string; css?: string }, instruction: string): Promise<{ html: string; css?: string }> => {
+        await checkCancelled();
+        return editHtmlSlide(
+          async (systemInstruction, userPrompt) => {
+            const response = await generateWithRetry(getGeminiClient(), {
+              model: preferredModel,
+              contents: userPrompt,
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                maxOutputTokens: 16384,
+                ...(config.geminiThinkingBudget >= 0 ? { thinkingConfig: { thinkingBudget: config.geminiThinkingBudget } } : {}),
+              },
+            }, preferredModel);
+            return response.text ?? '{}';
+          },
+          {
+            slide,
+            instruction,
+            brand: {
+              name: brand.name,
+              colors: identity.colors,
+              primaryFonts: identity.primaryFonts,
+              ownFonts,
+              guidelines: brand.guidelines ?? undefined,
+              // Com o cérebro ligado as camadas já estão no contexto; ele é a memória do projeto.
+              agentPrompt: brandContext,
+            },
+            width: design.width,
+            height: design.height,
+            isolate: true,
+          },
+          extractJsonObject,
+        );
+      };
       if (textoSemCopiaPorSlide) {
         // Sem a copy distribuída por slide (o planner falhou e caiu no esqueleto genérico) não
         // há como conferir slide a slide: pular com aviso é melhor que acusar o deck inteiro.
         logger.warn('Cérebro ligado, mas o roteiro não distribuiu a copy por slide: checagem de texto pulada', { brandSlug: brand.slug });
       } else if (designerBrainOn && !stop.interruption) {
         ws.progress(sessionId, 83, 'Conferindo o texto com o aprovado...');
-        const corrigir = async (slide: { html: string; css?: string }, instruction: string): Promise<{ html: string; css?: string }> => {
-          await checkCancelled();
-          return editHtmlSlide(
-            async (systemInstruction, userPrompt) => {
-              const response = await generateWithRetry(getGeminiClient(), {
-                model: preferredModel,
-                contents: userPrompt,
-                config: {
-                  systemInstruction,
-                  responseMimeType: 'application/json',
-                  maxOutputTokens: 16384,
-                  ...(config.geminiThinkingBudget >= 0 ? { thinkingConfig: { thinkingBudget: config.geminiThinkingBudget } } : {}),
-                },
-              }, preferredModel);
-              return response.text ?? '{}';
-            },
-            {
-              slide,
-              instruction,
-              brand: {
-                name: brand.name,
-                colors: identity.colors,
-                primaryFonts: identity.primaryFonts,
-                ownFonts,
-                guidelines: brand.guidelines ?? undefined,
-                // Com o cérebro ligado as camadas já estão no contexto; ele é a memória do projeto.
-                agentPrompt: brandContext,
-              },
-              width: design.width,
-              height: design.height,
-              isolate: true,
-            },
-            extractJsonObject,
-          );
-        };
         const resultado = await correctTextDivergences({
           approved: geradosDaCopia.map((item) => item.copy),
           slides: design.slides,
@@ -1104,9 +1112,81 @@ async function runPipelineInner(
         // para não travar a entrega.
         try {
           reviewResult = await runHtmlReviewer(design, brandContext, reviewerBrief);
+          // Fail-safe interno do revisor (nada renderizou ou o modelo falhou): aprovado sem ninguém ver.
+          if (reviewResult.unavailable) reviewUnavailable = true;
         } catch (reviewErr) {
           logger.error('Reviewer HTML falhou; aprovando por segurança (fail-safe)', { error: (reviewErr as Error).message });
           reviewResult = { approved: true, score: 75, deviations: [], feedback: 'Revisão automática indisponível', correctionInstructions: undefined };
+          reviewUnavailable = true;
+        }
+
+        // Rodada de correção: o revisor reprovou → os slides com problema grave voltam ao artista
+        // uma vez, com a correção que ele mesmo escreveu, e o deck é revisado de novo vendo esses
+        // slides. Uma rodada só; o que seguir reprovado vai para a pessoa como rascunho.
+        if (config.reviewCorrectionRound && !reviewUnavailable && !reviewResult.approved && design.slides.length > 0) {
+          ws.progress(sessionId, 87, 'Corrigindo o que a revisão apontou...');
+          const textOffset = params.resumeFromStyleProof ? 1 : 0;
+          const confereTexto = designerBrainOn && !textoSemCopiaPorSlide;
+          const pesoTexto = (html: string, i: number): number => {
+            const issue = checkApprovedText([geradosDaCopia[i - textOffset]?.copy], [html], i)[0];
+            return issue ? (issue.missingCount ?? issue.missing.length) + (issue.extraCount ?? issue.extra.length) : 0;
+          };
+          const rodada = await runReviewCorrectionRound({
+            slides: design.slides,
+            review: reviewResult,
+            editSlide: (slide, instruction, i) => corrigir(slide, withScreenBrief(instruction, brief, i + 1)),
+            // A correção visual não pode estragar o texto aprovado que a conferência já acertou.
+            acceptEdit: (antes, depois, i) =>
+              !confereTexto || i < textOffset || pesoTexto(depois.html, i) <= pesoTexto(antes.html, i),
+            reReview: async (slides, mustSee) => {
+              await checkCancelled();
+              ws.progress(sessionId, 89, 'Revisando de novo...');
+              const segunda = await runHtmlReviewer({ ...design, slides }, brandContext, reviewerBrief, { mustSee });
+              // Aprovação "por segurança" não vale como veredito da correção: ninguém viu os slides novos.
+              if (segunda.unavailable) throw new Error('segunda revisão indisponível');
+              return segunda;
+            },
+            isFatal: (err) => (err as Error)?.message === 'Generation cancelled by user',
+          });
+          if (rodada.corrected.length > 0) {
+            design.slides = photoRuleOn
+              ? rodada.slides.map((slide, i) => (rodada.corrected.includes(i) ? { ...slide, html: normalizeEmptyPhotoSlots(slide.html) } : slide))
+              : rodada.slides;
+            reviewResult = rodada.review;
+            if (textIssuesLeft.length > 0 && confereTexto) {
+              textIssuesLeft = checkApprovedText(
+                geradosDaCopia.map((item) => item.copy),
+                design.slides.slice(textOffset).map((slide) => slide.html),
+                textOffset,
+              );
+            }
+            currentPages = await executeTool('set_design', { pages: [{ ...content, slides: design.slides }] }, sessionId, currentPages);
+            const lista = rodada.corrected.map((i) => i + 1).join(', ');
+            const desfecho = rodada.reReviewFailed
+              ? 'A segunda revisão não rodou, então a peça segue como reprovada.'
+              : `Na segunda revisão a nota foi ${reviewResult.score}/100${reviewResult.approved ? ' e a peça foi aprovada.' : '.'}`;
+            ws.token(
+              sessionId,
+              `\n\n*A revisão reprovou a primeira versão (nota ${rodada.firstScore}/100). Ajustei ${rodada.corrected.length > 1 ? 'os slides' : 'o slide'} ${lista} com base nela. ${desfecho}*\n`,
+            );
+          }
+          if (rodada.reverted) {
+            ws.token(
+              sessionId,
+              `\n\n*A revisão reprovou a primeira versão (nota ${rodada.firstScore}/100). Tentei ajustar ${rodada.attempted.length > 1 ? 'os slides' : 'o slide'} ${rodada.attempted.map((i) => i + 1).join(', ')}, mas a segunda revisão não melhorou, então mantive a primeira versão.*\n`,
+            );
+          }
+          logger.info('Rodada de correção do revisor', {
+            brandSlug: brand.slug,
+            notaInicial: rodada.firstScore,
+            // A primeira revisão some quando a segunda a substitui: fica aqui para comparar desvio a desvio.
+            desviosIniciais: rodada.firstDeviations.map((d) => `${d.slideIndex + 1}:${d.severity}`),
+            corrigidos: rodada.corrected.map((i) => i + 1),
+            desfeita: rodada.reverted,
+            notaFinal: reviewResult.score,
+            aprovado: reviewResult.approved,
+            segundaRevisaoFalhou: rodada.reReviewFailed,
+          });
         }
 
         // Conferência medida: o revisor vê uma amostra e dá uma nota; isto mede TODOS os slides no
@@ -1165,14 +1245,15 @@ async function runPipelineInner(
       }
 
       // Sem auto-regeneração: se o revisor não aprovou, mantemos ESTE design e
-      // mostramos a análise para o usuário decidir o próximo passo no chat.
+      // mostramos a análise para o usuário decidir o próximo passo no chat. A peça é
+      // salva como rascunho, com a reprovação na porta de final (ver o salvamento abaixo).
       if (reviewResult && !reviewResult.approved) {
         const deviationsText = (reviewResult.deviations ?? [])
-          .map((d) => `- [${d.severity}] Slide ${d.slideIndex + 1}: ${d.description}${d.fix ? ` → ${d.fix}` : ''}`)
+          .map((d) => `- [${d.severity}] ${d.slideIndex >= 0 ? `Slide ${d.slideIndex + 1}` : 'Geral'}: ${d.description}${d.fix ? ` → ${d.fix}` : ''}`)
           .join('\n');
         ws.token(
           sessionId,
-          `\n\n**Análise do revisor (score ${reviewResult.score}/100):** ${reviewResult.feedback}\n${deviationsText ? `\n${deviationsText}\n` : ''}\n*Mantive este design como está. Me diga se quer que eu ajuste algo específico ou refaça do zero.*\n`,
+          `\n\n**Análise do revisor (score ${reviewResult.score}/100):** ${reviewResult.feedback}\n${deviationsText ? `\n${deviationsText}\n` : ''}\n*Salvei este design como rascunho. Aprove para marcá-lo como pronto, ou me diga o que ajustar ou se prefere que eu refaça do zero.*\n`,
         );
       }
 
@@ -1303,18 +1384,27 @@ ${aviso}
     delete contentToSave.slides;
 
     // Porta de "final" (§2, §4.1, §13): pendências objetivas e o que impede a entrega. É gravada pelo
-    // servidor; publicar e exportar a conferem. Só marcas com o cérebro ligado têm porta.
-    if (designerBrainOn) {
-      const overflowSlides = extractOverflowSlides(reviewResult?.deviations);
-      const gate = computeFinalGate({
-        hasInReview: copy?.hasInReview ?? false,
-        textConflicts: (copy?.conflicts ?? []).map(formatTextConflict),
-        requestedCount,
-        generatedCount: Array.isArray(envelope.slides) ? envelope.slides.length : slideCount,
-        fontNotice: fontNoticeText,
-        brainPending,
-        overflowSlides,
-      });
+    // servidor; publicar e exportar a conferem. As pendências do cérebro só valem para marcas com o
+    // cérebro ligado; a reprovação do revisor vale para qualquer marca.
+    const reviewRejected = reviewResult !== null && !reviewResult.approved;
+    const reviewRejection = reviewRejected
+      ? reviewRejectionBlock(reviewResult?.score, reviewResult?.deviations ?? [])
+      : undefined;
+    const generatedCount = Array.isArray(envelope.slides) ? envelope.slides.length : slideCount;
+    if (designerBrainOn || reviewRejection || reviewUnavailable) {
+      const gate = computeFinalGate(designerBrainOn
+        ? {
+            hasInReview: copy?.hasInReview ?? false,
+            textConflicts: (copy?.conflicts ?? []).map(formatTextConflict),
+            requestedCount,
+            generatedCount,
+            fontNotice: fontNoticeText,
+            brainPending,
+            overflowSlides: extractOverflowSlides(reviewResult?.deviations),
+            reviewRejection,
+            reviewUnavailable,
+          }
+        : { hasInReview: false, generatedCount, reviewRejection, reviewUnavailable });
       if (gate.blocking.length > 0 || gate.notes.length > 0) {
         contentToSave.finalGate = gate;
         if (currentPages[0] && typeof currentPages[0] === 'object') {
@@ -1348,7 +1438,8 @@ ${aviso}
     await prisma.post.update({
       where: { id: postId },
       data: {
-        status: 'READY',
+        // Reprovada pelo revisor não é "Pronto": fica rascunho até a pessoa aprovar (review:approve).
+        status: reviewRejected ? 'DRAFT' : 'READY',
         content: contentToSave as Prisma.InputJsonValue,
       },
     });

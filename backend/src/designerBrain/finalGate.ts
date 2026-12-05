@@ -29,7 +29,39 @@ export interface FinalGateInput {
   overflowSlides?: number[];
   /** Aviso pronto de overflow/estouro de texto (alternativa a overflowSlides). */
   overflowNotice?: string | null;
+  /** O revisor reprovou a peça: frase pronta de `reviewRejectionBlock`. Impede a entrega. */
+  reviewRejection?: string;
+  /** O revisor não rodou (falhou e a pipeline seguiu): só aviso. */
+  reviewUnavailable?: boolean;
 }
+
+// ── Reprovação do revisor ───────────────────────────────────────────────────────
+// Até 04/12/2026 a peça que o revisor reprovava era salva como READY ("Pronto" na galeria), com a
+// análise só no chat. No deck da Solace ele deu nota 45 e listou foto proibida, fundo trocado e
+// composições ignoradas, e a peça saiu como pronta. Agora a reprovação vira pendência que impede a
+// entrega até a pessoa aprovar no chat (review:approve) ou confirmar "entregar mesmo assim".
+export const REVIEW_REJECTION_PREFIX = 'A revisão automática reprovou a peça';
+
+/** Frase da pendência: nota e onde estão os problemas graves (ou, sem graves, todos). */
+export function reviewRejectionBlock(
+  score: number | undefined,
+  deviations: ReadonlyArray<{ severity?: string; slideIndex: number }>,
+): string {
+  const graves = deviations.filter((d) => d.severity === 'critical' || d.severity === 'major');
+  const base = graves.length > 0 ? graves : deviations;
+  const slides = [...new Set(base.filter((d) => d.slideIndex >= 0).map((d) => d.slideIndex + 1))].sort((a, b) => a - b);
+  const nota = typeof score === 'number' ? ` (nota ${score}/100)` : '';
+  const onde = slides.length === 0 ? '' : slides.length === 1 ? `, no slide ${slides[0]}` : `, nos slides ${slides.join(', ')}`;
+  const qtd = graves.length > 0 ? `${graves.length} problema(s) grave(s)${onde}` : `problemas${onde}`;
+  return `${REVIEW_REJECTION_PREFIX}${nota}: ${qtd}. Ajuste pelo chat ou aprove a peça como está.`;
+}
+
+/** Tira da porta a reprovação do revisor (a pessoa aprovou a peça). As outras pendências ficam. */
+export function withoutReviewRejection(gate: FinalGate): FinalGate {
+  return { blocking: gate.blocking.filter((b) => !b.startsWith(REVIEW_REJECTION_PREFIX)), notes: gate.notes };
+}
+
+export const REVIEW_UNAVAILABLE_NOTE = 'A revisão automática não rodou nesta peça: confira as telas antes de entregar.';
 
 /** Formata a nota de decisão editorial quando o texto não coube com folga (§3.1 item 6, §7.1). */
 export function formatOverflowNotice(slideNumbers: number[]): string {
@@ -69,6 +101,8 @@ export function computeFinalGate(input: FinalGateInput): FinalGate {
   } else if (input.overflowNotice) {
     notes.push(input.overflowNotice);
   }
+  if (input.reviewRejection) blocking.push(input.reviewRejection);
+  if (input.reviewUnavailable) notes.push(REVIEW_UNAVAILABLE_NOTE);
 
   return { blocking, notes };
 }
@@ -83,6 +117,20 @@ export function readFinalGate(content: unknown): FinalGate | null {
   const blocking = strings(gate.blocking);
   const notes = strings(gate.notes);
   return blocking.length === 0 && notes.length === 0 ? null : { blocking, notes };
+}
+
+/**
+ * Conteúdo depois que a pessoa aprova a peça no chat: a reprovação do revisor sai da porta e as
+ * outras pendências (texto em revisão, contagem de telas) ficam. Sem nada sobrando, a porta some.
+ * Devolve `null` quando não havia reprovação gravada, para quem chama não regravar à toa.
+ */
+export function clearReviewRejection<T>(content: T): T | null {
+  const gate = readFinalGate(content);
+  if (!gate || !gate.blocking.some((b) => b.startsWith(REVIEW_REJECTION_PREFIX))) return null;
+  const next = withoutReviewRejection(gate);
+  const { finalGate: _old, ...rest } = content as Record<string, unknown>;
+  const empty = next.blocking.length === 0 && next.notes.length === 0;
+  return (empty ? rest : { ...rest, finalGate: next }) as T;
 }
 
 /** A peça pode sair como entrega? Sem porta gravada (peça antiga, outra marca), pode. */

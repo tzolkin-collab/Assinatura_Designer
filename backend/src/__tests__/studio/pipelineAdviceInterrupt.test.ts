@@ -15,6 +15,9 @@ const h = vi.hoisted(() => {
     onModelCall: null as null | ((n: number) => Promise<void> | void),
     reviewerBriefs: [] as string[],
     reviewerDeviations: [] as any[],
+    reviewerVerdicts: [] as any[],
+    reviewerMustSee: [] as any[],
+    editReplies: false,
     measuredIssues: [] as any[],
     onReviewer: null as null | (() => Promise<void> | void),
     onImages: null as null | (() => Promise<void> | void),
@@ -91,9 +94,12 @@ vi.mock('../../agents/planner/index.js', () => ({
 }));
 
 vi.mock('../../agents/reviewer/index.js', () => ({
-  runHtmlReviewer: vi.fn(async (_design: unknown, _ctx: string, brief: string) => {
+  runHtmlReviewer: vi.fn(async (_design: unknown, _ctx: string, brief: string, options?: { mustSee?: number[] }) => {
     h.reviewerBriefs.push(brief);
+    h.reviewerMustSee.push(options?.mustSee);
     await h.onReviewer?.();
+    const fila = h.reviewerVerdicts.shift();
+    if (fila) return fila;
     return { approved: true, score: 90, deviations: h.reviewerDeviations ?? [], feedback: 'ok' };
   }),
 }));
@@ -133,6 +139,11 @@ vi.mock('../../ai/geminiRetry.js', () => ({
     h.prompts.push({ start, user, sys: String(opts.config?.systemInstruction ?? '') });
     h.modelCalls++;
     await h.onModelCall?.(h.modelCalls);
+    // Edição de um slide (correção): devolve o mesmo texto com uma marca, para o teste ver a troca.
+    if (h.editReplies && String(opts.config?.systemInstruction ?? '').includes('editando UM slide')) {
+      const n = user.match(/Slide (\d+)/)?.[1] ?? '0';
+      return { text: JSON.stringify({ html: `<div data-corrigido="1">Slide ${n}</div>`, css: '' }), candidates: [{ finishReason: 'STOP' }] };
+    }
     return {
       text: JSON.stringify({
         reasoning: 'direção', fonts: ['Inter'],
@@ -200,6 +211,9 @@ beforeEach(() => {
   h.contentsSeen.length = 0;
   h.reviewerBriefs.length = 0;
   h.reviewerDeviations = [];
+  h.reviewerVerdicts = [];
+  h.reviewerMustSee = [];
+  h.editReplies = false;
   h.measuredIssues = [];
   h.closedRuns.length = 0;
   h.postUpdates.length = 0;
@@ -1226,5 +1240,70 @@ describe('pergunta ativa ao fim da geração', () => {
     expect(h.session.activeQuestion).toMatchObject({ source: 'system', allowSkip: false });
     const estado = wsOf('sessionState').at(-1)!.args[1];
     expect(estado.activeQuestion).toMatchObject({ id: h.session.activeQuestion.id, source: 'system' });
+  });
+});
+
+describe('rodada de correção depois do revisor', () => {
+  const grave = { type: 'visual', severity: 'critical', slideIndex: 2, description: 'foto de outra pessoa', fix: 'deixar o espaço de foto vazio' };
+
+  // Roteiro próprio: suítes anteriores deixam o planner com outro mock. A copy "Slide N" confere com o
+  // que o artista do harness escreve, então a conferência de texto não interfere na correção visual.
+  beforeEach(() => {
+    h.slideCount = 6;
+    vi.mocked(runPlanner).mockReset();
+    vi.mocked(runPlanner).mockResolvedValue(Array.from({ length: 6 }, (_, i) => ({
+      title: `Slide ${i + 1}`, goal: 'Objetivo', layout_type: 'content-split', order: i + 1, copy: `Slide ${i + 1}`,
+    })) as never);
+  });
+
+  it('revisor reprova → o slide grave volta ao artista, a segunda revisão vê o slide e aprova → peça pronta', async () => {
+    h.editReplies = true;
+    h.reviewerVerdicts = [
+      { approved: false, score: 45, deviations: [grave], feedback: 'reprovado' },
+      { approved: true, score: 86, deviations: [], feedback: 'agora sim' },
+    ];
+
+    await rodar();
+
+    expect(h.reviewerBriefs).toHaveLength(2);
+    expect(h.reviewerMustSee[1]).toEqual([2]);
+    const salvo = h.synced.at(-1)!.content.slides;
+    expect(salvo[2].html).toContain('data-corrigido');
+    expect(salvo[3].html).not.toContain('data-corrigido');
+    const final = h.postUpdates.at(-1)!;
+    expect(final.data.status).toBe('READY');
+    const conversa = wsOf('token').map((c) => String(c.args[1])).join('');
+    expect(conversa).toContain('nota 45/100');
+    expect(conversa).toContain('Ajustei o slide 3');
+    expect(conversa).toContain('86/100');
+  });
+
+  it('segue reprovada depois da correção → rascunho, sem terceira revisão', async () => {
+    h.editReplies = true;
+    h.reviewerVerdicts = [
+      { approved: false, score: 45, deviations: [grave], feedback: 'reprovado' },
+      { approved: false, score: 60, deviations: [{ ...grave, severity: 'major' }], feedback: 'melhorou, mas não' },
+    ];
+
+    await rodar();
+
+    expect(h.reviewerBriefs).toHaveLength(2);
+    expect(h.postUpdates.at(-1)!.data.status).toBe('DRAFT');
+  });
+
+  it('desligada por REVIEW_CORRECTION_ROUND=off: reprovação vai direto para a pessoa', async () => {
+    const antes = config.reviewCorrectionRound;
+    config.reviewCorrectionRound = false;
+    try {
+      h.editReplies = true;
+      h.reviewerVerdicts = [{ approved: false, score: 45, deviations: [grave], feedback: 'reprovado' }];
+
+      await rodar();
+
+      expect(h.reviewerBriefs).toHaveLength(1);
+      expect(h.postUpdates.at(-1)!.data.status).toBe('DRAFT');
+    } finally {
+      config.reviewCorrectionRound = antes;
+    }
   });
 });

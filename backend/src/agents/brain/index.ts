@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import { config } from '../../config.js';
 import { getGeminiClient } from '../../ai/geminiClient.js';
 import { resolveLibraryBrandIds } from '../../brand/libraryBrands.js';
@@ -39,7 +40,7 @@ import { uploadChatAttachments, stripUploadedBase64 } from '../../studio/chatAtt
 import { buildBrainSystemPrompt } from './prompts.js';
 import { parseFontRefs } from '../../brand/customFonts.js';
 import { COPY_MIN_CHARS, dropStrayTagFragments, isPastedCopy } from './chatInput.js';
-import { BRIEF_MESSAGE_SEPARATOR, briefForBrain, isBrainActiveForBrand, parseCopyBlocks } from '../../designerBrain/index.js';
+import { BRIEF_MESSAGE_SEPARATOR, briefForBrain, clearReviewRejection, isBrainActiveForBrand, parseCopyBlocks } from '../../designerBrain/index.js';
 import prisma from '../../infra/prisma.js';
 import { executeTool } from '../tools/index.js';
 import { mergeSlidesIntoPost, persistPostContent } from '../../design/postHelper.js';
@@ -465,7 +466,39 @@ export function initBrainHandlers(): void {
   });
 
   // Aprovação manual do resultado
-  onWsMessage('review:approve', async (sessionId) => {
+  onWsMessage('review:approve', async (sessionId, userId) => {
+    const session = await getSession(sessionId);
+    // Mesmo controle do decline: aprovar agora muda o status do post.
+    if (session && userId && session.userId && session.userId !== userId) return;
+
+    // Revisor reprovou → a pipeline salvou como rascunho com a reprovação na porta final.
+    // Aprovar é a pessoa assumir a peça: a reprovação sai e o post vira pronto. As outras
+    // pendências da porta (texto em revisão etc.) continuam valendo.
+    try {
+      const postRow = await prisma.post.findFirst({
+        where: { content: { path: ['sessionId'], equals: sessionId } },
+        select: { id: true, status: true, content: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      const cleared = postRow ? clearReviewRejection(postRow.content) : null;
+      if (postRow && cleared !== null) {
+        await prisma.post.update({
+          where: { id: postRow.id },
+          data: {
+            content: cleared as Prisma.InputJsonValue,
+            ...(postRow.status === 'DRAFT' ? { status: 'READY' as const } : {}),
+          },
+        });
+        const page = session?.currentDesign?.[0];
+        const clearedPage = page ? clearReviewRejection(page) : null;
+        if (clearedPage) {
+          await updateSession(sessionId, { currentDesign: [clearedPage, ...(session?.currentDesign ?? []).slice(1)] });
+        }
+      }
+    } catch (err) {
+      logger.warn('[review:approve] não consegui tirar a reprovação do post', { sessionId, error: (err as Error).message });
+    }
+
     // Limpa o pendingReview junto: a decisão foi tomada, as deviations guardadas
     // não podem vazar para um decline FUTURO de um deck diferente.
     await updateSession(sessionId, { phase: 'done', activeQuestion: null, pendingReview: null });
@@ -550,8 +583,18 @@ export function initBrainHandlers(): void {
         const resultado = await applySlideEdits(sessionId, session, JSON.stringify({ edits }));
         if (resultado.outcome === 'editado') {
           const slides = [...new Set(edits.map((e) => e.index + 1))].sort((a, b) => a - b).join(', ');
-          narrar(sessionId, `\n\nAjustei os slides ${slides} com base na revisão e mantive o resto do design intacto.`);
+          // Peça salva como rascunho pela reprovação do revisor: o ajuste não passou por outra revisão,
+          // então ela segue rascunho, e o cartão Aprovar/Refazer volta para a pessoa decidir de novo.
+          const aindaReprovada = clearReviewRejection(postRow?.content) !== null;
+          narrar(
+            sessionId,
+            `\n\nAjustei os slides ${slides} com base na revisão e mantive o resto do design intacto.` +
+              (aindaReprovada ? ' A peça segue como rascunho: confira e aprove para marcá-la como pronta.' : ''),
+          );
           await updateSession(sessionId, { pendingReview: null });
+          if (aindaReprovada) {
+            ws.notify(sessionId, { kind: 'needs_review', message: `Ajustei os slides ${slides}. Confira e aprove.`, sessionId });
+          }
           return;
         }
         if (resultado.outcome === 'falhou') {

@@ -21,7 +21,7 @@ vi.mock('../../media/unsplash', () => ({
   searchUnsplashPhoto: vi.fn(async () => null),
 }));
 
-import { resolveSlideImages, resolveImageCandidateDecisions, shouldPreferUnsplashForCost } from '../../media/imageResolver';
+import { resolveSlideImages, resolveImageCandidateDecisions, shouldPreferUnsplashForCost, isReservedPhotoAreaHint } from '../../media/imageResolver';
 import { redis } from '../../infra/redis';
 import { config } from '../../config';
 import { generateWithRetry } from '../../ai/geminiRetry';
@@ -500,5 +500,77 @@ describe('shouldPreferUnsplashForCost', () => {
     });
 
     await expect(shouldPreferUnsplashForCost('amanda-coelho')).resolves.toBe(false);
+  });
+});
+
+// Caso real de 04/12/2026 (deck da Solace, marca Amanda Coelho): o briefing pedia só o ESPAÇO de uma
+// foto que entraria depois, e a decisão de reuso pôs o retrato da Amanda na capa da participante.
+const SOLACE_HINT = 'Área reservada para foto autorizada de Jaqueline Guerra ou imagem real da marca Solace';
+
+describe('isReservedPhotoAreaHint', () => {
+  it.each([
+    SOLACE_HINT,
+    'Foto autorizada da participante, a inserir manualmente depois',
+    'Moldura para receber foto futura da cliente',
+    'Espaço para inserir a fotografia do produto real',
+    'Imagem real da marca que será inserida pela equipe',
+    'placeholder de foto',
+  ])('barra: %s', (hint) => {
+    expect(isReservedPhotoAreaHint(hint)).toBe(true);
+  });
+
+  it.each([
+    'Foto da Amanda no palco, com área reservada à direita para o título',
+    'Pessoa sorrindo segurando o produto',
+    'Foto do produto que depois será lançado',
+    'Retrato editorial em preto e branco',
+    'Equipe reunida em escritório claro',
+  ])('não barra: %s', (hint) => {
+    expect(isReservedPhotoAreaHint(hint)).toBe(false);
+  });
+});
+
+describe('resolveSlideImages — área de foto reservada', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.asset.findMany.mockResolvedValue([
+      { url: 'https://cdn.example.com/amanda-retrato.jpg', name: 'Foto real — retrato-sentada-na-banqueta.jpg', tags: ['retrato', 'foto-real'] },
+    ]);
+    vi.stubGlobal('fetch', vi.fn(async () => fakeImageResponse()));
+  });
+
+  it('não procura nem gera imagem para o espaço reservado, mesmo com um retrato na biblioteca', async () => {
+    // Se a decisão rodasse, o modelo "acharia" o retrato — foi o que aconteceu em produção.
+    (generateWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue({
+      text: JSON.stringify([{ slideIndex: 1, action: 'reuse', assetUrl: 'https://cdn.example.com/amanda-retrato.jpg', confidence: 'high' }]),
+    });
+
+    const skeleton = skeletonBase([{}, { imageHint: SOLACE_HINT }]);
+    const { resolved, pendingCandidates } = await resolveSlideImages({ ...baseParams, skeleton });
+
+    expect(resolved.size).toBe(0);
+    expect(pendingCandidates).toEqual([]);
+    expect(generateWithRetry).not.toHaveBeenCalled();
+    expect(mockGenerateContent).not.toHaveBeenCalled();
+    expect(prismaMock.asset.create).not.toHaveBeenCalled();
+  });
+
+  it('os outros slides do deck continuam passando pela decisão normalmente', async () => {
+    (generateWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue({
+      text: JSON.stringify([{ slideIndex: 2, action: 'reuse', assetUrl: 'https://cdn.example.com/amanda-retrato.jpg', confidence: 'high' }]),
+    });
+
+    const skeleton = skeletonBase([{}, { imageHint: SOLACE_HINT }, { imageHint: 'Retrato editorial da Amanda Coelho' }]);
+    const { resolved } = await resolveSlideImages({ ...baseParams, brandName: 'Amanda Coelho', skeleton });
+
+    expect(resolved.get(2)).toEqual({ imageUrl: 'https://cdn.example.com/amanda-retrato.jpg' });
+    expect(resolved.has(1)).toBe(false);
+    const prompt = (generateWithRetry as ReturnType<typeof vi.fn>).mock.calls[0]![1].contents[0].parts[0].text as string;
+    expect(prompt).toContain('Slide 2');
+    expect(prompt).not.toContain('Slide 1:');
+    expect(prompt).not.toContain('Jaqueline');
+    // A regra de identidade sabe de quem é a marca, para não recusar as fotos da própria dona.
+    expect(prompt).toContain('Marca: Amanda Coelho');
+    expect(prompt).toContain('PESSOA CERTA OU NADA');
   });
 });

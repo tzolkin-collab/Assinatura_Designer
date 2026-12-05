@@ -158,11 +158,38 @@ Responda APENAS com o prompt em inglês, sem aspas ou introduções.`,
   }
 }
 
+// ── Área reservada para foto que entra depois ───────────────────────────────────
+// O planner também escreve `imageHint` quando o briefing pede só o ESPAÇO de uma foto que alguém vai
+// inserir depois ("área reservada para foto autorizada da participante"). Isso não é pedido de
+// imagem: é pedido de área vazia. Tratado como pedido, a decisão de reuso procurava na biblioteca e
+// achava "uma mulher": medido em 04/12/2026, a capa da Solace saiu com o retrato da Amanda e
+// `alt="Jaqueline Guerra"`, num briefing que dizia "não procurar fotos da Jaqueline". O revisor viu
+// e reprovou, mas a foto já estava na peça. Por isso a trava é aqui, em código, antes do modelo.
+// O slide continua com o hint: o artista desenha o espaço de foto vazio (data-photo-slot).
+const RESERVED_PHOTO_AREA = [
+  // "área reservada para foto", "espaço para receber a imagem", "moldura para inserir fotografia"
+  /\b(area|espaco|moldura|lugar|quadro)\s+(reservad[ao]s?|para\s+(receber|inserir|entrar))\b[^.;]{0,40}\b(foto|imagem|fotografia)/,
+  // "foto ... a inserir", "imagem que será inserida", "foto inserida depois/manualmente"
+  /\b(foto|imagem|fotografia)s?\b[^.;]{0,80}\b(a\s+inserir|a\s+ser\s+(inserid|enviad|fornecid)|sera\s+(inserid|enviad|fornecid|adicionad)|(inserir|inserid[ao]s?|adicionar|adicionad[ao]s?|colocar|colocad[ao]s?)\s+(depois|posteriormente|manualmente|mais\s+tarde)|insercao\s+posterior)/,
+  // "foto futura", "futura imagem"
+  /\b(foto|imagem|fotografia)\s+futura\b|\bfutura\s+(foto|imagem|fotografia)\b/,
+  /\bplaceholder\b/,
+];
+
+const foldText = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** O hint pede só o ESPAÇO de uma foto que vai entrar depois (não uma imagem agora)? */
+export function isReservedPhotoAreaHint(hint: string): boolean {
+  const text = foldText(hint);
+  return RESERVED_PHOTO_AREA.some((re) => re.test(text));
+}
+
 // ── Passo 1: decide reaproveitar, gerar ou pular, para cada slide com imageHint ──
 async function decideImagePlan(
   slidesNeedingImage: Array<{ index: number; title: string; hint: string }>,
   existingAssets: ExistingBrandAsset[],
   allowGeneratedGraphics: boolean,
+  brandName: string,
 ): Promise<ImageDecision[]> {
   if (slidesNeedingImage.length === 0) return [];
 
@@ -184,6 +211,8 @@ async function decideImagePlan(
 
   const prompt = `Você decide, para cada slide abaixo, se a Biblioteca de Mídia da marca já tem uma imagem que SERVE de verdade pra premissa dele, ou se precisa gerar uma nova.
 
+Marca: ${brandName}
+
 ## Slides que pedem imagem:
 ${slidesBlock}
 
@@ -195,6 +224,7 @@ ${assetsBlock}
 1a. ÍCONE NÃO SUBSTITUI FOTO. Esta decisão é só sobre a IMAGEM PRINCIPAL do slide. Se o hint pede foto, cena, produto, pessoa ou ambiente, um ícone NÃO serve como resposta, por mais que o tema combine: um "icon-bar-graph-arrow" não atende "foto de equipe comemorando crescimento". Nesses casos escolha "generate-photo" (ou "skip" se estiver desligado), nunca "reuse".
    ATENÇÃO ao que isto NÃO proíbe: ícone de brandbook usado DENTRO de um componente do layout (selo de card, etapa de processo, marcador de lista) é uso correto e desejável — é o sistema de design da marca. Essa colocação é decidida pelo artista no HTML, não aqui. Não escolha "skip" por medo de ícone; escolha "skip" só quando realmente não há imagem principal a resolver.
 1b. NÃO REPITA O MESMO ASSET no deck. Cada asset pode ser usado em no máximo UM slide. Se o mesmo arquivo parece servir para dois slides, escolha o slide em que ele serve melhor e decida outra coisa para o outro.
+1c. PESSOA CERTA OU NADA. Se o nome da marca (${brandName}) é o nome de uma pessoa, as fotos reais de pessoa nesta biblioteca são dessa pessoa, salvo quando o nome ou as tags do arquivo dizem outra coisa. Se o hint pede OUTRA pessoa (participante, cliente, convidada, aluna), essas fotos NÃO servem, por mais que a cena combine: "retrato de mulher" não é "foto da participante". Reaproveite só se o nome ou as tags do arquivo identificarem exatamente essa pessoa; senão escolha "skip" (nunca "generate-photo": não se inventa foto de uma pessoa real).
 ${allowGeneratedGraphics ? '2. "generate-photo": quando o slide precisa de uma foto/cena realista (produto, pessoa, ambiente) e nada na biblioteca serve de verdade (visualmente).' : '2. Geração de foto está DESLIGADA para esta marca — nunca escolha "generate-photo". Se nada na biblioteca serve, use "skip".'}
 3. Desenho vetorial (ícone, diagrama, gráfico) NÃO se resolve aqui: o artista desenha SVG inline direto no HTML do slide, com CSS. Nunca escolha uma ação de imagem para isso.
 4. "skip": quando não vale a pena gerar (raro — só se o hint for vago demais pra virar prompt de imagem), ou quando a ação necessária está desligada acima.
@@ -540,9 +570,18 @@ export async function resolveSlideImages(params: ResolveSlideImagesParams): Prom
   const results = new Map<number, ResolvedSlideImage>();
   const pendingCandidates: AmbiguousImageCandidate[] = [];
 
-  const slidesNeedingImage = params.skeleton
+  const withHint = params.skeleton
     .map((item, index) => ({ index, title: item.title, hint: item.imageHint }))
     .filter((s): s is { index: number; title: string; hint: string } => typeof s.hint === 'string' && s.hint.trim().length > 0);
+
+  // Área reservada para foto futura não entra na decisão: nem reuso, nem geração (ver isReservedPhotoAreaHint).
+  const reserved = withHint.filter((s) => isReservedPhotoAreaHint(s.hint));
+  if (reserved.length > 0) {
+    logger.info('Slides com área de foto reservada para depois — sem busca nem geração de imagem', {
+      slides: reserved.map((s) => s.index),
+    });
+  }
+  const slidesNeedingImage = withHint.filter((s) => !isReservedPhotoAreaHint(s.hint));
 
   if (slidesNeedingImage.length === 0) return { resolved: results, pendingCandidates };
 
@@ -565,7 +604,7 @@ export async function resolveSlideImages(params: ResolveSlideImagesParams): Prom
 
   const allowGeneratedGraphics = params.allowGeneratedGraphics !== false;
 
-  const decisions = await decideImagePlan(slidesNeedingImage, existingAssets, allowGeneratedGraphics);
+  const decisions = await decideImagePlan(slidesNeedingImage, existingAssets, allowGeneratedGraphics, params.brandName);
 
   // ── Trava de repetição ──────────────────────────────────────────────────────
   // Medido em produção: uma peça de 4 slides saiu com 10 <img> e apenas 5

@@ -66,7 +66,32 @@ describe('runHtmlReviewer — um slide quebrado não desliga o QA', () => {
 
     expect(r.approved).toBe(true);
     expect(r.feedback).toBe('Revisão visual indisponível');
+    // Marcado: quem chama sabe que ninguém viu a arte e não trata isso como aprovação de verdade.
+    expect(r.unavailable).toBe(true);
     // Sem imagem nenhuma, não faz sentido gastar chamada de crítica.
     expect(generateWithRetry).not.toHaveBeenCalled();
+  });
+});
+
+describe('runHtmlReviewer — slides obrigatórios na amostra', () => {
+  it('mustSee entra além da amostra: a segunda revisão vê o slide corrigido', async () => {
+    vi.mocked(renderHtmlToBase64).mockResolvedValue('png');
+    vi.mocked(generateWithRetry).mockResolvedValue(reprova as never);
+    const grande = { ...conteudo, slides: Array.from({ length: 30 }, (_, i) => ({ html: `<div>slide ${i}</div>` })) };
+
+    await runHtmlReviewer(grande, 'marca', 'objetivo', { mustSee: [3, 99] });
+
+    const renderizados = vi.mocked(renderHtmlToBase64).mock.calls.map((c) => String(c[0]));
+    expect(renderizados.some((html) => html.includes('slide 3<'))).toBe(true);
+    expect(renderizados.some((html) => html.includes('slide 99'))).toBe(false);
+  });
+
+  it('veredito real do modelo não vem marcado como indisponível', async () => {
+    vi.mocked(renderHtmlToBase64).mockResolvedValue('png');
+    vi.mocked(generateWithRetry).mockResolvedValue(reprova as never);
+
+    const r = await runHtmlReviewer(conteudo, 'marca', 'objetivo');
+
+    expect(r.unavailable).toBeUndefined();
   });
 });
