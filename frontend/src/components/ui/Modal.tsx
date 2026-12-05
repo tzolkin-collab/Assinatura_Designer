@@ -28,7 +28,13 @@ export interface ModalProps {
   contentClassName?: string;
   contentStyle?: React.CSSProperties;
   afterContent?: React.ReactNode;
+  /** Camada do overlay padrão. Só vale quando não há `overlayClassName`. */
+  zIndex?: string;
 }
+
+// Pilha dos modais abertos. Com um modal sobre outro, só o de cima responde ao teclado: sem isto o Esc
+// fechava os dois e o Tab do modal de baixo roubava o foco do de cima.
+const openModals: symbol[] = [];
 
 export default function Modal({
   onClose,
@@ -41,6 +47,7 @@ export default function Modal({
   contentClassName,
   contentStyle,
   afterContent,
+  zIndex,
 }: ModalProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -60,7 +67,11 @@ export default function Modal({
       firstFocusable.focus();
     }
 
+    const token = Symbol('modal');
+    openModals.push(token);
+
     const onKeyDown = (e: KeyboardEvent) => {
+      if (openModals[openModals.length - 1] !== token) return;
       if (e.key === 'Escape') {
         if (!disableClose) {
           e.preventDefault();
@@ -93,6 +104,8 @@ export default function Modal({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
+      const at = openModals.indexOf(token);
+      if (at !== -1) openModals.splice(at, 1);
       if (previouslyFocused && document.contains(previouslyFocused)) {
         previouslyFocused.focus();
       }
@@ -104,7 +117,7 @@ export default function Modal({
     : {
         position: 'fixed',
         inset: 0,
-        zIndex: 'var(--z-modal, 1000)' as unknown as number,
+        zIndex: (zIndex ?? 'var(--z-modal, 1000)') as unknown as number,
         backgroundColor: 'rgba(10, 10, 10, 0.5)',
         display: 'flex',
         alignItems: 'center',

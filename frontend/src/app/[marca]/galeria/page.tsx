@@ -302,6 +302,7 @@ export default function BrandGaleriaPage() {
       if (activePreviewPost?.id === postId) setActivePreviewPost(null);
     } catch (err) {
       console.error('Failed to delete post:', err);
+      showToast('Não foi possível excluir a arte.', 'error');
     }
   };
 
@@ -1063,14 +1064,17 @@ export default function BrandGaleriaPage() {
                       <MessageSquareText size={16} />
                     </button>
                   )}
-                  <button
-                    className={styles.actionBtn}
-                    onClick={(e) => handleDeletePost(post.id, e)}
-                    title="Excluir"
-                    style={{ color: 'rgb(220, 38, 38)' }}
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  {canEdit && (
+                    <button
+                      className={styles.actionBtn}
+                      onClick={(e) => handleDeletePost(post.id, e)}
+                      title="Excluir"
+                      aria-label={`Excluir ${post.name || 'esta arte'}`}
+                      style={{ color: 'rgb(220, 38, 38)' }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </div>
               </div>
             );
