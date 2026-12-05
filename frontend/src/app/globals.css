@@ -39,7 +39,8 @@
   --z-menu-button: 110;      /* acima do menu lateral, para poder fechá-lo */
   --z-modal: 1000;
   --z-modal-nested: 1100;    /* modal aberto sobre outro modal */
-  --z-toast: 2000;           /* aviso nunca pode ficar escondido atrás de um modal */
+  --z-confirm: 1500;         /* confirmação global: pode ser pedida de dentro de qualquer modal, então fica acima de todos */
+  --z-toast: 2000;          /* aviso nunca pode ficar escondido atrás de um modal */
 
   /* ── Apelidos ──
      Nomes que o código já usa e que nunca foram definidos (caíam no valor inicial do navegador). Cada um

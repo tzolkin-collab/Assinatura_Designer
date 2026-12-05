@@ -138,6 +138,7 @@ export default function AppFeedbackProvider({ children }: { children: React.Reac
         <Modal
           role="alertdialog"
           ariaLabelledBy="app-feedback-confirm-title"
+          zIndex="var(--z-confirm, 1500)"
           onClose={() => closeConfirm(false)}
         >
           <h2
