@@ -93,4 +93,25 @@ describe('Team API (Role Guards)', () => {
     expect(res.body.data.member).toBeNull();
     expect(res.body.data.invite.role).toBe('EDITOR');
   });
+
+  it('grava o convite com o email em minúsculas', async () => {
+    mockedVerify.mockReturnValue({ userId: 'user-2', email: 'owner@test.com' });
+    mockBrand();
+    prismaMock.brandMember.findUnique.mockResolvedValueOnce({
+      id: 'member-2', brandId: 'brand-1', userId: 'user-2', role: 'OWNER', createdAt: new Date(), updatedAt: new Date(),
+    });
+    prismaMock.user.findUnique.mockResolvedValueOnce(null);
+    prismaMock.invite.create.mockResolvedValueOnce({ role: 'EDITOR', email: 'newbie@test.com' });
+
+    const res = await request(app)
+      .post('/api/brands/brand-1/members/invite')
+      .set('Authorization', `Bearer ${generateMockToken()}`)
+      .send({ email: 'NewBie@Test.com', role: 'EDITOR' });
+
+    expect(res.status).toBe(201);
+    expect(prismaMock.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'newbie@test.com' } }));
+    expect(prismaMock.invite.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ email: 'newbie@test.com' }),
+    }));
+  });
 });

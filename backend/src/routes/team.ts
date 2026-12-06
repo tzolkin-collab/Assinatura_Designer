@@ -20,7 +20,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // O role vinha do body direto pro create: dava pra convidar alguém como OWNER (ou
 // gravar lixo). O enum é a allowlist — OWNER fora, então nem chega ao banco.
 const inviteSchema = z.object({
-  email: z.string().trim().regex(EMAIL_RE, 'Email inválido.'),
+  email: z.string().trim().toLowerCase().regex(EMAIL_RE, 'Email inválido.'),
   role: z.enum([...INVITABLE_ROLES] as [BrandRole, ...BrandRole[]]),
 });
 

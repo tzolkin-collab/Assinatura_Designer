@@ -86,5 +86,20 @@ describe('auth — validação de corpo (zod)', () => {
       const res = await request(app).post('/api/auth/login').send({ email: 'a@b.com', password: 'qualquer-senha' });
       expect(res.status).toBe(401);
     });
+
+    it('procura o email em minúsculas e sem espaço, como o Google já fazia', async () => {
+      prismaMock.user.findUnique.mockResolvedValue(null);
+      await request(app).post('/api/auth/login').send({ email: '  Gabriela.Maia@Exemplo.COM ', password: 'qualquer-senha' });
+      expect(prismaMock.user.findUnique).toHaveBeenCalledWith({ where: { email: 'gabriela.maia@exemplo.com' } });
+    });
+  });
+
+  describe('POST /api/auth/register — email em minúsculas', () => {
+    it('procura e grava o email em minúsculas', async () => {
+      prismaMock.user.findUnique.mockResolvedValue({ id: 'u1', email: 'ana@exemplo.com' });
+      const res = await request(app).post('/api/auth/register').set('X-Forwarded-For', '198.51.100.9').send({ email: 'Ana@Exemplo.com', password: 'senha-forte-1', name: 'Ana' });
+      expect(res.status).toBe(409);
+      expect(prismaMock.user.findUnique).toHaveBeenCalledWith({ where: { email: 'ana@exemplo.com' } });
+    });
   });
 });
