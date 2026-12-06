@@ -21,13 +21,15 @@ export const authRouter = Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const registerSchema = z.object({
-  email: z.string().trim().regex(EMAIL_RE, 'Email inválido'),
+  email: z.string().trim().toLowerCase().regex(EMAIL_RE, 'Email inválido'),
   password: z.string().min(8, 'A senha deve ter ao menos 8 caracteres'),
   name: z.string().trim().min(1, 'Nome é obrigatório'),
 });
 
 const loginSchema = z.object({
-  email: z.string().trim().min(1, 'Email é obrigatório'),
+  // Email em minúsculas em todo lugar que grava ou procura: o Google já chegava assim, mas o
+  // login por senha comparava como digitado, e "Fulana@" não achava a conta "fulana@".
+  email: z.string().trim().toLowerCase().min(1, 'Email é obrigatório'),
   password: z.string().min(1, 'Senha é obrigatória'),
 });
 
