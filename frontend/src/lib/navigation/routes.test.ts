@@ -7,6 +7,7 @@ import {
   BRAND_SETTINGS_GROUP,
   EXTRAS_NAV,
   GLOBAL_NAV,
+  NO_SIDEBAR_ROUTES,
   brandKitNav,
   brandNav,
   isActivePath,
@@ -84,5 +85,13 @@ describe('isActivePath', () => {
   it('com exact, só a própria página (a "Visão geral" não acende nas filhas)', () => {
     expect(isActivePath('/a/configuracoes', '/a/configuracoes', true)).toBe(true);
     expect(isActivePath('/a/configuracoes/branding', '/a/configuracoes', true)).toBe(false);
+  });
+});
+
+describe('telas sem menu', () => {
+  it('as telas de entrada rodam sem o menu, que chama a API e manda para o login antes de haver token', () => {
+    for (const rota of ['/login', '/register', '/auth/callback']) {
+      expect(NO_SIDEBAR_ROUTES).toContain(rota);
+    }
   });
 });

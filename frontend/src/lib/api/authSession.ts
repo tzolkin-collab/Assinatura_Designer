@@ -1,5 +1,8 @@
 const TOKEN_KEY = 'auth_token';
 
+/** Telas de entrada: nunca viram o "voltar para" do login (o callback do Google traz o token na URL). */
+export const AUTH_ROUTE_PREFIXES = ['/login', '/register', '/auth/'] as const;
+
 export function getAuthToken(): string | null {
   if (typeof window === 'undefined') return null;
   return localStorage.getItem(TOKEN_KEY);

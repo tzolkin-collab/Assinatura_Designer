@@ -280,6 +280,20 @@ describe('api', () => {
       expect(window.location.href).toBe('/login');
     });
 
+    it('volta para a tela atual depois do login', async () => {
+      vi.stubGlobal('window', { location: { href: '', pathname: '/mcp/consent', search: '?x=1' } });
+      await expect(api.get('/test')).rejects.toThrow('Missing token, redirecting to login');
+      expect(window.location.href).toBe(`/login?redirect=${encodeURIComponent('/mcp/consent?x=1')}`);
+    });
+
+    it('nunca usa o callback do Google como volta do login (o token iria parar na URL)', async () => {
+      vi.stubGlobal('window', {
+        location: { href: '', pathname: '/auth/callback', search: '?token=abc&next=%2Fgaleria' },
+      });
+      await expect(api.get('/test')).rejects.toThrow('Missing token, redirecting to login');
+      expect(window.location.href).toBe('/login');
+    });
+
     it('does not redirect if requireAuth is optional and token is missing', async () => {
       await api.get('/test', { requireAuth: 'optional' });
       expect(window.location.href).not.toBe('/login');

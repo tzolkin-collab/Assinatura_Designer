@@ -1,6 +1,6 @@
 // designer/frontend/src/lib/api.ts
 
-import { clearAuthSession, getAuthToken, isSafeRedirectPath } from './authSession';
+import { AUTH_ROUTE_PREFIXES, clearAuthSession, getAuthToken, isSafeRedirectPath } from './authSession';
 import { NATIVE_AI_HEADER, NATIVE_AI_NOT_ACTIVATED, confirmNativeAi, nativeAiFeatureOf } from './nativeAi';
 
 // O endereço do backend vem só de API_URL, já normalizado (com /api) pelo `next.config.ts`, que o
@@ -14,7 +14,9 @@ export const API_BASE = process.env.API_URL || 'http://localhost:4000/api';
 function loginUrlComRetorno(): string {
   if (typeof window === 'undefined') return '/login';
   const here = `${window.location.pathname}${window.location.search}`;
-  const ok = isSafeRedirectPath(here) && !here.startsWith('/login') && here !== '/';
+  const ok = isSafeRedirectPath(here)
+    && !AUTH_ROUTE_PREFIXES.some((prefix) => here.startsWith(prefix))
+    && here !== '/';
   return ok ? `/login?redirect=${encodeURIComponent(here)}` : '/login';
 }
 

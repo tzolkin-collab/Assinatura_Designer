@@ -107,7 +107,9 @@ export function isActivePath(pathname: string, href: string, exact = false): boo
 }
 
 // /mcp/consent: o agente abre esta tela direto no navegador; é uma decisão isolada, sem o menu do app.
-export const NO_SIDEBAR_ROUTES = ['/login', '/onboarding', '/mcp/consent'] as const;
+// /auth/callback e /register rodam SEM sessão: o menu chama a API ao montar, não acha token e manda
+// para o /login antes de o callback do Google gravar o token (o login com Google ficava num vaivém).
+export const NO_SIDEBAR_ROUTES = ['/login', '/register', '/auth/callback', '/onboarding', '/mcp/consent'] as const;
 
 // Apresentação hospedada é pública (sem sessão) e precisa da tela inteira, sem nenhum chrome do app.
 export const NO_SIDEBAR_PREFIXES = ['/apresentacao/'] as const;
