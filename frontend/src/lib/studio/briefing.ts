@@ -3,14 +3,16 @@
 // (`backend/src/designerBrain/copyBlocks.ts`), então a pessoa nunca vê nem escreve `[FALA]` e afins.
 //
 // Os três campos de texto longo existem em todo tipo de peça. Os campos curtos são os do template do
-// §12 para cada tipo (apresentação, imagem avulsa, e-book A4), com os rótulos dela.
+// §12 para cada tipo (apresentação, imagem avulsa, e-book A4), enxugados: ficou um campo por decisão
+// que muda a arte, e o resto do template dela virou exemplo no campo de observações. O de-para está
+// em `docs/features/09_briefing_por_campos.md`.
 
 export type BriefingMode = 'presentation' | 'image' | 'ebook';
 
 export interface Briefing {
   /** TEXTO APROVADO: vira texto da arte, palavra por palavra. */
   approved: string;
-  /** FALA / CONTEXTO NÃO VISÍVEL: orienta a IA, nunca aparece na arte. */
+  /** OBSERVAÇÕES: orientam a IA, nunca aparecem na arte. */
   context: string;
   /** INFORMAÇÕES INTERNAS OU PROIBIDAS: nem é enviado à IA como orientação. */
   internal: string;
@@ -22,15 +24,13 @@ export const EMPTY_BRIEFING: Briefing = { approved: '', context: '', internal: '
 
 /**
  * Para onde vai um campo curto:
- * - `guidance`: orienta a IA e nunca aparece na arte (objetivo, público, ritmo...);
- * - `visible`: é texto da peça, entra como aprovado (a chamada para ação);
+ * - `guidance`: orienta a IA e nunca aparece na arte (objetivo, elementos, contagem de slides...);
  * - `forbidden`: proibição que a IA precisa conhecer para obedecer, sem virar texto.
  */
-export type DetailKind = 'guidance' | 'visible' | 'forbidden';
+export type DetailKind = 'guidance' | 'forbidden';
 
 export interface DetailField {
   key: string;
-  /** Rótulo do template dela (§12), sem alteração. */
   label: string;
   hint?: string;
   placeholder?: string;
@@ -39,37 +39,29 @@ export interface DetailField {
   long?: boolean;
 }
 
-const OBJETIVO: DetailField = { key: 'objetivo', label: 'Objetivo', kind: 'guidance', placeholder: 'O que a peça precisa conseguir' };
-const PUBLICO: DetailField = { key: 'publico', label: 'Público', kind: 'guidance', placeholder: 'Quem vai ver' };
+/** A regra de foto real só aceita foto que já existe no projeto: vale nos três tipos de peça. */
+const FOTO_HINT = 'Só entram fotos que estão em Fotos e arquivos ou anexadas aqui.';
 
-/** Campos curtos de cada tipo de peça, na ordem do template do §12. */
+/**
+ * Campos curtos de cada tipo de peça. Um campo por decisão que muda a arte: para que serve a peça,
+ * o que precisa aparecer nela e, quando é estrutural, o tamanho (slides, capítulos). Ocasião, público,
+ * quem apresenta, ritmo por slide e trechos de destaque não são campos: vão nas observações.
+ */
 export const DETAIL_FIELDS: Record<BriefingMode, readonly DetailField[]> = {
   presentation: [
-    OBJETIVO,
-    PUBLICO,
-    { key: 'ocasiao', label: 'Ocasião', kind: 'guidance', placeholder: 'Evento, reunião, aula...' },
-    { key: 'quemApresenta', label: 'Quem apresenta', kind: 'guidance' },
+    { key: 'objetivo', label: 'Objetivo', kind: 'guidance', placeholder: 'O que a peça precisa conseguir, e quem vai ver' },
     { key: 'totalSlides', label: 'Número total de slides', kind: 'guidance', placeholder: 'Ex.: 12', hint: 'Quantidade fechada: o Designer não cria nem junta slides.' },
-    { key: 'fotos', label: 'Fotos reais disponíveis', kind: 'guidance', placeholder: 'Quais fotos usar, ou "não"', hint: 'Só entram fotos que estão em Fotos e arquivos ou anexadas aqui.' },
-    { key: 'elementos', label: 'Logos / QR / gráficos / prints', kind: 'guidance', placeholder: 'O que precisa entrar e em qual slide' },
-    { key: 'ritmo', label: 'Observações de ritmo / destaque', kind: 'guidance', long: true, placeholder: 'Slide 3: impacto, uma frase só\nSlide 7: comparação lado a lado', hint: 'Direção de arte por slide: função, peso e o que deve dominar.' },
+    { key: 'elementos', label: 'Fotos e elementos', kind: 'guidance', placeholder: 'Fotos, logo, QR, gráficos — e em qual slide', hint: FOTO_HINT },
   ],
   image: [
-    OBJETIVO,
-    { key: 'canal', label: 'Canal / uso', kind: 'guidance', placeholder: 'Feed, story, capa, anúncio...' },
-    { key: 'fotoReal', label: 'Foto real', kind: 'guidance', placeholder: 'Qual foto, ou "não haverá foto"' },
-    { key: 'obrigatorios', label: 'Logo / elementos obrigatórios', kind: 'guidance' },
+    { key: 'objetivo', label: 'Objetivo', kind: 'guidance', placeholder: 'O que a peça precisa conseguir, e onde vai ser usada' },
+    { key: 'elementos', label: 'Fotos e elementos', kind: 'guidance', placeholder: 'Foto, logo, QR — o que precisa entrar', hint: FOTO_HINT },
     { key: 'proibidos', label: 'Elementos proibidos', kind: 'forbidden', placeholder: 'O que não pode aparecer nesta peça' },
-    { key: 'cta', label: 'CTA, se houver', kind: 'visible', placeholder: 'Texto exato da chamada', hint: 'Aparece na arte, palavra por palavra.' },
   ],
   ebook: [
-    OBJETIVO,
-    PUBLICO,
+    { key: 'objetivo', label: 'Objetivo', kind: 'guidance', placeholder: 'O que a peça precisa conseguir, e quem vai ler' },
     { key: 'estrutura', label: 'Estrutura / capítulos', kind: 'guidance', long: true, placeholder: '1. Abertura\n2. ...' },
-    { key: 'destaques', label: 'Trechos de destaque', kind: 'guidance', long: true, placeholder: 'Frases do texto aprovado que merecem página ou caixa própria', hint: 'São trechos do texto aprovado: o Designer só muda o peso deles.' },
-    { key: 'fotos', label: 'Fotos reais disponíveis', kind: 'guidance', placeholder: 'Quais fotos usar, ou "não"' },
-    { key: 'tabelas', label: 'Tabelas / dados / QR / links', kind: 'guidance', placeholder: 'O que entra como tabela, dado ou link', hint: 'O conteúdo em si vai no texto aprovado.' },
-    { key: 'obrigatorios', label: 'Elementos obrigatórios', kind: 'guidance' },
+    { key: 'elementos', label: 'Fotos e elementos', kind: 'guidance', placeholder: 'Fotos, tabelas, dados, QR, links', hint: FOTO_HINT },
   ],
 };
 
@@ -130,9 +122,9 @@ function detailLine(field: DetailField, value: string): string {
  * Sem briefing preenchido, devolve a mensagem intacta. Com briefing, a mensagem do chat vira APOIO
  * (instrução para a IA): sem marca ela valeria como texto aprovado e iria parar na arte.
  *
- * Os campos curtos do §12 seguem o mesmo princípio: objetivo, público, ritmo e afins entram como
- * CONTEXTO (orientam, nunca aparecem); a chamada para ação é texto da peça e entra como APROVADO;
- * elemento proibido vai como contexto, porque a IA precisa conhecer a proibição para obedecer.
+ * Os campos curtos seguem o mesmo princípio: objetivo, elementos e afins entram como CONTEXTO
+ * (orientam, nunca aparecem); elemento proibido também vai como contexto, porque a IA precisa
+ * conhecer a proibição para obedecer. Só o campo de texto aprovado vira texto da peça.
  */
 export function composeBriefing(message: string, b: Briefing, mode: BriefingMode = 'presentation'): string {
   if (isBriefingEmpty(b)) return message;
@@ -141,14 +133,12 @@ export function composeBriefing(message: string, b: Briefing, mode: BriefingMode
   const forbidden = details
     .filter((d) => d.field.kind === 'forbidden')
     .map((d) => `${d.field.label.toUpperCase()} (não usar na peça): ${neutralize(d.value)}`);
-  const visible = details.filter((d) => d.field.kind === 'visible').map((d) => neutralize(d.value));
 
   const context = [...guidance, ...forbidden, b.context.trim() ? neutralize(b.context) : ''].filter(Boolean);
-  const approved = [b.approved.trim() ? neutralize(b.approved) : '', ...visible].filter(Boolean);
 
   const parts: string[] = [];
   if (message.trim()) parts.push(`[APOIO]\n${neutralize(message)}`);
-  if (approved.length > 0) parts.push(`[APROVADO]\n${approved.join('\n\n')}`);
+  if (b.approved.trim()) parts.push(`[APROVADO]\n${neutralize(b.approved)}`);
   if (context.length > 0) parts.push(`[CONTEXTO]\n${context.join('\n')}`);
   if (b.internal.trim()) parts.push(`[INTERNO]\n${neutralize(b.internal)}`);
   return parts.join('\n\n');

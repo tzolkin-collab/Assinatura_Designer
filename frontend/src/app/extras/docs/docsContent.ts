@@ -90,13 +90,13 @@ Ao sair do desdobramento, as regras dele não valem mais: o projeto-base volta a
 ## 5. Criar uma peça
 
 1. Na **Visão geral**, o bloco **Criar** lista os formatos: **Post**, **Carrossel**, **Story** e **Reels com movimento** (Instagram), **Apresentação** e **E-book**. O botão **Nova apresentação** fica no topo. A tela **Criar** abre já no formato certo, e dá para trocar na barra de formatos.
-2. Abra **Briefing** e preencha. Os campos mudam com o tipo de peça:
-   - **Apresentação:** objetivo, público, ocasião, quem apresenta, número total de slides, fotos reais disponíveis, logos / QR / gráficos / prints e observações de ritmo / destaque.
-   - **Imagem** (post, carrossel, story, reels): objetivo, canal / uso, foto real, logo / elementos obrigatórios, elementos proibidos e CTA.
-   - **E-book A4:** objetivo, público, estrutura / capítulos, trechos de destaque, fotos reais disponíveis, tabelas / dados / QR / links e elementos obrigatórios.
+2. Abra **Briefing** e preencha. São seis campos, e os três curtos mudam com o tipo de peça:
+   - **Apresentação:** objetivo, número total de slides, fotos e elementos.
+   - **Imagem** (post, carrossel, story, reels): objetivo, fotos e elementos, elementos proibidos.
+   - **E-book A4:** objetivo, estrutura / capítulos, fotos e elementos.
 3. Os três campos longos existem em todo tipo de peça:
    - **Texto aprovado** (por slide, na apresentação): o texto exato. O Designer não muda nenhuma palavra.
-   - **Fala / contexto não visível:** roteiro de fala, cenário, tom. Orienta o Designer, mas não aparece na arte.
+   - **Observações:** ocasião, quem apresenta, tom e o ritmo de cada slide — o que deve dominar em qual. Orienta o Designer, mas não aparece na arte.
    - **Informações internas ou proibidas:** o que não pode aparecer nem ser citado.
 4. Envie. O Designer monta um roteiro, mostra, e só depois gera.
 

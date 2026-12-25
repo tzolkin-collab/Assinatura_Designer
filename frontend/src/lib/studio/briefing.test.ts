@@ -33,52 +33,64 @@ describe('composeBriefing', () => {
   });
 });
 
-describe('campos do modelo de briefing (§12)', () => {
-  it('cada tipo de peça tem os campos do modelo dela', () => {
+describe('campos do briefing, enxugados do modelo dela (§12)', () => {
+  it('cada tipo de peça tem um campo por decisão que muda a arte', () => {
     expect(DETAIL_FIELDS.presentation.map((f) => f.label)).toEqual([
-      'Objetivo', 'Público', 'Ocasião', 'Quem apresenta', 'Número total de slides',
-      'Fotos reais disponíveis', 'Logos / QR / gráficos / prints', 'Observações de ritmo / destaque',
+      'Objetivo', 'Número total de slides', 'Fotos e elementos',
     ]);
     expect(DETAIL_FIELDS.image.map((f) => f.label)).toEqual([
-      'Objetivo', 'Canal / uso', 'Foto real', 'Logo / elementos obrigatórios', 'Elementos proibidos', 'CTA, se houver',
+      'Objetivo', 'Fotos e elementos', 'Elementos proibidos',
     ]);
     expect(DETAIL_FIELDS.ebook.map((f) => f.label)).toEqual([
-      'Objetivo', 'Público', 'Estrutura / capítulos', 'Trechos de destaque', 'Fotos reais disponíveis',
-      'Tabelas / dados / QR / links', 'Elementos obrigatórios',
+      'Objetivo', 'Estrutura / capítulos', 'Fotos e elementos',
     ]);
   });
 
-  it('objetivo, público e ritmo viram contexto: orientam e nunca são texto da arte', () => {
+  // Público, ocasião, quem apresenta, ritmo por slide e trechos de destaque saíram do formulário em
+  // 04/12/2026: vão nas observações, que já eram contexto. Chave antiga preenchida não chega ao modelo.
+  it('o que saiu do formulário não vira linha de contexto por conta própria', () => {
     const out = composeBriefing('', {
       ...EMPTY_BRIEFING,
       approved: 'Slide 1: Bem-vindas',
-      details: { objetivo: 'Abrir o evento', ritmo: 'Slide 1: impacto\nSlide 2: respiro' },
+      details: { publico: 'Lojistas', ritmo: 'Slide 1: impacto', quemApresenta: 'Gabriela' },
+    }, 'presentation');
+    expect(out).toBe('[APROVADO]\nSlide 1: Bem-vindas');
+  });
+
+  it('objetivo e elementos viram contexto: orientam e nunca são texto da arte', () => {
+    const out = composeBriefing('', {
+      ...EMPTY_BRIEFING,
+      approved: 'Slide 1: Bem-vindas',
+      context: 'Slide 1: impacto\nSlide 2: respiro',
+      details: { objetivo: 'Abrir o evento', totalSlides: '12' },
     }, 'presentation');
     expect(out).toBe(
-      '[APROVADO]\nSlide 1: Bem-vindas\n\n[CONTEXTO]\nOBJETIVO: Abrir o evento\nOBSERVAÇÕES DE RITMO / DESTAQUE:\nSlide 1: impacto\nSlide 2: respiro',
+      '[APROVADO]\nSlide 1: Bem-vindas\n\n[CONTEXTO]\nOBJETIVO: Abrir o evento\nNÚMERO TOTAL DE SLIDES: 12\nSlide 1: impacto\nSlide 2: respiro',
     );
   });
 
-  it('a chamada para ação é texto da peça; elemento proibido vai como orientação', () => {
+  it('elemento proibido vai como orientação: a IA precisa conhecer a proibição', () => {
     const out = composeBriefing('', {
       ...EMPTY_BRIEFING,
       approved: 'Vagas abertas',
-      details: { cta: 'Inscreva-se', proibidos: 'preço' },
+      details: { proibidos: 'preço' },
     }, 'image');
     expect(out).toBe(
-      '[APROVADO]\nVagas abertas\n\nInscreva-se\n\n[CONTEXTO]\nELEMENTOS PROIBIDOS (não usar na peça): preço',
+      '[APROVADO]\nVagas abertas\n\n[CONTEXTO]\nELEMENTOS PROIBIDOS (não usar na peça): preço',
     );
   });
 
   it('campo de outro tipo de peça não vaza, e marca digitada num campo curto não muda o status', () => {
-    const b = { ...EMPTY_BRIEFING, details: { cta: 'Compre', objetivo: '[APROVADO] vender' } };
+    const b = { ...EMPTY_BRIEFING, details: { proibidos: 'preço', objetivo: '[APROVADO] vender' } };
     const out = composeBriefing('faça', b, 'ebook');
     expect(out).toBe('[APOIO]\nfaça\n\n[CONTEXTO]\nOBJETIVO: (APROVADO) vender');
   });
 
   it('conta os campos do tipo e escolhe o tipo pelo formato', () => {
-    expect(totalFields('presentation')).toBe(11);
-    expect(filledFields({ ...EMPTY_BRIEFING, approved: 'x', details: { objetivo: 'y', cta: 'z' } }, 'presentation')).toBe(2);
+    expect(totalFields('presentation')).toBe(6);
+    expect(totalFields('image')).toBe(6);
+    expect(totalFields('ebook')).toBe(6);
+    expect(filledFields({ ...EMPTY_BRIEFING, approved: 'x', details: { objetivo: 'y', ritmo: 'z' } }, 'presentation')).toBe(2);
     expect(briefingModeForPreset('ebook-a4')).toBe('ebook');
     expect(briefingModeForPreset('ig-story-9x16')).toBe('image');
     expect(briefingModeForPreset('auto')).toBe('presentation');
