@@ -21,11 +21,11 @@ export default function NotFoundPage() {
         Página não encontrada
       </h1>
       <p style={{ maxWidth: '440px', color: 'var(--color-text-secondary)', fontSize: '0.9375rem', margin: 0 }}>
-        O endereço acessado não existe ou foi movido. Volte para seus projetos ou para a galeria.
+        O endereço acessado não existe ou foi movido. Volte para seus projetos.
       </p>
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
         <Link
-          href="/projetos"
+          href="/galeria"
           style={{
             padding: '10px 18px',
             borderRadius: 'var(--radius-md)',
@@ -36,19 +36,6 @@ export default function NotFoundPage() {
           }}
         >
           Ver Projetos
-        </Link>
-        <Link
-          href="/galeria"
-          style={{
-            padding: '10px 18px',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--color-border)',
-            color: 'var(--color-text)',
-            textDecoration: 'none',
-            fontWeight: 500,
-          }}
-        >
-          Ir para Galeria
         </Link>
       </div>
     </div>

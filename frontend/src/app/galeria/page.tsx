@@ -58,7 +58,12 @@ export default function GaleriaPage() {
   }, [erroMarcaInvalida, router]);
   
   // Filtros
-  const [filterMode, setFilterMode] = useState<'my' | 'discover'>('my');
+  // ?modo=descobrir abre direto em "Outros projetos": é para onde o antigo /projetos redireciona.
+  // Só o administrador tem esse filtro; para os demais vale sempre "Meus projetos".
+  const [requestedMode, setFilterMode] = useState<'my' | 'discover'>(
+    () => (searchParams?.get('modo') === 'descobrir' ? 'discover' : 'my'),
+  );
+  const filterMode = isAdmin ? requestedMode : 'my';
   const [brandsState, setBrandsState] = useState<{ mode: 'my' | 'discover' | null; items: Brand[] }>({
     mode: null,
     items: [],
