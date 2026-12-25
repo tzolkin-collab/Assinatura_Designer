@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { artesDaPasta, caminhoDaPasta, collectSubtree, groupByParent, resumoDaPasta, type FolderNode } from './pastas';
+import type { FolderNode } from '@/types';
+import { collectFolderSubtree, groupFoldersByParent } from '@/lib/brand/folderTree';
+import { artesDaPasta, caminhoDaPasta, resumoDaPasta } from './pastas';
 
 // Galeria (23/11/2026). As pastas eram linhas de tabela com três ícones cada (e depois uma
 // fileira de pílulas): só diziam o nome, e a tela parecia um filtro. Viraram quadros com as
@@ -14,7 +16,7 @@ const pastas: FolderNode[] = [
   { id: 'mar', name: 'Março', parentId: 'ed26' },
   { id: 'orfa', name: 'Órfã', parentId: 'apagada' },
 ];
-const porPai = groupByParent(pastas);
+const porPai = groupFoldersByParent(pastas);
 
 describe('árvore de pastas', () => {
   it('pasta cujo pai sumiu sobe para a raiz em vez de desaparecer', () => {
@@ -22,7 +24,7 @@ describe('árvore de pastas', () => {
   });
 
   it('subárvore inclui a própria pasta e as netas', () => {
-    expect([...collectSubtree('marca', porPai)].sort()).toEqual(['ed26', 'mar', 'marca']);
+    expect([...collectFolderSubtree('marca', porPai)].sort()).toEqual(['ed26', 'mar', 'marca']);
   });
 
   it('caminho vai da raiz até a pasta', () => {
@@ -64,7 +66,7 @@ describe('capas da pasta', () => {
 
 describe('tela da galeria', () => {
   const pagina = fs.readFileSync(path.join(__dirname, 'page.tsx'), 'utf8');
-  const quadro = fs.readFileSync(path.join(__dirname, 'components', 'FolderTile.tsx'), 'utf8');
+  const quadro = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'components', 'gallery', 'FolderTile.tsx'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, 'brand-galeria.module.css'), 'utf8');
 
   it('o selo "IA hoje" ficou só na Fábrica, onde o gasto acontece', () => {

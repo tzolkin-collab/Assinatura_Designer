@@ -1,17 +1,43 @@
 import Link from 'next/link';
-import styles from './not-found.module.css';
 
-/**
- * 404 do app. Sem ele valia a página padrão do Next, que em sistema no modo escuro pinta o texto
- * de branco sobre o nosso fundo claro: a mensagem sumia.
- */
-export default function NotFound() {
+export default function NotFoundPage() {
   return (
-    <div className={styles.wrap}>
-      <p className={styles.code}>404</p>
-      <h1 className={styles.title}>Esta página não existe</h1>
-      <p className={styles.text}>O endereço pode ter mudado ou a peça foi apagada.</p>
-      <Link href="/" className={styles.link}>Voltar para o início</Link>
+    <div
+      style={{
+        minHeight: '60vh',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '16px',
+        padding: '32px',
+        textAlign: 'center',
+      }}
+    >
+      <span style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-brand)' }}>
+        404
+      </span>
+      <h1 style={{ fontSize: '1.625rem', fontWeight: 600, color: 'var(--color-text)', margin: 0 }}>
+        Página não encontrada
+      </h1>
+      <p style={{ maxWidth: '440px', color: 'var(--color-text-secondary)', fontSize: '0.9375rem', margin: 0 }}>
+        O endereço acessado não existe ou foi movido. Volte para seus projetos.
+      </p>
+      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
+        <Link
+          href="/galeria"
+          style={{
+            padding: '10px 18px',
+            borderRadius: 'var(--radius-md)',
+            backgroundColor: 'var(--color-accent)',
+            color: '#ffffff',
+            textDecoration: 'none',
+            fontWeight: 500,
+          }}
+        >
+          Ver Projetos
+        </Link>
+      </div>
     </div>
   );
 }

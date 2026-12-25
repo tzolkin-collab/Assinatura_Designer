@@ -12,11 +12,6 @@
       "src": "/icons/app-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml"
-    },
-    {
-      "src": "/icons/app-icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
     }
   ]
 }

@@ -1,8 +1,8 @@
 import { Router, type NextFunction, type Response } from 'express';
 import { z } from 'zod';
-import prisma from '../../lib/prisma.js';
-import { logger } from '../../lib/logger.js';
-import { parseBody } from '../../lib/validate.js';
+import prisma from '../../infra/prisma.js';
+import { logger } from '../../infra/logger.js';
+import { parseBody } from '../../infra/validate.js';
 import { createError } from '../../middleware/errorHandler.js';
 import type { AuthRequest } from '../../middleware/auth.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
@@ -201,9 +201,10 @@ export function createConsentRouter(deps: ConsentDeps): Router {
         if (!allBrands && memberships.length !== slugs.length) {
           throw createError(403, 'Você não tem acesso a uma das marcas selecionadas.', 'MCP_BRAND_FORBIDDEN');
         }
-        // Vale para escrita (EDITOR+) e leitura (qualquer membro): o conector nunca
-        // concede mais do que o papel do usuário na marca já concede no app.
-        const needed = granted.includes(WRITE_SCOPE) ? ROLES_FOR_SCOPE[WRITE_SCOPE] : ROLES_FOR_SCOPE['designer.read'];
+        // Vale para escrita (EDITOR+), alteração de ficha (`designer.brand`) e leitura (qualquer membro):
+        // o conector nunca concede mais do que o papel do usuário na marca já concede no app.
+        const requiresEditor = granted.some((s) => !ROLES_FOR_SCOPE[s].includes('VIEWER'));
+        const needed = requiresEditor ? ROLES_FOR_SCOPE[WRITE_SCOPE] : ROLES_FOR_SCOPE['designer.read'];
         if (allBrands) {
           // No modo "todas" cada chamada filtra pelo papel de agora; aqui só exigimos que sirva para algo.
           if (!memberships.some((m) => needed.includes(m.role))) {

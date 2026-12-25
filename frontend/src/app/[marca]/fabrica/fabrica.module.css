@@ -292,6 +292,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-areas:
+    "format format format format"
     "field field field field"
     "attach tools pause send";
   align-items: end;
@@ -320,6 +321,10 @@
   align-self: start;
   min-height: 44px;
   padding: 2px 0;
+}
+.inputWrap > .formatRow {
+  grid-area: format;
+  min-width: 0;
 }
 .inputWrap .inputBar > .iconBtn {
   grid-area: attach;
@@ -569,11 +574,6 @@
   color: var(--color-brand);
 }
 
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
 @keyframes progressMove {
   0% { background-position: 0% 50%; }
   100% { background-position: 200% 50%; }
@@ -817,8 +817,6 @@
   padding: 0 10px;
   border-radius: 999px;
   font-size: 12px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   font-weight: 600;
 }
 
@@ -1049,8 +1047,6 @@
   font-size: 12px;
   font-weight: 600;
   color: #f6c4a8;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   margin-bottom: 6px;
 }
 
@@ -1531,10 +1527,6 @@
   color: var(--color-success);
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
 .saveBadgeSpin {
   animation: spin 1s linear infinite;
 }
@@ -1878,15 +1870,6 @@
 }
 
 /* ── Cancellation Buttons ────────────────────────────────────────────────────── */
-
-/* Barra permanente do preview: abriga o que é CONFIGURAÇÃO, não evento. O modo de
-   aprovação morava dentro do card de notificação — sumia junto com ele, levando o
-   controle embora sem aviso. */
-
-
-
-
-
 
 .previewCancelBtn {
   display: inline-flex;

@@ -1,13 +1,13 @@
 // update_brand_profile: escopo próprio (designer.brand), mescla por campo, restauração pelo `previous` e as
 // mesmas travas da rota PUT (arquivos da biblioteca da marca, medição dos logos pelo servidor).
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type request from 'supertest';
-import { prismaMock } from '../client';
+import { prismaMock } from '../helpers/client';
 import { buildHarness, callTool, connect, mcpPost, type Harness } from './harness';
 
 // A medição baixa o arquivo do R2; aqui interessa que a ferramenta a acione, não o download.
-vi.mock('../../lib/logoEnrich', () => ({
+vi.mock('../../brand/logoEnrich', () => ({
   enrichLogoFiles: vi.fn(async (files: Array<Record<string, unknown>>) =>
     files.map((f) => ({ ...f, bgHex: '#410B1C', ink: '#8E232D', transparentUrl: 'https://cdn.example.test/t.png' })),
   ),

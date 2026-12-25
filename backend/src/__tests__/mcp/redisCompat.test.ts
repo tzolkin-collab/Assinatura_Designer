@@ -4,7 +4,7 @@
 // único tem de funcionar por MULTI/EXEC, que existe em qualquer versão; (2) quando o Redis
 // falha por qualquer motivo, a resposta HTTP não pode carregar a mensagem do Redis
 // (versão, comando, chave) — só o log.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { MemoryRedis } from '../../mcp/memoryRedis';

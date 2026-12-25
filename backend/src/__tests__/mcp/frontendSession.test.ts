@@ -4,11 +4,11 @@
 //
 // Nada aqui toca infraestrutura real: Redis = MemoryRedis sob o RedisMcpStore verdadeiro, Prisma = mock com banco em memória,
 // relógio controlável. As rotas do app (brands, posts...) são as REAIS (`app`), com o Prisma mockado.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import type { Response } from 'express';
-import { prismaMock } from '../client';
+import { prismaMock } from '../helpers/client';
 import { app as realApp } from '../../app';
 import { requireAuth, type AuthRequest } from '../../middleware/auth';
 import { setPreviewAuthenticator } from '../../middleware/previewSession';

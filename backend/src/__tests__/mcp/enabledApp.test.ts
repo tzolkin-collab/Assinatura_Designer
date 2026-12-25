@@ -1,6 +1,6 @@
 // O app REAL (app.ts) com MCP_ENABLED=true: prova a fiação do `mountMcp` no app — o conector
 // aparece e, ao mesmo tempo, as rotas e o CORS que já existiam continuam iguais.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import type { Express } from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';

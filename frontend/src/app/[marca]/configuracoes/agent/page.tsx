@@ -8,7 +8,7 @@ import Button from '@/components/ui/Button';
 import Toast from '@/components/ui/Toast';
 import styles from './agent.module.css';
 import { useState, useEffect } from 'react';
-import { api } from '@/lib/api';
+import { api } from '@/lib/api/client';
 
 interface BrandConfig {
   agentPrompt: string;
@@ -96,7 +96,7 @@ export default function AgentPage() {
 
       <PageHeader
         title="Instruções do agente"
-        description={`O que o chat da Fábrica segue ao conversar sobre "${marca}". Na geração das peças valem as regras da ficha do Cérebro da IA.`}
+        description={`O que o chat da tela Criar segue ao conversar sobre "${marca}". Na geração das peças valem as regras da ficha do Cérebro da IA.`}
       />
 
       {/* A coluna de preferências e regras saiu em 22/11/2026: com o cérebro ligado (o padrão) essas regras não
@@ -111,7 +111,7 @@ export default function AgentPage() {
                   <Bot size={24} />
                 </div>
                 <div className={styles.titleWrapper}>
-                  <h3 className={styles.title}>System Prompt</h3>
+                  <h3 className={styles.title}>Instruções</h3>
                   <p className={styles.description}>
                     O comportamento base do agente. Use para definir a persona, tom de voz e como ele deve responder.
                   </p>
@@ -135,7 +135,7 @@ export default function AgentPage() {
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'auto' }}>
                 <Button size="sm" onClick={handleSaveAgent} disabled={savingAgent || !promptLoaded}>
                   <Save size={14} />
-                  {savingAgent ? 'Salvando...' : 'Salvar Prompt'}
+                  {savingAgent ? 'Salvando...' : 'Salvar instruções'}
                 </Button>
               </div>
             </div>

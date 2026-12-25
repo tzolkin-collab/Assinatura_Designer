@@ -51,7 +51,7 @@ Corrigir o que existe · integrar o MCP já construído · o que a Gabi pediu e 
 Pendências objetivas e "texto em revisão não vira final" (#117); trava de rascunho em publicar e exportar, app e MCP (#117, #118); painel "Briefing da peça" (#119); galeria leve (#111); moldura padrão e enquadramento pelo assunto (#71, #82, #83, #86).
 
 ### Perguntas à Gabi (uma mensagem, opções fechadas; **nada enviado**) → P15
-- [ ] O painel de 3 campos basta, ou ela quer o formulário completo (§12) em tela separada?
+- [ ] O briefing enxuto (6 campos, 04/12) basta, ou ela quer o formulário completo do §12 em tela separada? De-para do corte em `docs/features/09_briefing_por_campos.md`.
 - [ ] **Trocar sem regerar** (fotos, cores, fontes, logo): qual é a prioridade? Hoje só a foto troca. (P04, adiado)
 - [ ] E-book A4 e imagem avulsa são desta etapa? **Têm custo adicional.**
 - [ ] MCP/conector existe como extensão fora do contrato: ela quer?

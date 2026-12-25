@@ -1,8 +1,9 @@
 // Fluxo OAuth 2.1 do conector MCP de ponta a ponta (supertest, sem infra real):
 // metadados, DCR, /authorize, consentimento, /token, PKCE, reuso, refresh e revogação.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { DEFAULT_CONNECTION_MAX_AGE_DAYS, REUSE_LEEWAY_SEC } from '../../mcp/auth/constants';
 import {
   CHATGPT_REDIRECT,
   FRONTEND,
@@ -332,6 +333,20 @@ describe('consentimento', () => {
     expect(inexistente.body.error.message).toBe(alheia.body.error.message);
   });
 
+  it('VIEWER NÃO pode aprovar escopo designer.brand (403)', async () => {
+    const flow = await registerClient(h.app);
+    const pkce = pkcePair();
+    const auth = await authorize(h.app, authorizeQuery(flow.body.client_id as string, pkce.challenge, { scope: 'designer.read designer.brand' }));
+    const reqId = requestIdFromLocation(auth.headers.location);
+    const res = await decide(h, reqId, 'viewer-1', {
+      decision: 'approve',
+      brandSlugs: ['marca-a'],
+      scopes: ['designer.read', 'designer.brand'],
+    });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatchObject({ code: 'MCP_ROLE_INSUFFICIENT' });
+  });
+
   it('approve sem marcas → 400', async () => {
     const { requestId } = await pending();
     const res = await decide(h, requestId, 'user-1', { decision: 'approve', brandSlugs: [] });
@@ -555,12 +570,28 @@ describe('refresh token', () => {
     expect(r2.status).toBe(200);
   });
 
-  it('REUSO do refresh antigo → invalid_grant e a família inteira é revogada', async () => {
+  it('retry do MESMO cliente dentro da janela de tolerância (15s) devolve os mesmos tokens sem revogar', async () => {
     const flow = await connect(h);
     const r1 = await exchange(h.app, { grant_type: 'refresh_token', client_id: flow.clientId, refresh_token: flow.refreshToken });
     expect(r1.status).toBe(200);
 
-    // Alguém reapresenta o refresh antigo (já consumido): cópia vazada.
+    // Retry de rede após 3s: mesma resposta, família intacta.
+    h.clock.advance(3 * 1000);
+    const retry = await exchange(h.app, { grant_type: 'refresh_token', client_id: flow.clientId, refresh_token: flow.refreshToken });
+    expect(retry.status).toBe(200);
+    expect(retry.body.access_token).toBe(r1.body.access_token);
+    expect(retry.body.refresh_token).toBe(r1.body.refresh_token);
+    expect((await mcpPost(h.app, r1.body.access_token, callTool('list_brands'))).status).toBe(200);
+  });
+
+  it('REUSO do refresh antigo fora da janela de 15s → invalid_grant e a família inteira é revogada', async () => {
+    const flow = await connect(h);
+    const r1 = await exchange(h.app, { grant_type: 'refresh_token', client_id: flow.clientId, refresh_token: flow.refreshToken });
+    expect(r1.status).toBe(200);
+
+    h.clock.advance((REUSE_LEEWAY_SEC + 1) * 1000);
+
+    // Alguém reapresenta o refresh antigo (já consumido fora da janela): cópia vazada.
     const replay = await exchange(h.app, { grant_type: 'refresh_token', client_id: flow.clientId, refresh_token: flow.refreshToken });
     expect(replay.status).toBe(400);
     expect(replay.body.error).toBe('invalid_grant');
@@ -571,6 +602,22 @@ describe('refresh token', () => {
     expect(afterRevoke.body.error).toBe('invalid_grant');
     // E o access do par original também (mesma família).
     expect((await mcpPost(h.app, flow.accessToken, callTool('list_brands'))).status).toBe(401);
+  });
+
+  it('conexão expira em absoluto após 90 dias mesmo rotacionando refresh', async () => {
+    const flow = await connect(h);
+    let refreshToken = flow.refreshToken;
+    for (let i = 0; i < 4; i++) {
+      h.clock.advance(20 * 24 * 3600 * 1000);
+      const r = await exchange(h.app, { grant_type: 'refresh_token', client_id: flow.clientId, refresh_token: refreshToken });
+      expect(r.status).toBe(200);
+      refreshToken = r.body.refresh_token as string;
+    }
+    // 80 dias até aqui; +11 dias passa do teto de 90 dias.
+    h.clock.advance((DEFAULT_CONNECTION_MAX_AGE_DAYS - 79) * 24 * 3600 * 1000);
+    const expired = await exchange(h.app, { grant_type: 'refresh_token', client_id: flow.clientId, refresh_token: refreshToken });
+    expect(expired.status).toBe(400);
+    expect(expired.body.error).toBe('invalid_grant');
   });
 
   it('refresh apresentado por OUTRO cliente → invalid_grant e a família cai', async () => {

@@ -2,15 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { api } from '@/lib/api';
+import type { InviteInfo } from '@/types';
+import { api } from '@/lib/api/client';
+import { setAuthSession } from '@/lib/api/authSession';
 import styles from '../../login/login.module.css';
-
-interface InviteInfo {
-  email: string;
-  role: string;
-  brand: { name: string; slug: string };
-  expiresAt: string;
-}
 
 /**
  * Aceite de convite: quem chega aqui ainda não tem conta. A prova de acesso é o
@@ -58,8 +53,7 @@ export default function ConvitePage() {
         { requireAuth: false },
       );
 
-      localStorage.setItem('auth_token', res.token);
-      document.cookie = `auth_token=${res.token}; path=/; max-age=604800`;
+      setAuthSession(res.token);
 
       router.push(invite ? `/${invite.brand.slug}` : '/galeria');
     } catch (e: unknown) {

@@ -26,7 +26,7 @@ import {
   collectBaseline,
   renderBaselineMarkdown,
   renderNoTablesMessage,
-} from '../src/lib/generationBaseline';
+} from '../src/ai/generationBaseline';
 
 function argValue(flag: string): string | undefined {
   const i = process.argv.indexOf(flag);

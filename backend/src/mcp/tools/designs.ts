@@ -1,5 +1,5 @@
 /** Utilidades compartilhadas pelas ferramentas de peças (save_presentation, list_designs, get_design e as de edição). */
-import prisma from '../../lib/prisma.js';
+import prisma from '../../infra/prisma.js';
 import { ToolUserError, type McpCallContext } from './types.js';
 
 export interface DesignRow {

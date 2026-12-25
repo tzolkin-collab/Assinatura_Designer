@@ -1,6 +1,6 @@
 // Bordas do OAuth que clientes reais exercitam: escopo vazio, `offline_access`, resource como
 // origem, state gigante, e a paridade de papéis com o app web.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { InvalidGrantError, InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';

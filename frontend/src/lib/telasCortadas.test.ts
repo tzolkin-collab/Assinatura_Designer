@@ -9,8 +9,7 @@ import path from 'node:path';
 const redirect = vi.fn();
 vi.mock('next/navigation', () => ({ redirect: (to: string) => redirect(to) }));
 
-import { BRAND_SETTINGS, GLOBAL_NAV, brandNav } from './navigation';
-import { desembrulhar } from './desembrulhar';
+import { BRAND_SETTINGS, GLOBAL_NAV, brandNav } from './navigation/routes';
 
 const SRC = path.resolve(__dirname, '..');
 
@@ -21,9 +20,10 @@ describe('telas cortadas do menu', () => {
     expect(redirect).toHaveBeenCalledWith('/galeria?modo=descobrir');
   });
 
-  it('a galeria abre em Descobrir quando recebe ?modo=descobrir', () => {
+  it('a lista abre em "Outros projetos" com ?modo=descobrir, só para administrador', () => {
     const galeria = fs.readFileSync(path.join(SRC, 'app', 'galeria', 'page.tsx'), 'utf8');
     expect(galeria).toMatch(/get\('modo'\) === 'descobrir' \? 'discover'/);
+    expect(galeria).toContain("const filterMode = isAdmin ? requestedMode : 'my';");
   });
 
   it('o menu geral não tem mais "Projetos da equipe"', () => {
@@ -37,11 +37,8 @@ describe('telas cortadas do menu', () => {
 });
 
 describe('cortes nas configurações da marca', () => {
-  it('"Equipe" saiu da lista e o endereço antigo leva às configurações', async () => {
-    expect(BRAND_SETTINGS.map((s) => s.key)).not.toContain('equipe');
-    const { default: EquipePage } = await import('../app/[marca]/configuracoes/equipe/page');
-    await EquipePage({ params: Promise.resolve({ marca: 'minha-marca' }) });
-    expect(redirect).toHaveBeenCalledWith('/minha-marca/configuracoes');
+  it('"Equipe" continua: projeto é privado por padrão e é por ela que se convida', () => {
+    expect(BRAND_SETTINGS.map((s) => s.key)).toContain('equipe');
   });
 
   it('a tela do agente não oferece mais "Preferências e Regras" (não chegavam à geração)', () => {
@@ -53,14 +50,6 @@ describe('cortes nas configurações da marca', () => {
 });
 
 describe('Biblioteca de mídia: pastas e filtro', () => {
-  it('desembrulhar aceita a resposta já desembrulhada e a com { data }', () => {
-    const pasta = { id: 'p1', name: 'Brandbooks', parentId: null };
-    expect(desembrulhar([pasta])).toEqual([pasta]);
-    expect(desembrulhar({ data: [pasta] })).toEqual([pasta]);
-    expect(desembrulhar(pasta)).toEqual(pasta);
-    expect(desembrulhar(null)).toBeUndefined();
-  });
-
   it('as chamadas de pasta não leem mais `.data` da resposta já desembrulhada', () => {
     const midia = fs.readFileSync(path.join(SRC, 'app', '[marca]', 'configuracoes', 'midia', 'page.tsx'), 'utf8');
     expect(midia).not.toMatch(/res\?\.data \|\| \[\]/);

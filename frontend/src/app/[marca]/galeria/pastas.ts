@@ -1,34 +1,5 @@
-export type FolderNode = { id: string; name: string; parentId: string | null };
-
-/** Agrupa as pastas por pai. O backend devolve lista plana; a árvore é montada aqui. */
-export function groupByParent(folders: FolderNode[]): Map<string | null, FolderNode[]> {
-  const byParent = new Map<string | null, FolderNode[]>();
-  // Um pai que não está na lista (não deveria acontecer) viraria uma pasta órfã e
-  // invisível; tratamos como raiz para nunca sumir com a pasta do usuário.
-  const ids = new Set(folders.map((f) => f.id));
-  for (const folder of folders) {
-    const parent = folder.parentId && ids.has(folder.parentId) ? folder.parentId : null;
-    const siblings = byParent.get(parent) ?? [];
-    siblings.push(folder);
-    byParent.set(parent, siblings);
-  }
-  return byParent;
-}
-
-/** Ids da subárvore de `folderId`, incluindo ela mesma: destinos proibidos ao mover. */
-export function collectSubtree(folderId: string, byParent: Map<string | null, FolderNode[]>): Set<string> {
-  const blocked = new Set<string>([folderId]);
-  const queue = [folderId];
-  while (queue.length) {
-    const current = queue.shift()!;
-    for (const child of byParent.get(current) ?? []) {
-      if (blocked.has(child.id)) continue; // ciclo vindo do banco
-      blocked.add(child.id);
-      queue.push(child.id);
-    }
-  }
-  return blocked;
-}
+import type { FolderNode } from '@/types';
+import { collectFolderSubtree } from '@/lib/brand/folderTree';
 
 /**
  * Da raiz até a pasta (inclusive): é o caminho que aparece no topo da pasta aberta.
@@ -57,7 +28,7 @@ export function artesDaPasta<T extends { folderId?: string | null; createdAt?: s
   byParent: Map<string | null, FolderNode[]>,
   posts: T[],
 ): T[] {
-  const ids = collectSubtree(folderId, byParent);
+  const ids = collectFolderSubtree(folderId, byParent);
   return posts
     .filter((p) => !!p.folderId && ids.has(p.folderId))
     .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));

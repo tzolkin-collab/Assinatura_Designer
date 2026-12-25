@@ -4,8 +4,9 @@
 // ponto em que precisam abrir um turno do cérebro chega por injeção (`deps`), o que
 // evita o ciclo index → handlers → index e deixa tudo testável sem carregar o Gemini.
 
-import { onWsMessage, ws } from '../../lib/websocket.js';
-import { getSessionMeta, type SessionMeta } from '../../lib/redis.js';
+import { onWsMessage, ws } from '../../infra/websocket.js';
+import { sleep } from '../../infra/utils.js';
+import { getSessionMeta, type SessionMeta } from '../../studio/sessionStore.js';
 import {
   submitAdvice,
   editAdvice,
@@ -15,16 +16,16 @@ import {
   expirePendingAdvice,
   ADVICE_SCOPE_CHAT,
   type AdviceItem,
-} from '../../lib/advice.js';
+} from '../../studio/advice.js';
 import {
   requestInterrupt,
   getInterruptState,
   clearInterrupt,
   buildInterruptionNote,
   type InterruptState,
-} from '../../lib/interrupt.js';
+} from '../../studio/interrupt.js';
 import { abortBrainTurns, hasActiveBrainTurn } from './turnRegistry.js';
-import { logger } from '../../lib/logger.js';
+import { logger } from '../../infra/logger.js';
 
 export interface AdviceHandlerDeps {
   /** Abre um turno normal do cérebro. `attachments` chega cru (o cérebro normaliza). */
@@ -45,8 +46,6 @@ export const PIPELINE_STOP_TIMEOUT_MS = 180_000;
 const POLL_MS = 400;
 /** O pipeline muda o workerStatus e SÓ DEPOIS grava `stopped`; esta folga cobre o intervalo. */
 const STOPPED_GRACE_POLLS = 8;
-
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Sessão do usuário? Sem `userId` (ou sessão sem dono) não bloqueia, como no resto do brain. */
 function isOwner(meta: SessionMeta, userId: string | undefined): boolean {

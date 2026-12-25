@@ -2,41 +2,33 @@
 
 import { useParams } from 'next/navigation';
 import PageHeader from '@/components/ui/PageHeader';
-import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import { Download, FileDown, Loader2, Maximize2, X, FolderPlus, ChevronRight, ChevronDown, Plus, Trash2, LayoutGrid, List, Sparkles, MessageSquareText, ExternalLink, Edit3, FolderInput, PenLine, Send, Presentation, Image as LucideImage, Globe, Check, Copy, Search, FolderOpen } from 'lucide-react';
+import { Download, Loader2, Maximize2, FolderPlus, ChevronRight, ChevronDown, Trash2, LayoutGrid, List, Sparkles, MessageSquareText, Edit3, PenLine, Send, Presentation, Globe, Search, FolderOpen } from 'lucide-react';
 import Link from 'next/link';
+import { INSTAGRAM_CREATE_LINKS, createHref, newPieceHref } from '@/lib/studio/createLinks';
 import Image from 'next/image';
 import styles from './brand-galeria.module.css';
-import { PreviewModal } from './components/PreviewModal';
-import { CanvaExportModal } from './components/CanvaExportModal';
-import { ChatHistoryModal } from './components/ChatHistoryModal';
-import { FolderModal } from './components/FolderModal';
+import { PreviewModal } from '../../../components/gallery/PreviewModal';
+import { CanvaExportModal } from '../../../components/gallery/CanvaExportModal';
+import { ChatHistoryModal } from '../../../components/gallery/ChatHistoryModal';
+import { FolderModal } from '../../../components/gallery/FolderModal';
+import { showToast, confirmAction } from '@/components/ui/AppFeedbackProvider';
 
-import { useBrandPosts, useBrand, type Post } from '@/lib/hooks';
+import { useBrandPosts, useBrand, type Post } from '@/hooks';
+import type { FolderNode } from '@/types';
 import { Fragment, useState, useEffect, useMemo } from 'react';
-import { api, getApiErrorMessage } from '@/lib/api';
-import { exportarDeck, type DeckFileFormat } from '@/lib/deckFile';
-import { publishPost, unpublishPost } from '@/lib/presentationHosting';
+import { api, getApiErrorMessage } from '@/lib/api/client';
+import { exportPostToCanva } from '@/lib/api/canvaExport';
+import { collectFolderSubtree, groupFoldersByParent } from '@/lib/brand/folderTree';
+import { formatPostType } from '@/lib/format/post';
+import { exportarDeck, type DeckFileFormat } from '@/lib/design/deckFile';
+import { publishPost, unpublishPost } from '@/lib/design/presentationHosting';
 import { useBrandPermissions } from '@/hooks/useBrandPermissions';
-import { extractChatHistory, extractDimensions, extractPreviewSource, extractSessionId, extractUsedAssets, getAspectRatioTag, type FabricaChatHistoryMessage, type HtmlDesignPostContent } from '@/lib/designContent';
+import { extractChatHistory, extractDimensions, extractPreviewSource, extractSessionId, getAspectRatioTag, type FabricaChatHistoryMessage } from '@/lib/design/content';
 import dynamic from 'next/dynamic';
-import { artesDaPasta, caminhoDaPasta, collectSubtree, groupByParent, resumoDaPasta, type FolderNode } from './pastas';
-import { FolderTile } from './components/FolderTile';
-const HtmlSlideRenderer = dynamic(() => import('@/components/DesignDocument/HtmlSlideRenderer'), { ssr: false });
-
-function formatPostType(type: string) {
-  switch (type) {
-    case 'CAROUSEL': return 'Apresentação';
-    case 'PRESENTATION': return 'Apresentação';
-    case 'SINGLE_IMAGE': return 'Post Único';
-    default: return type;
-  }
-}
-
-function postMatchesPreviewImage(post: Post, previewImage: string): boolean {
-  return post.previewUrl === previewImage || !!(post.content && typeof post.content === 'object' && ((post.content as Record<string, unknown>).dataUrl === previewImage || (post.content as Record<string, unknown>).url === previewImage));
-}
+import { artesDaPasta, caminhoDaPasta, resumoDaPasta } from './pastas';
+import { FolderTile } from '@/components/gallery/FolderTile';
+const HtmlSlideRenderer = dynamic(() => import('@/components/design-document/HtmlSlideRenderer'), { ssr: false });
 
 function pluralSlides(n: number) {
   return `${n} ${n === 1 ? 'slide' : 'slides'}`;
@@ -51,28 +43,10 @@ function formatDay(iso: string) {
   return `${d.getDate()} ${month}${sameYear ? '' : ` ${d.getFullYear()}`}`;
 }
 
-function formatChatTimestamp(timestamp: number) {
-  return new Date(timestamp).toLocaleString();
-}
-
-function formatAttachmentLabel(name: string, mimeType: string) {
-  if (mimeType.startsWith('image/')) return `${name} · imagem`;
-  return name;
-}
-
 export default function BrandGaleriaPage() {
   const params = useParams();
   const slug = params.marca as string;
   const marca = decodeURIComponent(slug);
-  // O título mostrava o slug em minúsculas ("assinatura"); o nome de verdade vem da marca.
-  const [brandName, setBrandName] = useState<string | null>(null);
-  useEffect(() => {
-    let vivo = true;
-    api.get<{ name?: string }>(`/brands/${slug}`)
-      .then((b) => { if (vivo && b?.name) setBrandName(b.name); })
-      .catch(() => { /* sem nome, o título cai no slug como antes */ });
-    return () => { vivo = false; };
-  }, [slug]);
   const { posts, loading, error, mutate } = useBrandPosts(slug, { view: 'gallery' });
   const { brand } = useBrand(slug);
   const [activePreviewPost, setActivePreviewPost] = useState<Post | null>(null);
@@ -95,53 +69,26 @@ export default function BrandGaleriaPage() {
         postLabel: `Arte ${post.id.split('-')[0]}`,
       });
     } catch (err) {
-      alert(getApiErrorMessage(err, 'Não consegui abrir o histórico da conversa.'));
+      showToast(getApiErrorMessage(err, 'Não consegui abrir o histórico da conversa.'), 'error');
     }
   };
 
   const openPreview = async (post: Post) => {
     if (openingPostId) return;
     setOpeningPostId(post.id);
+    setHostErro(null);
     try {
       setActivePreviewPost(await fetchFullPost(post));
     } catch (err) {
-      alert(getApiErrorMessage(err, 'Não consegui abrir a apresentação.'));
+      showToast(getApiErrorMessage(err, 'Não consegui abrir a apresentação.'), 'error');
     } finally {
       setOpeningPostId(null);
     }
   };
 
   // Publicar apresentação — link público navegável, diferente dos downloads.
-  const [hostAutoplay, setHostAutoplay] = useState(false);
-  const [hostShowCounter, setHostShowCounter] = useState(true);
   const [publishingHost, setPublishingHost] = useState(false);
   const [hostErro, setHostErro] = useState<string | null>(null);
-  const [hostCopiado, setHostCopiado] = useState(false);
-  const [hostQrDataUrl, setHostQrDataUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!activePreviewPost) return;
-    const hc = activePreviewPost.hostingConfig ?? {};
-    setHostShowCounter(hc.showCounter !== false);
-    setHostAutoplay(!!hc.autoplay);
-    setHostErro(null);
-    setHostCopiado(false);
-  }, [activePreviewPost?.id]);
-
-  const publicHostUrl = activePreviewPost?.publicSlug
-    ? `${typeof window !== 'undefined' ? window.location.origin : ''}/apresentacao/${activePreviewPost.publicSlug}`
-    : '';
-
-  // QR code — mesmo link do botão "Copiar", só que num formato pra escanear.
-  useEffect(() => {
-    if (!publicHostUrl) { setHostQrDataUrl(null); return; }
-    let cancelled = false;
-    import('qrcode').then(({ default: QRCode }) =>
-      QRCode.toDataURL(publicHostUrl, { margin: 1, width: 176 }),
-    ).then((dataUrl) => { if (!cancelled) setHostQrDataUrl(dataUrl); })
-      .catch(() => { if (!cancelled) setHostQrDataUrl(null); });
-    return () => { cancelled = true; };
-  }, [publicHostUrl]);
 
   const publishPostWithMutate = async (postId: string, config: { autoplay: boolean; showCounter: boolean }) => {
     setPublishingHost(true);
@@ -181,30 +128,23 @@ export default function BrandGaleriaPage() {
     if (canvaFormat === 'pptx') {
       setExportandoCanva({ postId: activeCanvaExportPost.id, done: 0, total: 0 });
       try {
-        const { jobId } = await api.post<{ jobId: string; total: number }>(
-          `/posts/${activeCanvaExportPost.id}/export-canva`,
-          { mode: 'pptx' },
-        );
-        const { acompanharExport } = await import('@/lib/canvaExport');
-        const resultado = await acompanharExport(
-          activeCanvaExportPost.id,
-          jobId,
-          (done, total) => setExportandoCanva({ postId: activeCanvaExportPost.id, done, total }),
-        );
+        const resultado = await exportPostToCanva(activeCanvaExportPost.id, {
+          mode: 'pptx',
+          onProgress: (done, total) => setExportandoCanva({ postId: activeCanvaExportPost.id, done, total }),
+        });
         if (resultado.designUrl) {
           window.open(resultado.designUrl, '_blank', 'noopener');
         }
-        alert('Design editável criado no Canva!');
+        showToast('Design editável criado no Canva!', 'success');
         setActiveCanvaExportPost(null);
       } catch (err) {
         console.error('[export canva pptx]', err);
-        alert(getApiErrorMessage(err, 'Não consegui exportar para o Canva.'));
+        showToast(getApiErrorMessage(err, 'Não consegui exportar para o Canva.'), 'error');
       } finally {
         setExportandoCanva(null);
       }
       return;
     }
-    setMostrarCanvaInstrucoes(false);
     try {
       await exportarDeck(
         activeCanvaExportPost.id,
@@ -212,26 +152,16 @@ export default function BrandGaleriaPage() {
         (done, total) => setExportando({ postId: activeCanvaExportPost.id, formato: canvaFormat, done, total }),
         {}
       );
-      setMostrarCanvaInstrucoes(true);
     } catch (err) {
       console.error(err);
-      alert('Não consegui exportar o arquivo.');
+      showToast('Não consegui exportar o arquivo.', 'error');
     } finally {
       setExportando(null);
     }
   };
 
-  const handleCopyPublicHostUrl = () => {
-    if (!publicHostUrl) return;
-    navigator.clipboard?.writeText(publicHostUrl).then(() => {
-      setHostCopiado(true);
-      setTimeout(() => setHostCopiado(false), 1500);
-    }).catch(() => {});
-  };
-
   const [activeCanvaExportPost, setActiveCanvaExportPost] = useState<Post | null>(null);
   const [canvaFormat, setCanvaFormat] = useState<'png' | 'pptx' | 'html'>('png');
-  const [mostrarCanvaInstrucoes, setMostrarCanvaInstrucoes] = useState(false);
   const [chatHistoryPreview, setChatHistoryPreview] = useState<{ sessionId: string | null; messages: FabricaChatHistoryMessage[]; postLabel: string } | null>(null);
 
   const [folders, setFolders] = useState<FolderNode[]>([]);
@@ -287,10 +217,7 @@ export default function BrandGaleriaPage() {
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [renamingFolderName, setRenamingFolderName] = useState('');
 
-  // Mover post para pasta (dropdown explícito no card)
-  const [movingPostId, setMovingPostId] = useState<string | null>(null);
-
-  const foldersByParent = useMemo(() => groupByParent(folders), [folders]);
+  const foldersByParent = useMemo(() => groupFoldersByParent(folders), [folders]);
 
   useEffect(() => {
     if (!slug) return;
@@ -352,13 +279,19 @@ export default function BrandGaleriaPage() {
 
   const handleDeletePost = async (postId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirm('Deseja excluir esta arte permanentemente?')) return;
+    const confirmed = await confirmAction('Deseja excluir esta arte permanentemente?', {
+      title: 'Excluir arte',
+      confirmLabel: 'Excluir',
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api.delete(`/posts/${postId}`);
       if (mutate) mutate();
       if (activePreviewPost?.id === postId) setActivePreviewPost(null);
     } catch (err) {
       console.error('Failed to delete post:', err);
+      showToast('Não foi possível excluir a arte.', 'error');
     }
   };
 
@@ -377,14 +310,14 @@ export default function BrandGaleriaPage() {
       const dragged = folders.find(f => f.id === draggedFolderId);
       if (!dragged) return;
 
-      if (targetFolderId === 'unassigned') return; // "Sem Pasta" só vale para posts
+      if (targetFolderId === 'unassigned') return; // "Sem pasta" só vale para posts
 
       if (targetFolderId === 'root') {
         if (!dragged.parentId) return; // já está na raiz
       } else if (targetFolderId) {
         // Soltar uma pasta dentro dela mesma ou de uma descendente destrói a árvore:
         // o ramo perde a raiz e some da tela. O backend também recusa.
-        if (collectSubtree(dragged.id, foldersByParent).has(targetFolderId)) return;
+        if (collectFolderSubtree(dragged.id, foldersByParent).has(targetFolderId)) return;
         if (dragged.parentId === targetFolderId) return; // já é o pai
       }
 
@@ -401,7 +334,7 @@ export default function BrandGaleriaPage() {
     // Todas as Artes (root) não deve aceitar drop de post, pois é apenas um filtro de visualização
     if (targetFolderId === 'root') return;
 
-    // Não permitir drop em "Sem Pasta" se o post já estiver sem pasta
+    // Não permitir drop em "Sem pasta" se o post já estiver sem pasta
     if (targetFolderId === 'unassigned' && !post.folderId) return;
 
     // Não permitir drop na mesma pasta que o post já está
@@ -426,12 +359,17 @@ export default function BrandGaleriaPage() {
   const handleDeleteFolder = async (folderId: string, e: React.MouseEvent) => {
     e.stopPropagation();
 
-    const removed = collectSubtree(folderId, foldersByParent);
+    const removed = collectFolderSubtree(folderId, foldersByParent);
     const subfolderCount = removed.size - 1;
     const message = subfolderCount > 0
       ? `Deseja excluir esta pasta e suas ${subfolderCount} subpasta(s)? As artes não serão deletadas, apenas movidas para a galeria geral.`
       : 'Deseja excluir esta pasta? Os itens não serão deletados, apenas movidos para a galeria geral.';
-    if (!confirm(message)) return;
+    const confirmed = await confirmAction(message, {
+      title: 'Excluir pasta',
+      confirmLabel: 'Excluir',
+      danger: true,
+    });
+    if (!confirmed) return;
 
     try {
       await api.delete(`/folders/${folderId}`);
@@ -440,7 +378,7 @@ export default function BrandGaleriaPage() {
       if (activeFolder && removed.has(activeFolder)) {
         setActiveFolder(folders.find(f => f.id === folderId)?.parentId ?? null);
       }
-      if (mutate) mutate(); // os posts das pastas removidas voltaram para "Sem Pasta"
+      if (mutate) mutate(); // os posts das pastas removidas voltaram para "Sem pasta"
     } catch (err) {
       console.error('Failed to delete folder:', err);
     }
@@ -471,7 +409,7 @@ export default function BrandGaleriaPage() {
   const caminho = pastaAtual ? caminhoDaPasta(pastaAtual.id, folders) : [];
   const pastasAqui = foldersByParent.get(pastaAtual?.id ?? null) ?? [];
   const renomeandoAtual = !!pastaAtual && renamingFolderId === pastaAtual.id;
-  // "Galeria" no caminho da pasta aberta também é alvo: arte solta ali sai da pasta;
+  // "Materiais" no caminho da pasta aberta também é alvo: arte solta ali sai da pasta;
   // pasta solta ali vai para a raiz.
   const alvoDaRaiz = draggedFolderId ? 'root' : 'unassigned';
 
@@ -506,7 +444,7 @@ export default function BrandGaleriaPage() {
       );
     } catch (err) {
       console.error('[export deck]', err);
-      alert(getApiErrorMessage(err, 'Não consegui gerar o arquivo do deck.'));
+      showToast(getApiErrorMessage(err, 'Não consegui gerar o arquivo do deck.'), 'error');
     } finally {
       setExportando(null);
     }
@@ -519,18 +457,13 @@ export default function BrandGaleriaPage() {
 
     setExportandoCanva({ postId, done: 0, total: 0 });
     try {
-      const { jobId } = await api.post<{ jobId: string; total: number }>(
-        `/posts/${postId}/export-canva`,
-        {},
-      );
-      const { acompanharExport } = await import('@/lib/canvaExport');
-      await acompanharExport(postId, jobId, (done, total) =>
-        setExportandoCanva({ postId, done, total }),
-      );
-      alert('Exportado para o Canva com sucesso!');
+      await exportPostToCanva(postId, {
+        onProgress: (done, total) => setExportandoCanva({ postId, done, total }),
+      });
+      showToast('Exportado para o Canva com sucesso!', 'success');
     } catch (err) {
       console.error('[export canva]', err);
-      alert(getApiErrorMessage(err, 'Não consegui exportar para o Canva.'));
+      showToast(getApiErrorMessage(err, 'Não consegui exportar para o Canva.'), 'error');
     } finally {
       setExportandoCanva(null);
     }
@@ -546,7 +479,7 @@ export default function BrandGaleriaPage() {
       setRenamingFolderName('');
     } catch (err) {
       console.error('Failed to rename folder:', err);
-      alert(getApiErrorMessage(err, 'Não consegui renomear a pasta.'));
+      showToast(getApiErrorMessage(err, 'Não consegui renomear a pasta.'), 'error');
     }
   };
 
@@ -559,21 +492,6 @@ export default function BrandGaleriaPage() {
       default: return status || 'Pronto';
     }
   };
-
-  const itemStyle = (active: boolean): React.CSSProperties => ({
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    width: '100%',
-    textAlign: 'left',
-    padding: '6px 10px',
-    background: active ? 'rgba(79,70,229,0.08)' : 'transparent',
-    border: 'none',
-    borderRadius: '6px',
-    cursor: 'pointer',
-    fontSize: '12px',
-    color: 'inherit',
-  });
 
   return (
     <div>
@@ -604,7 +522,6 @@ export default function BrandGaleriaPage() {
           onCanvaExport={(post) => {
             setActiveCanvaExportPost(post);
             setCanvaFormat('png');
-            setMostrarCanvaInstrucoes(false);
           }}
           onPublishPresentation={publishPostWithMutate}
           onUnpublishPresentation={unpublishPostWithMutate}
@@ -619,8 +536,6 @@ export default function BrandGaleriaPage() {
           onClose={() => setActiveCanvaExportPost(null)}
           canvaFormat={canvaFormat}
           setCanvaFormat={setCanvaFormat}
-          mostrarCanvaInstrucoes={mostrarCanvaInstrucoes}
-          setMostrarCanvaInstrucoes={setMostrarCanvaInstrucoes}
           exportando={exportando}
           exportandoCanva={exportandoCanva}
           onExecutarCanvaExport={handleExecutarCanvaExportWrapper}
@@ -636,13 +551,13 @@ export default function BrandGaleriaPage() {
       )}
 
       <PageHeader
-        title="Galeria"
+        title="Materiais"
         description={`Artes e apresentações geradas para ${brand?.name ?? marca}.`}
         actions={(
-          <Link href={`/${slug}/fabrica`}>
+          <Link href={newPieceHref(slug)}>
             <Button size="sm">
               <Sparkles size={14} />
-              Nova arte
+              Novo material
             </Button>
           </Link>
         )}
@@ -669,13 +584,13 @@ export default function BrandGaleriaPage() {
             onClick={() => setActiveBundle('DESIGNS')}
           >
             <LayoutGrid size={16} />
-            Designs
+            Instagram
             <span className={styles.tabCount}>{designCount}</span>
           </button>
         </div>
 
         <div className={styles.controlsEnd}>
-          {/* Formato era uma segunda fileira de chips só na aba Designs; virou um seletor na mesma linha. */}
+          {/* Formato era uma segunda fileira de chips só na aba Instagram; virou um seletor na mesma linha. */}
           {activeBundle === 'DESIGNS' && (
             <label className={styles.formatSelect}>
               <select
@@ -739,7 +654,7 @@ export default function BrandGaleriaPage() {
               onDrop={(e) => handleDrop(e, alvoDaRaiz)}
               title="Solte uma arte aqui para tirá-la da pasta"
             >
-              Galeria
+              Materiais
             </button>
             {caminho.slice(0, -1).map((f) => (
               <Fragment key={f.id}>
@@ -830,7 +745,7 @@ export default function BrandGaleriaPage() {
             <div className={styles.folderGrid}>
               {pastasAqui.map((folder) => {
                 // A pasta é a mesma nas duas abas: o quadro mostra tudo o que ela guarda,
-                // senão uma pasta só de apresentações aparecia "Vazia" na aba Designs.
+                // senão uma pasta só de apresentações aparecia "Vazia" na aba Instagram.
                 const artes = artesDaPasta(folder.id, foldersByParent, posts);
                 const subpastas = foldersByParent.get(folder.id)?.length ?? 0;
                 return (
@@ -869,11 +784,24 @@ export default function BrandGaleriaPage() {
       ) : error ? (
         <p className={styles.error}>Erro ao carregar: {error}</p>
       ) : posts.length === 0 ? (
-        <div className={styles.empty}>Nenhum post gerado ainda. Vá até a Fábrica para criar!</div>
+        <div className={styles.empty}>Nenhum material ainda. Abra a tela Criar para fazer o primeiro.</div>
       ) : filteredPosts.length === 0 ? (
-        <div className={styles.empty}>
-          {query.trim() ? `Nenhuma arte com “${query.trim()}” no nome.` : 'Nenhuma arte encontrada nesta pasta.'}
-        </div>
+        activeBundle === 'DESIGNS' && designCount === 0 && !query.trim() ? (
+          <div className={styles.emptyCreate}>
+            <span>Nenhuma peça de Instagram neste projeto ainda. Comece por um formato:</span>
+            <span className={styles.emptyCreateLinks}>
+              {INSTAGRAM_CREATE_LINKS.map((item) => (
+                <Link key={item.preset} href={createHref(slug, item.preset)} className={styles.emptyCreateLink}>
+                  {item.label} <span className={styles.emptyCreateBadge}>{item.badge}</span>
+                </Link>
+              ))}
+            </span>
+          </div>
+        ) : (
+          <div className={styles.empty}>
+            {query.trim() ? `Nenhuma arte com “${query.trim()}” no nome.` : 'Nenhuma arte encontrada nesta pasta.'}
+          </div>
+        )
       ) : viewMode === 'grid' ? (
         <div className={`${styles.grid} ${activeBundle === 'PRESENTATION' ? styles.gridPresentations : styles.gridDesigns}`}>
           {filteredPosts.map((post, index) => {
@@ -912,7 +840,7 @@ export default function BrandGaleriaPage() {
                         fill
                         className={styles.thumbImage}
                         sizes="(max-width: 640px) 100vw, 380px"
-                        unoptimized
+                        unoptimized={imageUrl.startsWith('data:') || imageUrl.startsWith('blob:')}
                         priority={index < 4}
                       />
                     ) : htmlContent ? (
@@ -942,7 +870,7 @@ export default function BrandGaleriaPage() {
                     ) : (
                       <div className={styles.postTitleRow}>
                         <h4 className={`${styles.postTitle} ${post.name ? '' : styles.postTitleMuted}`} title={post.name || undefined}>
-                          {post.name || `${formatPostType(post.type)} sem nome`}
+                          {post.name || `${formatPostType(post.type, (post.content as { format?: unknown } | null | undefined)?.format)} sem nome`}
                         </h4>
                         {canEdit && (
                           <button
@@ -993,13 +921,15 @@ export default function BrandGaleriaPage() {
                 <div className={styles.listInfo}>
                   <div className={styles.listThumb}>
                     {imageUrl ? (
-                      <div
+                      <button
+                        type="button"
                         className={styles.thumbDesign}
-                        style={{ cursor: 'pointer', width: '100%', height: '100%' }}
+                        style={{ cursor: 'pointer', width: '100%', height: '100%', border: 'none', padding: 0, background: 'transparent' }}
                         onClick={(e) => {
                           e.stopPropagation();
                           void openPreview(post);
                         }}
+                        aria-label={`Visualizar ${post.name || 'arte'}`}
                       >
                         <Image
                           src={imageUrl}
@@ -1007,18 +937,20 @@ export default function BrandGaleriaPage() {
                           fill
                           className={styles.thumbImage}
                           sizes="64px"
-                          unoptimized
+                          unoptimized={imageUrl.startsWith('data:') || imageUrl.startsWith('blob:')}
                           priority={index < 6}
                         />
-                      </div>
+                      </button>
                     ) : htmlContent ? (
-                      <div
+                      <button
+                        type="button"
                         className={styles.thumbDesign}
-                        style={{ cursor: 'pointer' }}
+                        style={{ cursor: 'pointer', width: '100%', height: '100%', border: 'none', padding: 0, background: 'transparent' }}
                         onClick={(e) => { e.stopPropagation(); void openPreview(post); }}
+                        aria-label={`Visualizar ${post.name || 'arte'}`}
                       >
                         <HtmlSlideRenderer content={htmlContent} mode="cover" hideNav />
-                      </div>
+                      </button>
                     ) : (
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', color: 'var(--color-text-tertiary)', backgroundColor: 'var(--color-bg-secondary)' }}>
                         <LayoutGrid size={20} />
@@ -1040,14 +972,14 @@ export default function BrandGaleriaPage() {
                         </form>
                       ) : (
                         <span style={{ fontWeight: 500, color: 'var(--color-text)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          {post.name || `${formatPostType(post.type)} sem nome`}
+                          {post.name || `${formatPostType(post.type, (post.content as { format?: unknown } | null | undefined)?.format)} sem nome`}
                           <button onClick={(e) => { e.stopPropagation(); setRenamingPostId(post.id); setNewPostName(post.name || ''); }} style={{ background: 'none', border: 'none', color: 'var(--color-text-secondary)', cursor: 'pointer', padding: 0 }}>
                             <Edit3 size={14} />
                           </button>
                         </span>
                       )}
                       <div className={styles.listMeta}>
-                        <span>{formatPostType(post.type)}</span>
+                        <span>{formatPostType(post.type, (post.content as { format?: unknown } | null | undefined)?.format)}</span>
                         <span>•</span>
                         <span>{formatDay(post.createdAt)}</span>
                         <span>•</span>
@@ -1120,7 +1052,7 @@ export default function BrandGaleriaPage() {
                      <button
                       className={styles.actionBtn}
                       onClick={() => void openPreview(post)}
-                      title="Visualizar Apresentação"
+                      title="Visualizar apresentação"
                      >
                        <Maximize2 size={16} />
                      </button>
@@ -1134,14 +1066,17 @@ export default function BrandGaleriaPage() {
                       <MessageSquareText size={16} />
                     </button>
                   )}
-                  <button
-                    className={styles.actionBtn}
-                    onClick={(e) => handleDeletePost(post.id, e)}
-                    title="Excluir"
-                    style={{ color: 'rgb(220, 38, 38)' }}
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  {canEdit && (
+                    <button
+                      className={styles.actionBtn}
+                      onClick={(e) => handleDeletePost(post.id, e)}
+                      title="Excluir"
+                      aria-label={`Excluir ${post.name || 'esta arte'}`}
+                      style={{ color: 'rgb(220, 38, 38)' }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </div>
               </div>
             );

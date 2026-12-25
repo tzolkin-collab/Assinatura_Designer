@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { resolveBrandContext } from '../../lib/brandContext.js';
-import { loadBrainLayers } from '../../lib/designerBrain/index.js';
-import { describeLogoVariant } from '../../lib/htmlDesign.js';
+import { resolveBrandContext } from '../../brand/brandContext.js';
+import { loadBrainLayers } from '../../designerBrain/index.js';
+import { describeLogoVariant } from '../../design/htmlDesign.js';
 import { READ_SCOPE } from '../config.js';
 import type { McpToolDefinition } from './types.js';
 
