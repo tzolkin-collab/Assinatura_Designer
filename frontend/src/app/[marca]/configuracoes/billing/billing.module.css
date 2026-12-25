@@ -79,8 +79,6 @@
 .table th {
   text-align: left;
   font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--color-text-tertiary);
   font-weight: 600;
   padding: var(--space-3) var(--space-4);
@@ -121,12 +119,12 @@
   background: var(--color-brand);
 }
 .tax { color: var(--color-text-secondary); }
-.total { font-weight: 700; }
+.total { font-weight: 600; }
 
 .tfoot td {
   padding: var(--space-3) var(--space-4);
   border-top: 2px solid var(--color-border);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
   background: var(--color-bg-secondary);
 }

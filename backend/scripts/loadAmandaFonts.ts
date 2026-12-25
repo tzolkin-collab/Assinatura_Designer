@@ -12,10 +12,10 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Prisma } from '@prisma/client';
-import prisma from '../src/lib/prisma.js';
-import { uploadFileToR2 } from '../src/lib/r2.js';
-import { brandProfileSchema, type BrandProfileData } from '../src/lib/brandProfile.js';
-import { fontMime, MAX_FONT_BYTES, readFontMeta, sniffFontFormat } from '../src/lib/customFonts.js';
+import prisma from '../src/infra/prisma.js';
+import { uploadFileToR2 } from '../src/infra/r2.js';
+import { brandProfileSchema, type BrandProfileData } from '../src/brand/brandProfile.js';
+import { fontMime, MAX_FONT_BYTES, readFontMeta, sniffFontFormat } from '../src/brand/customFonts.js';
 
 const SLUG = 'amanda-coelho';
 const apply = process.argv.includes('--apply');

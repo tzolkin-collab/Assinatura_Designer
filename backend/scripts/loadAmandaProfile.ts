@@ -9,9 +9,9 @@
 // Depois de gravar, o cérebro da Amanda passa a ler a ficha (e não mais o seed).
 import 'dotenv/config';
 import type { Prisma } from '@prisma/client';
-import prisma from '../src/lib/prisma.js';
-import { AMANDA_COELHO_PROFILE } from '../src/lib/designerBrain/seeds/amandaCoelhoProfile.js';
-import { planProfileLoad, reportProfile } from '../src/lib/brandProfileLoad.js';
+import prisma from '../src/infra/prisma.js';
+import { AMANDA_COELHO_PROFILE } from '../src/designerBrain/seeds/amandaCoelhoProfile.js';
+import { planProfileLoad, reportProfile } from '../src/brand/brandProfileLoad.js';
 
 const SLUG = 'amanda-coelho';
 const apply = process.argv.includes('--apply');

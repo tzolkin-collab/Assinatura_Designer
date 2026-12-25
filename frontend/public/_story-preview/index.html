@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Story 9:16 — Amanda Coelho, lote 1 (prévia local)</title>
+<!--
+  PRÉVIA LOCAL, fora do banco. Story de Instagram (1080×1920) com o texto aprovado do lote 1 da
+  Gabriela (docs/benchmark/lote1-gabriela/copy.txt), sem acrescentar palavra.
+  Referência de movimento: anúncio enviado pelo Gustavo em 01/12/2026. Dele vem a GRAMÁTICA
+  (linha pequena que se escreve, manchete que entra por máscara, imagem que sobe, lista que se
+  monta, troca de cena por campo de cor). NÃO vêm os elementos que a marca proíbe: cartão com
+  sombra, círculo decorativo, ícone, degradê, pessoa gerada.
+  Fotos: reais, da biblioteca do projeto. Em tres cenas a figura foi RECORTADA do fundo (modelo
+  de segmentacao rodando local; o rosto e o corpo nao sao alterados, so o fundo sai). Fontes: Queens e Aeonik, os arquivos do projeto.
+  Controles: clique reinicia · espaço pausa · ?t=12 abre parado no segundo 12.
+-->
+<style>
+  @font-face{font-family:"Queens";src:url("http://localhost:4000/api/public/fonts/bd50353e-cf0a-4d2f-9b43-81b9572cb2df") format("truetype");font-weight:300 800;font-display:block}
+  @font-face{font-family:"Aeonik";src:url("http://localhost:4000/api/public/fonts/33f579b9-5a86-45af-a9bf-fedb53eda604") format("opentype");font-weight:400;font-display:block}
+  @font-face{font-family:"Aeonik";src:url("http://localhost:4000/api/public/fonts/fc9f17c2-3e54-4ddb-b5ba-17642a25a80b") format("opentype");font-weight:500;font-display:block}
+
+  :root{--vinho:#410C1C;--vermelho:#8E242E;--azul:#D8E9F3;--marfim:#FCF9EB}
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;background:#0d0d0d;overflow:hidden}
+  body{font-family:"Aeonik",system-ui,sans-serif}
+
+  /* Centro fixo + escala: o quadro tem 1080×1920 de verdade e encolhe para caber na janela. */
+  .palco{position:fixed;inset:0;overflow:hidden}
+  .frame{position:absolute;left:50%;top:50%;width:1080px;height:1920px;transform-origin:center;overflow:hidden;background:var(--marfim);cursor:pointer}
+  .scene{position:absolute;inset:0;overflow:hidden;visibility:hidden}
+  .wipe{position:absolute;left:0;top:0;width:100%;height:100%;transform:translateY(101%);z-index:50}
+
+  .q{font-family:"Queens",Georgia,serif;font-weight:400;line-height:.98}
+  .a{font-family:"Aeonik",system-ui,sans-serif;font-weight:400;line-height:1.25}
+  .num{position:absolute;font-family:"Queens",Georgia,serif;font-weight:400;line-height:.8;white-space:nowrap}
+  .stack{position:absolute;display:flex;flex-direction:column}
+  .ln{display:block;overflow:hidden;padding-bottom:.08em;margin-bottom:-.08em;white-space:nowrap}
+  .ln > span{display:inline-block;transform:translateY(108%);transform-origin:0% 60%}
+  .type .ch{opacity:0}
+  .ph{position:absolute;overflow:hidden;background:var(--azul)}
+  .ph img{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.12)}
+  /* Figura recortada do fundo (foto real da biblioteca): fica na frente de um campo de cor. */
+  .fig{position:absolute;display:block;transform-origin:50% 100%}
+  .bloco{position:absolute;transform-origin:50% 100%}
+
+  /* 01 — confiança */
+  #s1{background:var(--marfim)}
+  #s1 .num{left:-36px;top:150px;font-size:820px;color:var(--azul)}
+  #s1 .pre{position:absolute;left:84px;top:300px;font-size:42px;color:var(--vinho)}
+  #s1 .stack{left:84px;top:372px;color:var(--vinho)}
+  #s1 .bloco{left:456px;top:1110px;width:624px;height:810px;background:var(--azul)}
+  #s1 .fig{right:-10px;bottom:0;height:1040px}
+  #s1 .lista{position:absolute;left:84px;top:1150px;font-size:46px;line-height:1.5;color:var(--vinho)}
+  #s1 .lista .w{display:block !important}
+
+  /* 02 — solução */
+  #s2{background:var(--vinho)}
+  #s2 .num{right:-90px;top:120px;font-size:640px;color:var(--vermelho)}
+  #s2 .intro{left:84px;top:300px;font-size:66px;color:var(--marfim)}
+  #s2 .main{left:84px;top:590px;color:var(--marfim)}
+  #s2 .fig{left:40px;bottom:226px;height:760px;z-index:3}
+  #s2 .campo{position:absolute;left:432px;top:1190px;width:648px;height:420px;background:var(--azul);transform-origin:right center}
+  #s2 .pergunta{position:absolute;left:484px;top:1268px;width:520px;font-size:54px;color:var(--vinho);font-weight:500}
+
+  /* 03 — relacionamento */
+  #s3{background:var(--azul)}
+  #s3 .num{right:-70px;top:40px;font-size:560px;color:var(--marfim)}
+  #s3 .l1{position:absolute;left:84px;top:540px;color:var(--vermelho);white-space:nowrap}
+  #s3 .l2{position:absolute;left:84px;top:668px;color:var(--vinho);white-space:nowrap}
+  #s3 .l3{position:absolute;left:84px;top:920px;color:var(--vermelho);white-space:nowrap}
+  #s3 .pausa{position:absolute;left:0;top:1090px;width:360px;height:96px;background:var(--marfim);transform-origin:left center}
+  #s3 .seq{position:absolute;left:0;top:1262px;color:var(--vinho);font-weight:500}
+  #s3 .seq span{display:block;white-space:nowrap}
+
+  /* 04 — presença */
+  #s4{background:var(--marfim)}
+  #s4 .num{left:84px;top:262px;font-size:210px;color:var(--vinho)}
+  #s4 .g1{left:84px;top:640px;width:400px;height:440px;background:var(--azul)}
+  #s4 .fig{left:158px;top:428px;height:652px;z-index:3}
+  #s4 .g2{left:520px;top:300px;width:476px;height:330px}
+  #s4 .g3{left:520px;top:666px;width:300px;height:414px}
+  #s4 .g4{left:856px;top:666px;width:224px;height:300px}
+  #s4 .g2 img{object-position:50% 38%}
+  #s4 .g3 img{object-position:50% 14%}
+  #s4 .g4 img{object-position:30% 40%}
+  #s4 .stack{left:84px;top:1170px;color:var(--vinho)}
+  #s4 .contra{position:absolute;right:84px;top:1596px;font-size:36px;color:var(--vermelho);text-align:right}
+
+  /* 05 — mentalidade */
+  #s5{background:var(--vinho)}
+  #s5 .num{left:-60px;top:160px;font-size:980px;color:var(--marfim);opacity:.09}
+  /* O campo azul pertence à linha do ALÉM: acompanha a altura dela e sangra até a borda direita. */
+  #s5 .alemRow{position:relative;margin:10px 0 14px}
+  #s5 .expande{position:absolute;left:196px;top:-6px;bottom:-6px;width:800px;background:var(--azul);transform-origin:right center}
+  #s5 .alemRow .ln{position:relative}
+  #s5 .stack{left:84px;top:310px;color:var(--marfim);gap:6px}
+  #s5 .alem{color:var(--vinho);margin-left:232px}
+  #s5 .pergunta{position:absolute;left:84px;top:1440px;width:820px;font-size:54px;color:var(--marfim)}
+
+  .rendendo .hint{display:none}
+  .rendendo .frame{cursor:default}
+  .hint{position:fixed;left:16px;bottom:12px;color:#8a8a8a;font:12px/1.4 system-ui,sans-serif}
+</style>
+</head>
+<body>
+<div class="palco">
+<div class="frame" id="frame" aria-label="Story 9:16 em movimento">
+
+  <section class="scene" id="s1">
+    <div class="num">01</div>
+    <p class="pre q type" data-type>ANTES DE COMPRAR O PRODUTO</p>
+    <div class="stack q">
+      <span class="ln" data-fit="700"><span>O CLIENTE</span></span>
+      <span class="ln" data-fit="700"><span>COMPRA</span></span>
+      <span class="ln" data-fit="912" style="color:var(--vermelho)"><span data-lead>CONFIANÇA</span></span>
+    </div>
+    <div class="bloco"></div>
+    <img class="fig" alt="" src="recortes/f2.png">
+    <p class="lista a" data-words>Recepção • Ambiente • Comunicação • Segurança</p>
+  </section>
+
+  <section class="scene" id="s2">
+    <div class="num">02</div>
+    <div class="stack q intro">
+      <span class="ln"><span>GRANDES NEGÓCIOS</span></span>
+      <span class="ln"><span>NÃO OFERECEM</span></span>
+      <span class="ln"><span>PRODUTOS</span></span>
+    </div>
+    <div class="stack q main">
+      <span class="ln" data-fit="912"><span data-lead>RESOLVEM</span></span>
+      <span class="ln" data-fit="700"><span>PROBLEMAS</span></span>
+    </div>
+    <img class="fig" alt="" src="recortes/f6.png">
+    <div class="campo"></div>
+    <p class="pergunta a type" data-type>O que você resolve além do serviço?</p>
+  </section>
+
+  <section class="scene" id="s3">
+    <div class="num">03</div>
+    <p class="l1 q" data-fit="912">O RELACIONAMENTO</p>
+    <p class="l2 q" data-fit="1010">NÃO TERMINA</p>
+    <p class="l3 q" data-fit="912">QUANDO O CLIENTE PAGA</p>
+    <div class="pausa"></div>
+    <p class="seq a">
+      <span style="margin-left:84px;font-size:44px">Pós-venda •</span>
+      <span style="margin-left:176px;font-size:52px">WhatsApp •</span>
+      <span style="margin-left:268px;font-size:60px">Manutenção •</span>
+      <span style="margin-left:360px;font-size:68px">Acompanhamento</span>
+    </p>
+  </section>
+
+  <section class="scene" id="s4">
+    <div class="num">04</div>
+    <div class="bloco g1"></div>
+    <img class="fig" alt="" src="recortes/f1.png">
+    <div class="ph g2"><img alt="" src="https://pub-041004270f10418bb8c5f4abc56dde7f.r2.dev/brands/b9e8615a-4b1c-4fdc-889e-a75a1279b818/b5c6feb5-4ff1-4cc6-b1a0-04abb0b83993-amanda-foto-palco-microfone-luz-azul.jpg"></div>
+    <div class="ph g3"><img alt="" src="https://pub-041004270f10418bb8c5f4abc56dde7f.r2.dev/brands/b9e8615a-4b1c-4fdc-889e-a75a1279b818/e68b1620-1be9-4777-beb5-ec6a85b99261-amanda-foto-retrato-branco-fundo-cinza.jpg"></div>
+    <div class="ph g4"><img alt="" src="https://pub-041004270f10418bb8c5f4abc56dde7f.r2.dev/brands/b9e8615a-4b1c-4fdc-889e-a75a1279b818/3f95bec1-09b1-4a96-ad23-9d5f6373623a-amanda-foto-palco-apontando-para-a-tela.jpg"></div>
+    <div class="stack q">
+      <span class="ln" style="font-size:72px"><span>QUEM NÃO APARECE</span></span>
+      <span class="ln" data-fit="912" style="color:var(--vermelho)"><span data-lead>DIFICILMENTE</span></span>
+      <span class="ln" data-fit="912" style="color:var(--vermelho)"><span data-lead>SERÁ LEMBRADO</span></span>
+    </div>
+    <p class="contra a type" data-type>Conteúdo não é apenas antes e depois</p>
+  </section>
+
+  <section class="scene" id="s5">
+    <div class="num">05</div>
+    <div class="stack q">
+      <span class="ln" style="font-size:64px"><span>O NEGÓCIO</span></span>
+      <span class="ln" style="font-size:92px"><span>DIFICILMENTE</span></span>
+      <span class="ln" style="font-size:132px"><span>CRESCE</span></span>
+      <div class="alemRow"><div class="expande"></div><span class="ln alem" style="font-size:236px"><span data-lead>ALÉM</span></span></div>
+      <span class="ln" data-fit="912"><span>DA MENTALIDADE</span></span>
+      <span class="ln" style="font-size:150px"><span>DO DONO</span></span>
+    </div>
+    <p class="pergunta a type" data-type>Qual teto você está criando para o seu negócio?</p>
+  </section>
+
+  <div class="wipe" id="wipe"></div>
+</div>
+</div>
+<p class="hint">clique reinicia · espaço pausa</p>
+
+<script src="/live-deck/gsap-3.15.1.min.js"></script>
+<script>
+(function () {
+  var frame = document.getElementById('frame');
+  var wipe = document.getElementById('wipe');
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  function escala() {
+    // No celular a janela de layout pode ser maior que a área visível: vale a área visível.
+    var vv = window.visualViewport;
+    var vw = vv ? vv.width : window.innerWidth, vh = vv ? vv.height : window.innerHeight;
+    var k = Math.min(vw / 1080, vh / 1920);
+    frame.style.transform = 'translate(-50%, -50%) scale(' + k + ')';
+  }
+  window.addEventListener('resize', escala);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', escala);
+  escala();
+
+  // Linha pequena que "se escreve": cada caractere vira um span, sem mexer no texto.
+  $$('[data-type]').forEach(function (el) {
+    var t = el.textContent;
+    el.textContent = '';
+    t.split('').forEach(function (c) {
+      var s = document.createElement('span');
+      s.className = 'ch';
+      s.textContent = c;
+      el.appendChild(s);
+    });
+  });
+  // Lista que se monta palavra a palavra (os "•" ficam com a palavra anterior).
+  $$('[data-words]').forEach(function (el) {
+    var partes = el.textContent.split(' • ');
+    el.textContent = '';
+    partes.forEach(function (p, i) {
+      var s = document.createElement('span');
+      s.className = 'w';
+      s.style.opacity = 0;
+      s.style.display = 'inline-block';
+      s.style.whiteSpace = 'pre';
+      s.textContent = p + (i < partes.length - 1 ? ' • ' : '');
+      el.appendChild(s);
+    });
+  });
+
+  // Ajusta o corpo da letra para a linha ocupar a largura pedida, sem esticar nem apertar letras.
+  function ajustar() {
+    $$('[data-fit]').forEach(function (el) {
+      var alvo = parseFloat(el.getAttribute('data-fit'));
+      var medir = el.classList.contains('ln') ? el.firstElementChild : el;
+      el.style.fontSize = '100px';
+      var w = medir.getBoundingClientRect().width / (frame.getBoundingClientRect().width / 1080);
+      if (w > 0) el.style.fontSize = Math.floor((100 * alvo) / w) + 'px';
+    });
+  }
+
+  var E = 'expo.out', EIO = 'expo.inOut', P = 'power2.out';
+
+  // ── Vocabulário de movimento ──────────────────────────────────────────────────────────────
+  // Cada cena tem UM líder (a palavra que o briefing manda dominar). O resto apoia e chega antes
+  // ou junto; nada entra com o mesmo intervalo do vizinho, para o conjunto ler como um gesto.
+
+  /** Linhas que sobem por trás de uma máscara. Os intervalos encolhem: a primeira abre, as outras fecham. */
+  function linhas(tl, alvo, at, intervalos) {
+    var spans = $$(alvo + ' .ln > span');
+    var t = at;
+    spans.forEach(function (sp, i) {
+      var lider = sp.hasAttribute('data-lead');
+      tl.to(sp, { y: '0%', duration: lider ? 1.05 : 0.8, ease: E }, t);
+      // O líder chega "focando": um desfoque que some junto com a subida.
+      if (lider) tl.fromTo(sp, { filter: 'blur(14px)', scale: 1.05 }, { filter: 'blur(0px)', scale: 1, duration: 0.95, ease: P }, t);
+      t += (intervalos && intervalos[i] !== undefined) ? intervalos[i] : 0.1;
+    });
+    return t;
+  }
+  function escrever(tl, el, at, dur) {
+    var ch = $$('.ch', el);
+    tl.to(ch, { opacity: 1, duration: 0.01, stagger: (dur || 0.9) / ch.length, ease: 'none' }, at);
+  }
+  /** A foto abre por recorte e continua assentando até a cena acabar: nunca fica parada. */
+  function foto(tl, el, at, de, ate) {
+    var clip = { baixo: 'inset(100% 0% 0% 0%)', cima: 'inset(0% 0% 100% 0%)', esq: 'inset(0% 100% 0% 0%)', dir: 'inset(0% 0% 0% 100%)' }[de || 'baixo'];
+    tl.fromTo(el, { clipPath: clip }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.05, ease: EIO }, at);
+    tl.to($('img', el), { scale: 1, duration: Math.max(1.6, ate - at), ease: 'power1.out' }, at);
+  }
+  /** Figura recortada: o campo de cor sobe primeiro e a figura chega por cima dele, já em movimento. */
+  function figura(tl, bloco, fig, at, ate) {
+    if (bloco) tl.from(bloco, { scaleY: 0, duration: 0.9, ease: EIO }, at);
+    tl.fromTo(fig, { y: 150, opacity: 0 }, { y: 0, opacity: 1, duration: 1.15, ease: E }, at + (bloco ? 0.28 : 0));
+    tl.fromTo(fig, { scale: 1 }, { scale: 1.045, duration: Math.max(1.5, ate - at - 1.2), ease: 'none' }, at + 1.2);
+  }
+  /** O número de fundo deriva devagar a cena inteira: é ele que mantém o quadro vivo. */
+  function deriva(tl, el, at, ate, vars) {
+    tl.to(el, Object.assign({ duration: ate - at, ease: 'none' }, vars), at);
+  }
+  /** Saída: tudo sai JUNTO e rápido. Quem vai embora não faz fila. */
+  function sair(tl, cena, at) {
+    tl.to($$('.ln > span', cena), { y: '-108%', duration: 0.42, ease: 'power3.in' }, at);
+    tl.to($$('.type, .lista, .seq, .l1, .l2, .l3, .contra, .pergunta', cena), { opacity: 0, duration: 0.3, ease: 'power1.in' }, at);
+    tl.to($$('.ph', cena), { clipPath: 'inset(0% 0% 100% 0%)', duration: 0.45, ease: 'power3.in' }, at);
+    tl.to($$('.fig', cena), { y: 90, opacity: 0, duration: 0.4, ease: 'power3.in' }, at);
+    tl.to($$('.bloco', cena), { scaleY: 0, duration: 0.42, ease: 'power3.in' }, at + 0.05);
+  }
+  /** Troca por cortina de cor, vinda de baixo ou da direita. */
+  function cortina(tl, de, para, cor, at, lado) {
+    var eixo = lado === 'dir' ? 'x' : 'y';
+    var ini = {}, meio = {}, fim = {};
+    ini.background = cor; ini.x = '0%'; ini.y = '0%'; ini[eixo] = '101%';
+    meio[eixo] = '0%'; meio.duration = 0.5; meio.ease = 'expo.in';
+    fim[eixo] = '-101%'; fim.duration = 0.62; fim.ease = E;
+    tl.set(wipe, ini, at);
+    tl.to(wipe, meio, at);
+    tl.set(de, { visibility: 'hidden' }, at + 0.5);
+    tl.set(para, { visibility: 'visible' }, at + 0.5);
+    tl.to(wipe, fim, at + 0.52);
+  }
+  /** Troca por CARREGAR: um campo de cor da cena cresce até virar o fundo da próxima. */
+  function carregar(tl, campo, de, para, at) {
+    tl.set(campo, { zIndex: 40 }, at);
+    tl.to(campo, { left: 0, top: 0, width: 1080, height: 1920, duration: 0.8, ease: EIO }, at);
+    tl.set(de, { visibility: 'hidden' }, at + 0.8);
+    tl.set(para, { visibility: 'visible' }, at + 0.8);
+  }
+
+  var tl;
+  function montar() {
+    ajustar();
+    var s1 = $('#s1'), s2 = $('#s2'), s3 = $('#s3'), s4 = $('#s4'), s5 = $('#s5');
+    tl = gsap.timeline({ paused: true });
+
+    // ── 01 · confiança ─ líder: CONFIANÇA ───────────────────────────────── 0,0 → 5,5
+    tl.set(s1, { visibility: 'visible' }, 0);
+    tl.from($('.num', s1), { xPercent: -16, opacity: 0, duration: 1.3, ease: E }, 0.05);
+    deriva(tl, $('.num', s1), 1.35, 5.0, { x: 46 });
+    escrever(tl, $('.pre', s1), 0.2, 0.7);
+    linhas(tl, '#s1', 0.8, [0.12, 0.2]);
+    figura(tl, $('.bloco', s1), $('.fig', s1), 1.3, 4.65);
+    var w1 = $$('.lista .w', s1);
+    [2.5, 2.82, 3.1, 3.34].forEach(function (t, i) {
+      tl.fromTo(w1[i], { opacity: 0, x: -26 }, { opacity: 1, x: 0, duration: 0.55, ease: E }, t);
+    });
+    sair(tl, s1, 4.65);
+
+    // ── 02 · solução ─ líder: RESOLVEM ──────────────────────────────────── 5,5 → 11,4
+    cortina(tl, s1, s2, '#410C1C', 4.95, 'baixo');
+    tl.from($('.num', s2), { xPercent: 20, opacity: 0, duration: 1.2, ease: E }, 5.6);
+    deriva(tl, $('.num', s2), 6.8, 10.8, { x: -40 });
+    linhas(tl, '#s2 .intro', 5.65, [0.09, 0.07]);
+    linhas(tl, '#s2 .main', 6.45, [0.22]);
+    figura(tl, null, $('.fig', s2), 7.05, 10.3);
+    tl.from($('.campo', s2), { scaleX: 0, duration: 0.85, ease: EIO }, 7.55);
+    escrever(tl, $('.pergunta', s2), 8.2, 1.0);
+    // saída: o texto e a foto somem e o campo azul da pergunta cresce até virar a cena 03
+    sair(tl, s2, 10.3);
+    tl.to($('.num', s2), { opacity: 0, duration: 0.3 }, 10.3);
+
+    // ── 03 · relacionamento ─ líder: NÃO TERMINA ────────────────────────── 11,4 → 17,0
+    carregar(tl, $('.campo', s2), s2, s3, 10.55);
+    tl.from($('.num', s3), { yPercent: -12, opacity: 0, duration: 1.2, ease: E }, 11.3);
+    deriva(tl, $('.num', s3), 12.5, 16.4, { y: 34 });
+    tl.from($('.l1', s3), { x: -220, opacity: 0, duration: 0.95, ease: E }, 11.4);
+    tl.fromTo($('.l2', s3), { x: 560, opacity: 0, filter: 'blur(16px)' }, { x: 0, opacity: 1, filter: 'blur(0px)', duration: 1.2, ease: E }, 11.6);
+    tl.from($('.l3', s3), { x: -220, opacity: 0, duration: 0.95, ease: E }, 12.05);
+    // a frase não para: segue andando, que é o que ela diz
+    tl.to($('.l2', s3), { x: -54, duration: 3.5, ease: 'none' }, 12.8);
+    tl.from($('.pausa', s3), { scaleX: 0, duration: 0.75, ease: EIO }, 12.9);
+    var q3 = $$('.seq span', s3);
+    [13.35, 13.8, 14.2, 14.55].forEach(function (t, i) {
+      tl.from(q3[i], { x: -60 - i * 14, opacity: 0, duration: 0.7, ease: E }, t);
+    });
+    sair(tl, s3, 16.0);
+    tl.to($('.num', s3), { opacity: 0, duration: 0.3 }, 16.0);
+
+    // ── 04 · presença ─ líder: DIFICILMENTE SERÁ LEMBRADO ───────────────── 17,0 → 22,9
+    carregar(tl, $('.pausa', s3), s3, s4, 16.2);
+    tl.from($('.num', s4), { y: 36, opacity: 0, duration: 0.85, ease: E }, 16.95);
+    foto(tl, $('.g2', s4), 17.0, 'dir', 22.2);
+    figura(tl, $('.g1', s4), $('.fig', s4), 17.15, 22.0);
+    foto(tl, $('.g3', s4), 17.45, 'cima', 22.2);
+    foto(tl, $('.g4', s4), 17.62, 'esq', 22.2);
+    linhas(tl, '#s4', 18.15, [0.2, 0.14]);
+    escrever(tl, $('.contra', s4), 19.5, 0.9);
+    sair(tl, s4, 22.0);
+    tl.to($('.num', s4), { opacity: 0, y: -30, duration: 0.35, ease: 'power2.in' }, 22.0);
+
+    // ── 05 · mentalidade ─ líder: ALÉM ──────────────────────────────────── 22,9 → 29,6
+    cortina(tl, s4, s5, '#410C1C', 22.3, 'dir');
+    tl.fromTo($('.num', s5), { scale: 0.9 }, { scale: 1.06, duration: 6.7, ease: 'none', transformOrigin: '30% 50%' }, 22.85);
+    var l5 = $$('#s5 .stack .ln > span');
+    // a coluna alarga a cada linha, então cada uma demora um pouco mais para chegar
+    tl.to(l5[0], { y: '0%', duration: 0.7, ease: E }, 22.95);
+    tl.to(l5[1], { y: '0%', duration: 0.78, ease: E }, 23.2);
+    tl.to(l5[2], { y: '0%', duration: 0.86, ease: E }, 23.52);
+    // o campo azul abre e ALÉM chega com ele: é o rompimento
+    tl.from($('.expande', s5), { scaleX: 0, duration: 0.95, ease: EIO }, 23.95);
+    tl.to(l5[3], { y: '0%', duration: 1.0, ease: E }, 24.3);
+    tl.fromTo(l5[3], { filter: 'blur(16px)', scale: 1.06 }, { filter: 'blur(0px)', scale: 1, duration: 0.95, ease: P }, 24.3);
+    tl.to(l5[4], { y: '0%', duration: 0.85, ease: E }, 25.1);
+    tl.to(l5[5], { y: '0%', duration: 0.85, ease: E }, 25.35);
+    escrever(tl, $('.pergunta', s5), 26.3, 1.2);
+    // fecho: o quadro inteiro avança um pouco, para o fim não congelar
+    tl.to(s5, { scale: 1.035, duration: 3.2, ease: 'power1.inOut', transformOrigin: '50% 45%' }, 26.4);
+
+    // Contrato com o renderizador de vídeo (backend/scripts/renderMotionVideo.mjs): ele lê a duração,
+    // pede cada instante com seek(t) e fotografa. Qualquer peça que exponha isto vira MP4.
+    window.__motion = {
+      duration: tl.duration(),
+      width: 1080,
+      height: 1920,
+      seek: function (t) { tl.pause(Math.max(0, Math.min(t, tl.duration()))); },
+    };
+
+    var params = new URLSearchParams(location.search);
+    var q = params.get('t');
+    if (params.get('render') === '1') {
+      // Renderizando: sem dica na tela, fundo preto e parado no primeiro quadro.
+      document.documentElement.classList.add('rendendo');
+      tl.pause(0);
+    } else if (q !== null && !isNaN(parseFloat(q))) tl.pause(parseFloat(q));
+    else tl.play(0);
+    document.documentElement.setAttribute('data-motion-ready', '1');
+  }
+
+  frame.addEventListener('click', function () { if (tl) tl.restart(); });
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' && tl) { e.preventDefault(); tl.paused(!tl.paused()); }
+  });
+
+  var imgs = $$('img');
+  var prontas = Promise.all(imgs.map(function (i) {
+    return i.complete ? Promise.resolve() : new Promise(function (r) { i.onload = i.onerror = r; });
+  }));
+  var fontes = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+  Promise.all([prontas, fontes, document.fonts ? document.fonts.load('400 100px Queens') : null, document.fonts ? document.fonts.load('400 40px Aeonik') : null])
+    .then(montar, montar);
+})();
+</script>
+</body>
+</html>

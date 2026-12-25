@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { loadFontAsset, fontMime } from '../lib/customFonts.js';
+import { loadFontAsset, fontMime } from '../brand/customFonts.js';
 
 // Serve o arquivo de uma fonte própria da marca para o navegador carregar via @font-face.
 // O R2 público não manda CORS e o navegador recusa fonte de outra origem sem ele; esta rota é o

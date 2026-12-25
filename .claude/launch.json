@@ -19,7 +19,7 @@
     {
       "name": "backend-local",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["cross-env", "PORT=4000", "CORS_ORIGIN=http://localhost:3000", "RUN_WORKER_IN_PROCESS=true", "ZOMBIE_POST_SWEEP_ENABLED=false", "BULLMQ_PREFIX=dev-local", "NODE_ENV=development", "tsx", "watch", "src/server.ts"],
+      "runtimeArgs": ["cross-env", "PORT=4000", "CORS_ORIGIN=http://localhost:3000", "RUN_WORKER_IN_PROCESS=true", "ZOMBIE_POST_SWEEP_ENABLED=false", "BULLMQ_PREFIX=dev-local", "NODE_ENV=development", "PUBLIC_BASE_URL=http://localhost:4000", "FRONTEND_URL=http://localhost:3000", "MCP_ALLOW_LOCALHOST_REDIRECT=true", "tsx", "watch", "src/server.ts"],
       "cwd": "backend",
       "port": 4000
     }

@@ -1,6 +1,6 @@
 // Bordas do OAuth que clientes reais exercitam: escopo vazio, `offline_access`, resource como
 // origem, state gigante, e a paridade de papéis com o app web.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { InvalidGrantError, InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
@@ -43,7 +43,7 @@ describe('escopos pedidos no /authorize', () => {
     const res = await authorize(h.app, authorizeQuery(await newClientId(), challenge, { scope: '' }));
     const requestId = requestIdFromLocation(res.headers.location);
     const view = await request(h.app).get(`/api/mcp/consent/${requestId}`).set(h.asUser('user-1'));
-    expect(view.body.data.scopes).toEqual(['designer.read', 'designer.write', 'designer.edit_all', 'designer.export', 'designer.preview']);
+    expect(view.body.data.scopes).toEqual(['designer.read', 'designer.write', 'designer.edit_all', 'designer.export', 'designer.preview', 'designer.brand']);
   });
 
   it('espaços extras no scope não viram escopo inválido', async () => {
@@ -67,7 +67,7 @@ describe('escopos pedidos no /authorize', () => {
     const { challenge } = pkcePair();
     const res = await authorize(h.app, authorizeQuery(await newClientId(), challenge, { scope: 'offline_access' }));
     const view = await request(h.app).get(`/api/mcp/consent/${requestIdFromLocation(res.headers.location)}`).set(h.asUser('user-1'));
-    expect(view.body.data.scopes).toEqual(['designer.read', 'designer.write', 'designer.edit_all', 'designer.export', 'designer.preview']);
+    expect(view.body.data.scopes).toEqual(['designer.read', 'designer.write', 'designer.edit_all', 'designer.export', 'designer.preview', 'designer.brand']);
   });
 });
 

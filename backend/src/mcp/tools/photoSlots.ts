@@ -1,10 +1,12 @@
 import { z } from 'zod';
-import prisma from '../../lib/prisma.js';
-import { listPhotoSlots } from '../../lib/photoSlot.js';
-import { mergeSlidesIntoPost, type PostWithSlides } from '../../lib/postHelper.js';
-import { applySlidePhoto } from '../../lib/slidePhoto.js';
+import { resolveLibraryBrandIds } from '../../brand/libraryBrands.js';
+import prisma from '../../infra/prisma.js';
+import { listPhotoSlots, type PhotoSlotInfo } from '../../design/photoSlot.js';
+import { mergeSlidesIntoPost, type PostWithSlides } from '../../design/postHelper.js';
+import { applySlidePhoto } from '../../design/slidePhoto.js';
 import { READ_SCOPE, WRITE_SCOPE } from '../config.js';
 import { editorUrl, loadMutableDesign, loadReadableDesign } from './designs.js';
+import { rethrowAsToolError } from './errors.js';
 import { ToolUserError, type McpToolDefinition } from './types.js';
 
 /**
@@ -25,9 +27,7 @@ const slotSchema = z.object({
   fit: z.enum(['cover', 'contain']),
 });
 
-type SlotInfo = { slot: string; hasPhoto: boolean; src?: string; position: { x: number; y: number }; fit: 'cover' | 'contain' };
-
-const toSlot = (s: SlotInfo) => ({ slot: s.slot, hasPhoto: s.hasPhoto, src: s.src ?? null, position: s.position, fit: s.fit });
+const toSlot = (s: PhotoSlotInfo) => ({ slot: s.slot, hasPhoto: s.hasPhoto, src: s.src ?? null, position: s.position, fit: s.fit });
 
 const describeSlots = (slots: ReturnType<typeof toSlot>[]): string =>
   slots.length
@@ -86,7 +86,7 @@ const setInput = {
   position: z
     .object({ x: z.number().min(0).max(100), y: z.number().min(0).max(100) })
     .optional()
-    .describe('Enquadramento em %, 0 a 100 (50/50 = centro). Sem ele, uma foto nova é enquadrada pelo assunto (rosto/pessoa).'),
+    .describe('Enquadramento em %, 0 a 100 (50/50 = centro). Sem ele a foto fica centralizada: informe a posição para o rosto ou o assunto não ser cortado (retrato com o rosto no alto: y perto de 20).'),
   fit: z.enum(['cover', 'contain']).optional().describe('cover preenche o espaço cortando; contain mostra a foto inteira.'),
 };
 
@@ -94,7 +94,11 @@ const setOutput = {
   postId: z.string(),
   slide: z.number(),
   slots: z.array(slotSchema),
-  framing: z.object({ mode: z.enum(['manual', 'kept', 'auto', 'center']), faceVisible: z.number().nullable().optional() }),
+  framing: z.object({
+    mode: z.enum(['manual', 'kept', 'auto', 'center']),
+    faceVisible: z.number().nullable().optional(),
+    aiOff: z.boolean().optional(),
+  }),
   editorUrl: z.string().nullable(),
 };
 
@@ -103,8 +107,8 @@ export const setSlidePhotoTool: McpToolDefinition<typeof setInput, typeof setOut
   title: 'Colocar ou trocar a foto de um slide',
   description:
     'Coloca, troca, reenquadra ou esvazia a foto de um espaço de um slide, com um arquivo REAL da biblioteca (list_assets) — nunca ' +
-    'uma URL inventada nem uma imagem gerada. A versão anterior é guardada (restore_version). Foto nova é enquadrada pelo assunto ' +
-    'quando você não informa a posição. Só peças que você criou por esta conexão — ou qualquer apresentação/carrossel com ' +
+    'uma URL inventada nem uma imagem gerada. A versão anterior é guardada (restore_version). Informe `position` para enquadrar: sem ela a foto ' +
+    'fica no centro, e o retorno traz `framing.aiOff: true`. Só peças que você criou por esta conexão — ou qualquer apresentação/carrossel com ' +
     'o escopo designer.edit_all.',
   scope: WRITE_SCOPE,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -120,7 +124,7 @@ export const setSlidePhotoTool: McpToolDefinition<typeof setInput, typeof setOut
 
     // Biblioteca da marca e, num collab, a do projeto-base — a mesma que list_assets oferece.
     const parent = await prisma.brand.findUnique({ where: { id: ctx.brand!.id }, select: { parentBrandId: true } });
-    const allowedBrandIds = [ctx.brand!.id, ...(parent?.parentBrandId ? [parent.parentBrandId] : [])];
+    const allowedBrandIds = resolveLibraryBrandIds({ id: ctx.brand!.id, parentBrandId: parent?.parentBrandId });
 
     let applied;
     try {
@@ -136,12 +140,7 @@ export const setSlidePhotoTool: McpToolDefinition<typeof setInput, typeof setOut
         allowedBrandIds,
       });
     } catch (err) {
-      // applySlidePhoto fala em HTTP (createError); o agente recebe a frase, não o status.
-      const status = (err as { statusCode?: number }).statusCode;
-      if (err instanceof Error && status !== undefined && status >= 400 && status < 500) {
-        throw new ToolUserError(err.message, 'photo_rejected');
-      }
-      throw err;
+      rethrowAsToolError(err, 'photo_rejected');
     }
 
     const slots = applied.slots.map(toSlot);

@@ -1,0 +1,291 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.modeGroup {
+  display: inline-flex;
+  border: 1px solid var(--color-border-hover);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+.modeBtn {
+  border: 0;
+  background: transparent;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.modeBtnActive {
+  background: var(--color-accent);
+  color: #fff;
+}
+
+.toolBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border-hover);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.toolBtnOn {
+  border-color: var(--color-brand-fill);
+  background: var(--color-brand-light);
+  color: var(--color-brand);
+}
+
+.phoneShell {
+  width: min(360px, 100%);
+  border-radius: 18px;
+  border: 1px solid var(--color-border-hover);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.phoneShellTall {
+  width: min(295px, 100%);
+  background: #0b0b0c;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.igHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--color-brand-light);
+  color: var(--color-brand);
+  display: grid;
+  place-items: center;
+}
+
+.handle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.counterPill {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.78);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.viewport {
+  position: relative;
+  width: 100%;
+  background: #0b0b0c;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.gestureStage {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+}
+
+.gestureStage:active {
+  cursor: grabbing;
+}
+
+.safeOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.safeTop,
+.safeBottom,
+.safeRight {
+  position: absolute;
+  background: rgba(239, 68, 68, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.safeTop {
+  top: 0;
+  left: 0;
+  right: 0;
+  border-bottom: 1px dashed rgba(248, 113, 113, 0.9);
+}
+
+.safeBottom {
+  bottom: 0;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed rgba(248, 113, 113, 0.9);
+}
+
+.safeRight {
+  top: 20%;
+  bottom: 22%;
+  right: 0;
+  border-left: 1px dashed rgba(248, 113, 113, 0.9);
+  writing-mode: vertical-rl;
+}
+
+.cropLineTop,
+.cropLineBottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1.5px dashed rgba(251, 146, 60, 0.95);
+}
+
+.cropLineTop span {
+  position: absolute;
+  right: 6px;
+  top: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(10, 10, 10, 0.72);
+  color: #fdba74;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.storyBars {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 4;
+  display: flex;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.storyBar {
+  flex: 1;
+  height: 2.5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.storyBarActive {
+  background: #fff;
+}
+
+.navArrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(10, 10, 10, 0.58);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.navArrowLeft {
+  left: 8px;
+}
+
+.navArrowRight {
+  right: 8px;
+}
+
+.igFooter {
+  padding: 9px 12px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--color-border);
+}
+
+.igIcons {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-text);
+}
+
+.dots {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+}
+
+.dot {
+  width: 5px;
+  height: 5px;
+  padding: 0;
+  border-radius: 999px;
+  border: 0;
+  background: var(--color-border-hover);
+  cursor: pointer;
+}
+
+.dotActive {
+  background: #0ea5e9;
+  transform: scale(1.2);
+}
+
+.bookmark {
+  margin-left: auto;
+}
+
+.igCaption {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--color-text-secondary);
+}
+
+.igCaption strong {
+  color: var(--color-text);
+}

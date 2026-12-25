@@ -237,11 +237,6 @@
   outline: 1px solid var(--color-text);
 }
 
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
 .spinIcon {
   animation: spin 1s linear infinite;
   flex-shrink: 0;
@@ -365,17 +360,6 @@
   animation: modalPop 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-@keyframes modalPop {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
 .modalHeader {
   display: flex;
   align-items: center;
@@ -436,8 +420,6 @@
   font-size: var(--text-xs);
   font-weight: 600;
   color: var(--color-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   margin: 0;
 }
 

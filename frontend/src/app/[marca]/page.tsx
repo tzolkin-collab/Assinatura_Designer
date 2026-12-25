@@ -2,11 +2,14 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { CREATE_GROUPS, createHref, newPieceHref } from '@/lib/studio/createLinks';
 import { useParams } from 'next/navigation';
-import { ChevronRight, Images, Image as ImageIcon, MonitorPlay, Plus } from 'lucide-react';
-import NewCollabModal from '@/components/Collab/NewCollabModal';
+import dynamic from 'next/dynamic';
+import { BookOpen, ChevronRight, Images, Image as ImageIcon, MonitorPlay, Plus } from 'lucide-react';
+import NewCollabModal from '@/components/collab/NewCollabModal';
 import { useBrandPermissions } from '@/hooks/useBrandPermissions';
-import { api } from '@/lib/api';
+import { api } from '@/lib/api/client';
+import { fetchBrandCached } from '@/lib/brand/brandFetchCache';
 import {
   asList,
   collabKindLabel,
@@ -15,13 +18,17 @@ import {
   identityChecklist,
   libraryTotals,
   projectStatus,
+  referenceAssets,
   timeAgo,
   type LibraryAsset,
   type ProjectBrand,
   type ProjectProfileResponse,
-} from '@/lib/projectOverview';
-import { deferLoad } from '@/lib/deferLoad';
+} from '@/lib/brand/projectOverview';
 import styles from './project-overview.module.css';
+
+const HtmlSlideRenderer = dynamic(() => import('@/components/design-document/HtmlSlideRenderer'), { ssr: false });
+
+const RECENT_LIMIT = 6;
 
 interface RecentPost {
   id: string;
@@ -29,6 +36,14 @@ interface RecentPost {
   type: string;
   status?: string;
   updatedAt?: string;
+  previewUrl?: string | null;
+  /** Na lista leve (view=gallery) vem só o slide de capa, o bastante para a miniatura. */
+  content?: { kind?: string; format?: string; width?: number; height?: number; slides?: unknown[] } | null;
+}
+
+function coverOf(p: RecentPost) {
+  const c = p.content;
+  return c && Array.isArray(c.slides) && c.slides.length > 0 && typeof c.width === 'number' && typeof c.height === 'number' ? c : null;
 }
 
 const LAYERS = [
@@ -43,6 +58,9 @@ const POST_TYPE: Record<string, { label: string; Icon: typeof MonitorPlay }> = {
   CAROUSEL: { label: 'Carrossel', Icon: Images },
   SINGLE_IMAGE: { label: 'Imagem', Icon: ImageIcon },
 };
+
+// O e-book A4 tem o tipo de apresentação no banco; o que o distingue é o formato do conteúdo.
+const EBOOK_TYPE = { label: 'E-book A4', Icon: BookOpen };
 
 // Material pronto não precisa de rótulo: só o que exige atenção ou ainda está em andamento.
 const POST_STATUS: Record<string, { label: string; tone: 'warn' | 'bad' | 'muted' }> = {
@@ -66,46 +84,75 @@ export default function ProjectOverviewPage() {
   const [parentProfile, setParentProfile] = useState<ProjectProfileResponse | null>(null);
   const [collabOpen, setCollabOpen] = useState(false);
 
+  const applyOverview = useCallback(
+    async (
+      b: PromiseSettledResult<ProjectBrand>,
+      p: PromiseSettledResult<ProjectProfileResponse>,
+      a: PromiseSettledResult<unknown>,
+      all: PromiseSettledResult<unknown>,
+      rec: PromiseSettledResult<unknown>,
+      cancelled: () => boolean,
+    ) => {
+      if (cancelled()) return;
+      if (b.status === 'fulfilled') {
+        setBrand(b.value);
+        setLoadError('');
+      } else {
+        setLoadError(b.reason instanceof Error ? b.reason.message : 'Não foi possível carregar o projeto.');
+      }
+      setProfile(p.status === 'fulfilled' ? p.value : null);
+      setAssets(a.status === 'fulfilled' ? asList<LibraryAsset>(a.value) : null);
+      const all2 = all.status === 'fulfilled' ? asList<ProjectBrand>(all.value) : [];
+      setAllBrands(all2);
+      setRecent(
+        rec.status === 'fulfilled'
+          ? asList<RecentPost>(rec.value)
+              .sort((x, y) => (y.updatedAt ?? '').localeCompare(x.updatedAt ?? ''))
+              .slice(0, RECENT_LIMIT)
+          : [],
+      );
+      // Desdobramento não tem ficha própria: o estado dele é o da base de onde herda.
+      const parentId = b.status === 'fulfilled' ? b.value.parentBrandId : null;
+      const parentBrand = parentId ? all2.find((x) => x.id === parentId) : undefined;
+      if (parentBrand) {
+        try {
+          const parentProf = await api.get<ProjectProfileResponse>(`/brands/${parentBrand.slug}/profile`);
+          if (!cancelled()) setParentProfile(parentProf);
+        } catch {
+          if (!cancelled()) setParentProfile(null);
+        }
+      } else {
+        setParentProfile(null);
+      }
+      if (!cancelled()) setLoading(false);
+    },
+    [],
+  );
+
   const load = useCallback(async () => {
-    // Cada bloco falha sozinho: um erro numa das consultas não derruba a página inteira.
     const [b, p, a, all, rec] = await Promise.allSettled([
-      api.get<ProjectBrand>(`/brands/${slug}`),
+      fetchBrandCached<ProjectBrand>(slug),
       api.get<ProjectProfileResponse>(`/brands/${slug}/profile`),
       api.get<unknown>(`/brands/${slug}/assets`),
       api.get<unknown>('/brands'),
-      api.get<unknown>(`/brands/${slug}/posts?recent=6`),
+      api.get<unknown>(`/brands/${slug}/posts?view=gallery`),
     ]);
-    if (b.status === 'fulfilled') {
-      setBrand(b.value);
-      setLoadError('');
-    } else {
-      setLoadError(b.reason instanceof Error ? b.reason.message : 'Não foi possível carregar o projeto.');
-    }
-    setProfile(p.status === 'fulfilled' ? p.value : null);
-    setAssets(a.status === 'fulfilled' ? asList<LibraryAsset>(a.value) : null);
-    setAllBrands(all.status === 'fulfilled' ? asList<ProjectBrand>(all.value) : []);
-    setRecent(rec.status === 'fulfilled' ? asList<RecentPost>(rec.value) : []);
-    // Desdobramento não tem ficha própria: o estado dele é o da base de onde herda.
-    const all2 = all.status === 'fulfilled' ? asList<ProjectBrand>(all.value) : [];
-    const parentId = b.status === 'fulfilled' ? b.value.parentBrandId : null;
-    const parentBrand = parentId ? all2.find((x) => x.id === parentId) : undefined;
-    if (parentBrand) {
-      try {
-        setParentProfile(await api.get<ProjectProfileResponse>(`/brands/${parentBrand.slug}/profile`));
-      } catch {
-        setParentProfile(null);
-      }
-    } else {
-      setParentProfile(null);
-    }
-    setLoading(false);
-  }, [slug]);
+    await applyOverview(b, p, a, all, rec, () => false);
+  }, [slug, applyOverview]);
 
   useEffect(() => {
-    return deferLoad(() => {
-      void load();
-    });
-  }, [load]);
+    let cancelled = false;
+    Promise.allSettled([
+      fetchBrandCached<ProjectBrand>(slug),
+      api.get<ProjectProfileResponse>(`/brands/${slug}/profile`),
+      api.get<unknown>(`/brands/${slug}/assets`),
+      api.get<unknown>('/brands'),
+      api.get<unknown>(`/brands/${slug}/posts?view=gallery`),
+    ]).then(([b, p, a, all, rec]) => applyOverview(b, p, a, all, rec, () => cancelled));
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, applyOverview]);
 
   if (loading) return <div className={styles.state}>Carregando projeto...</div>;
   if (!brand) {
@@ -126,6 +173,7 @@ export default function ProjectOverviewPage() {
     : collabStatus(parent?.name, parentProfile?.completeness);
   const identity = profile ? identityChecklist(profile.profile) : [];
   const lib = assets ? libraryTotals(assets) : null;
+  const refs = assets ? referenceAssets(assets) : [];
   const pending = profile
     ? [...profile.completeness.pending].sort((x, y) => Number(y.required) - Number(x.required))
     : [];
@@ -164,7 +212,7 @@ export default function ProjectOverviewPage() {
             </button>
           )}
           {canGenerate ? (
-            <Link href={`/${slug}/fabrica`} className={styles.btnPrimary}>
+            <Link href={`/${slug}/fabrica?formato=presentation-16x9`} className={styles.btnPrimary}>
               <Plus size={16} /> Nova apresentação
             </Link>
           ) : (
@@ -177,36 +225,70 @@ export default function ProjectOverviewPage() {
 
       <div className={styles.layout}>
         <div className={styles.main}>
+          {/* Criar: cada tipo de peça abre a tela Criar já no formato. Instagram vem primeiro. */}
+          {canGenerate && (
+            <section aria-labelledby="sec-criar">
+              <div className={styles.sectionHead}>
+                <h2 id="sec-criar" className={styles.sectionTitle}>Criar</h2>
+                <span className={styles.sectionNote}>Toda peça pode ganhar movimento e sair em vídeo: no editor, aba Animação e Baixar, Vídeo MP4.</span>
+              </div>
+              <div className={styles.createList}>
+                {CREATE_GROUPS.map((group) => (
+                  <div key={group.label} className={styles.createRow}>
+                    <span className={styles.createLabel}>{group.label}</span>
+                    <span className={styles.createItems}>
+                      {group.items.map((item) => (
+                        <Link key={item.preset} href={createHref(slug, item.preset)} className={styles.createItem}>
+                          {item.label}
+                          <span className={styles.createBadge}>{item.badge}</span>
+                        </Link>
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Materiais recentes: o que a pessoa volta aqui para encontrar */}
           <section aria-labelledby="sec-recentes">
             <div className={styles.sectionHead}>
               <h2 id="sec-recentes" className={styles.sectionTitle}>Materiais recentes</h2>
               {recent.length > 0 && (
                 <Link href={`/${slug}/galeria`} className={styles.sectionLink}>
-                  Abrir galeria <ChevronRight size={14} />
+                  Ver todos <ChevronRight size={14} />
                 </Link>
               )}
             </div>
             {recent.length > 0 ? (
-              <ul className={styles.recent}>
+              <ul className={styles.recentGrid}>
                 {recent.map((p) => {
-                  const type = POST_TYPE[p.type] ?? POST_TYPE.PRESENTATION;
+                  const type = p.content?.format === 'ebook' ? EBOOK_TYPE : POST_TYPE[p.type] ?? POST_TYPE.PRESENTATION;
                   const state = p.status ? POST_STATUS[p.status] : undefined;
+                  const cover = coverOf(p);
                   return (
                     <li key={p.id}>
-                      <Link href={`/${slug}/editor/${p.id}`} className={styles.recentItem}>
-                        <type.Icon size={18} className={styles.recentIcon} aria-hidden="true" />
+                      <Link href={`/${slug}/editor/${p.id}`} className={styles.recentCard}>
+                        <span className={styles.recentThumb}>
+                          {cover ? (
+                            <HtmlSlideRenderer content={cover} mode="cover" hideNav />
+                          ) : p.previewUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={p.previewUrl} alt="" className={styles.recentThumbImg} />
+                          ) : (
+                            <type.Icon size={20} className={styles.recentIcon} aria-hidden="true" />
+                          )}
+                        </span>
                         <span className={styles.recentText}>
                           <span className={styles.recentName}>{p.name || 'Sem nome'}</span>
                           <span className={styles.recentMeta}>
                             {type.label}
                             {p.updatedAt ? ` · ${timeAgo(p.updatedAt)}` : ''}
+                            {state && (
+                              <span className={[styles.postState, styles[`postState_${state.tone}`]].join(' ')}> · {state.label}</span>
+                            )}
                           </span>
                         </span>
-                        {state && (
-                          <span className={[styles.postState, styles[`postState_${state.tone}`]].join(' ')}>{state.label}</span>
-                        )}
-                        <ChevronRight size={16} className={styles.recentChevron} aria-hidden="true" />
                       </Link>
                     </li>
                   );
@@ -216,7 +298,7 @@ export default function ProjectOverviewPage() {
               <div className={styles.empty}>
                 <span>Nenhum material criado neste projeto ainda.</span>
                 {canGenerate && (
-                  <Link href={`/${slug}/fabrica`} className={styles.btnGhost}>
+                  <Link href={newPieceHref(slug)} className={styles.btnGhost}>
                     <Plus size={16} /> Criar o primeiro
                   </Link>
                 )}
@@ -345,6 +427,34 @@ export default function ProjectOverviewPage() {
                 </div>
                 <Link href={`/${slug}/configuracoes/branding`} className={styles.linkMore}>
                   Editar identidade <ChevronRight size={14} />
+                </Link>
+              </section>
+
+              <section aria-labelledby="sec-referencias">
+                <div className={styles.sectionHead}>
+                  <h2 id="sec-referencias" className={styles.sectionTitle}>Referências</h2>
+                </div>
+                {refs.length > 0 ? (
+                  <>
+                    <p className={styles.counts}>
+                      <strong>{refs.length}</strong> {refs.length === 1 ? 'imagem que a IA vê' : 'imagens que a IA vê'} antes de criar
+                    </p>
+                    <ul className={styles.refThumbs}>
+                      {refs.slice(0, 4).map((r, i) => (
+                        <li key={r.id ?? i}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          {r.url ? <img src={r.url} alt={r.name ?? 'Referência'} loading="lazy" /> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p className={styles.note}>
+                    Nenhuma ainda. Marque uma imagem da biblioteca como referência para a IA seguir a linguagem dela, sem usá-la na peça.
+                  </p>
+                )}
+                <Link href={`/${slug}/configuracoes/midia`} className={styles.linkMore}>
+                  {refs.length > 0 ? 'Ver referências' : 'Escolher referências'} <ChevronRight size={14} />
                 </Link>
               </section>
 

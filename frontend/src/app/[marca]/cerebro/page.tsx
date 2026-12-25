@@ -5,8 +5,8 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { Check, Lock } from 'lucide-react';
 import { useBrandPermissions } from '@/hooks/useBrandPermissions';
-import { api, ApiError } from '@/lib/api';
-import { asList, projectStatus, type ProjectProfileResponse } from '@/lib/projectOverview';
+import { api, ApiError } from '@/lib/api/client';
+import { asList, projectStatus, type ProjectProfileResponse } from '@/lib/brand/projectOverview';
 import {
   applyConflict,
   importSummary,
@@ -15,7 +15,7 @@ import {
   type ImportConflict,
   type MergeOutcome,
   type ProfileImportResult,
-} from '@/lib/profileImport';
+} from '@/lib/brand/profileImport';
 import {
   emptyForm,
   formErrors,
@@ -25,8 +25,7 @@ import {
   type BrandProfile,
   type FontSource,
   type ProfileFormState,
-} from '@/lib/profileForm';
-import { deferLoad } from '@/lib/deferLoad';
+} from '@/lib/brand/profileForm';
 import styles from './cerebro.module.css';
 
 interface LibraryFile {
@@ -177,7 +176,7 @@ export default function CerebroPage() {
 
   useEffect(() => {
     let cancelled = false;
-    const cancelDefer = deferLoad(async () => {
+    void (async () => {
       const [p, a] = await Promise.allSettled([
         api.get<ProjectProfileResponse>(`/brands/${slug}/profile`),
         api.get<unknown>(`/brands/${slug}/assets`),
@@ -187,10 +186,9 @@ export default function CerebroPage() {
       else setLoadError(p.reason instanceof Error ? p.reason.message : 'Não foi possível carregar a ficha do projeto.');
       setFiles(a.status === 'fulfilled' ? asList<LibraryFile>(a.value) : []);
       setLoading(false);
-    });
+    })();
     return () => {
       cancelled = true;
-      cancelDefer();
     };
   }, [slug, apply]);
 
@@ -592,6 +590,17 @@ export default function CerebroPage() {
       {hadLegacyNotes && (
         <Section id="legacyNotes" title="Notas de antes da ficha" pending={false}
           hint="Diretrizes e instruções do agente que o projeto tinha antes. Ficam aqui até alguém reorganizá-las nos campos acima.">
+          {(result.legacyConflicts?.length ?? 0) > 0 && (
+            <div className={`${styles.notice} ${styles.noticeInfo}`} role="note">
+              <strong>A IA desconsidera {result.legacyConflicts!.length === 1 ? 'esta linha' : `estas ${result.legacyConflicts!.length} linhas`}</strong>
+              {' '}porque contradiz a ficha ou as regras do estúdio. Corrija ou apague no texto abaixo.
+              <ul>
+                {result.legacyConflicts!.map((c, i) => (
+                  <li key={i}>“{c.excerpt}” — {c.rule}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <textarea className={styles.textarea} value={form.legacyNotes} disabled={disabled} onChange={(e) => set('legacyNotes', e.target.value)} />
         </Section>
       )}

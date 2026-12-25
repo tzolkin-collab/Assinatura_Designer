@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { api, getApiErrorMessage } from '@/lib/api';
-import { readPreviewCode, sessionCookie } from '@/lib/previewEntry';
+import { api, getApiErrorMessage } from '@/lib/api/client';
+import { readPreviewCode, sessionCookie } from '@/lib/design/previewEntry';
 import styles from '../consent/consent.module.css';
 
 interface ExchangeResult {
@@ -30,8 +30,10 @@ export default function McpEntrarPage() {
     window.history.replaceState(null, '', window.location.pathname);
 
     if (!code) {
-      setMessage('Este link está incompleto ou já foi aberto. Peça ao agente um link novo.');
-      setState('failed');
+      Promise.resolve().then(() => {
+        setMessage('Este link está incompleto ou já foi aberto. Peça ao agente um link novo.');
+        setState('failed');
+      });
       return;
     }
 

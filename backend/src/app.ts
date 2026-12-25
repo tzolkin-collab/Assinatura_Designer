@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { config } from './config.js';
+import { getCorsOrigins } from './infra/url.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { requestContext } from './middleware/requestContext.js';
 import { requireAuth } from './middleware/auth.js';
@@ -20,7 +21,8 @@ import { googleRouter, googlePublicRouter } from './routes/google.js';
 import { teamRouter } from './routes/team.js';
 import { assetsRouter } from './routes/assets.js';
 import { notificationsRouter } from './routes/notifications.js';
-import { memoryRoutes } from './routes/memory.js';
+import { providerKeysRouter } from './routes/providerKeys.js';
+import { memoryRouter } from './routes/memory.js';
 import { publicPresentationsRouter } from './routes/publicPresentations.js';
 import { mountMcp } from './mcp/index.js';
 import { publicFontsRouter } from './routes/publicFonts.js';
@@ -50,14 +52,32 @@ app.use(
 // da rede (ex.: 192.168.x.x:3000) — com origem fixa, abrir pelo IP fazia TODO
 // fetch (login incluso) morrer com "Failed to fetch" sem pista nenhuma.
 // Em produção, lista estrita (CORS_ORIGIN aceita várias, separadas por vírgula).
-const corsOrigins = config.corsOrigin.split(',').map((s) => s.trim()).filter(Boolean);
+const corsOrigins = getCorsOrigins();
 const apiCors = cors({ origin: config.isDev ? true : corsOrigins, credentials: true });
 // Conector MCP (ChatGPT) — desligado por padrão (MCP_ENABLED). Fica ANTES do cors/json
 // globais de propósito: as rotas OAuth/MCP têm CORS e limite de corpo próprios (ver mcp/routes.ts).
 mountMcp(app, { apiCors });
+const LARGE_JSON_PREFIXES = ['/api/posts', '/api/ai', '/api/upload', '/api/fabrica', '/api/asana', '/api/google'];
+
+export function isLargeJsonRoute(reqPath: string): boolean {
+  if (LARGE_JSON_PREFIXES.some((prefix) => reqPath === prefix || reqPath.startsWith(`${prefix}/`))) {
+    return true;
+  }
+  if (reqPath === '/api/brands' || reqPath.startsWith('/api/brands/')) {
+    if (/^\/api\/brands\/[^/]+\/(members|memory)(?:\/|$)/.test(reqPath)) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+const json2mb = express.json({ limit: '2mb' });
+const json25mb = express.json({ limit: '25mb' });
+
 app.use(apiCors);
-app.use(express.json({ limit: '25mb' }));
-app.use(express.urlencoded({ extended: true }));
+app.use((req, res, next) => (isLargeJsonRoute(req.path) ? json25mb : json2mb)(req, res, next));
+app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 app.use(requestContext);
 
 // ── Routes ──
@@ -76,8 +96,9 @@ app.use('/api/google', googlePublicRouter);
 app.use('/api/google', requireAuth, googleRouter);
 app.use('/api/brands/:brandId/members', requireAuth, teamRouter);
 app.use('/api/brands/:brandId/assets', requireAuth, assetsRouter);
-app.use('/api/brands/:slug/memory', requireAuth, memoryRoutes);
+app.use('/api/brands/:slug/memory', requireAuth, memoryRouter);
 app.use('/api/notifications', requireAuth, notificationsRouter);
+app.use('/api/integrations/keys', requireAuth, providerKeysRouter);
 // Apresentação hospedada (Fase 5): página pública, sem sessão nossa — quem acessa
 // é o visitante do link, não um usuário logado.
 app.use('/api/public/presentations', publicPresentationsRouter);

@@ -2,11 +2,11 @@ import { Router } from 'express';
 import { randomUUID } from 'crypto';
 import { AuthRequest } from '../middleware/auth.js';
 import { createError } from '../middleware/errorHandler.js';
-import { getSession, updateSession } from '../lib/redis.js';
+import { getSession, updateSession } from '../studio/sessionStore.js';
 import { createBrainSession, initBrainHandlers, reconnectSession } from '../agents/brain/index.js';
-import { buildBrandContextSummary, resolveBrandContext } from '../lib/brandContext.js';
+import { buildBrandContextSummary, resolveBrandContext } from '../brand/brandContext.js';
 import { assertBrandAccess, EDITORS } from '../middleware/brandAccess.js';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
 
 export const fabricaRouter = Router();
 
@@ -45,9 +45,7 @@ fabricaRouter.post('/sessions', async (req: AuthRequest, res, next) => {
     // `resolveBrandContext` recebe userId mas não autoriza nada.
     await assertBrandAccess(brandSlug, userId, EDITORS);
 
-    const brand = await resolveBrandContext(brandSlug).catch((error) => {
-      throw error;
-    });
+    const brand = await resolveBrandContext(brandSlug);
 
     const pastaDestino = await resolveFolderDaMarca(folderId, brandSlug);
 

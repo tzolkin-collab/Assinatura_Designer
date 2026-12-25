@@ -1,11 +1,13 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import prisma from '../lib/prisma.js';
-import { config } from '../config.js';
+import prisma from '../infra/prisma.js';
+import { verifyAuthToken } from '../auth/jwt.js';
 import { createError } from '../middleware/errorHandler.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { mergeSlidesIntoPost } from '../lib/postHelper.js';
-import { isChatEnabled, addChatMessage, getChatMessages, eventsChannel, createPresentationSubscriber } from '../lib/presentationChat.js';
+import { mergeSlidesIntoPost } from '../design/postHelper.js';
+import { isChatEnabled, addChatMessage, getChatMessages, subscribePresentationEvents } from '../export/presentationChat.js';
+
+const MAX_SSE_CLIENTS = 1000;
+let activeSseClients = 0;
 
 // Rota pública (sem sessão nossa) — quem acessa é qualquer visitante com o link,
 // não um usuário logado. Nunca devolve brandId/createdById/status ou qualquer
@@ -25,7 +27,7 @@ function tryDecodeUserId(req: Request): string | null {
   if (!authHeader?.startsWith('Bearer ')) return null;
   try {
     const token = authHeader.split(' ')[1] ?? '';
-    const decoded = jwt.verify(token, config.jwtSecret) as { userId: string };
+    const decoded = verifyAuthToken(token);
     return decoded.userId ?? null;
   } catch {
     return null;
@@ -111,10 +113,12 @@ publicPresentationsRouter.get(
 );
 
 // GET /api/public/presentations/:slug/events — SSE (Server-Sent Events) em tempo real:
-// Transmite novas mensagens de perguntas e status do chat (chat_toggle) sem necessidade de polling.
+// Transmite novas mensagens de perguntas e status do chat (chat_toggle) via EventBus único.
 publicPresentationsRouter.get(
   '/:slug/events',
+  rateLimit({ windowSec: 60, max: 30, keyPrefix: 'public-presentation-events' }),
   async (req: Request, res: Response, next: NextFunction) => {
+    let cleanup: (() => void) | undefined;
     try {
       const slug = req.params.slug as string;
       const post = await prisma.post.findFirst({
@@ -122,6 +126,22 @@ publicPresentationsRouter.get(
         select: { id: true },
       });
       if (!post) throw createError(404, 'Apresentação não encontrada ou não publicada');
+
+      if (activeSseClients >= MAX_SSE_CLIENTS) {
+        throw createError(503, 'Limite temporário de conexões ao vivo atingido. Tente novamente em instantes.');
+      }
+      activeSseClients++;
+
+      let closed = false;
+      const handles: { heartbeat?: ReturnType<typeof setInterval>; unsubscribe?: () => void } = {};
+
+      cleanup = () => {
+        if (closed) return;
+        closed = true;
+        activeSseClients = Math.max(0, activeSseClients - 1);
+        if (handles.heartbeat) clearInterval(handles.heartbeat);
+        handles.unsubscribe?.();
+      };
 
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -132,37 +152,30 @@ publicPresentationsRouter.get(
       // Envia evento inicial de heartbeat/ping
       res.write(': ping\n\n');
 
-      const heartbeat = setInterval(() => {
+      handles.heartbeat = setInterval(() => {
+        if (closed) return;
         try {
           res.write(': ping\n\n');
         } catch {
-          clearInterval(heartbeat);
+          cleanup?.();
         }
       }, 15000);
+      handles.heartbeat.unref?.();
 
-      const channel = eventsChannel(slug);
-      const subClient = createPresentationSubscriber();
-
-      subClient.on('message', (chan, rawMessage) => {
-        if (chan === channel) {
-          try {
-            const payload = JSON.parse(rawMessage);
-            const eventName = payload.type || 'message';
-            res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
-          } catch {
-            res.write(`data: ${rawMessage}\n\n`);
-          }
+      handles.unsubscribe = await subscribePresentationEvents(slug, (payload) => {
+        if (closed) return;
+        try {
+          const eventName = typeof payload.type === 'string' && payload.type ? payload.type : 'message';
+          res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+        } catch {
+          cleanup?.();
         }
       });
 
-      await subClient.subscribe(channel);
-
-      req.on('close', () => {
-        clearInterval(heartbeat);
-        subClient.unsubscribe(channel).catch(() => {});
-        subClient.quit().catch(() => {});
-      });
+      req.on('close', cleanup);
+      res.on('close', cleanup);
     } catch (error) {
+      cleanup?.();
       next(error);
     }
   },

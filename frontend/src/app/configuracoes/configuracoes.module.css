@@ -10,7 +10,7 @@
 
 .title {
   font-size: 28px;
-  font-weight: 800;
+  font-weight: 600;
   color: var(--color-text);
   letter-spacing: -0.02em;
   margin-bottom: 8px;
@@ -72,7 +72,7 @@
 
 .cardTitle {
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
   margin-bottom: 8px;
 }
@@ -98,11 +98,9 @@
 }
 
 .label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text);
 }
 
 .input {
@@ -191,7 +189,7 @@
 
 .integrationName {
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
   margin-bottom: 2px;
 }
@@ -254,8 +252,6 @@
   font-size: 11px;
   font-weight: 600;
   color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -288,4 +284,28 @@
   color: #991b1b;
   font-size: 13px;
   margin-bottom: 16px;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  margin-bottom: 16px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.backLink:hover {
+  color: var(--color-text);
+}
+
+.sections {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
 }

@@ -1,14 +1,21 @@
 import { z } from 'zod';
-import { buildBrandContextSummary, resolveBrandContext } from '../../lib/brandContext.js';
-import { resolveCanvasSize } from '../../lib/canvasSize.js';
-import { resolveFontRefs } from '../../lib/customFonts.js';
+import { buildBrandContextSummary, resolveBrandContext } from '../../brand/brandContext.js';
+import { resolveCanvasSize } from '../../design/canvasSize.js';
+import { resolveFontRefs } from '../../brand/customFonts.js';
 import {
   DesignerBrainSetupError,
   buildPipelineBrainContext,
   loadBrainLayers,
   onlyProvidedAssets,
-} from '../../lib/designerBrain/index.js';
-import { PHOTO_SLOT_RULE, brainTextRule, logoBackgroundRule } from '../../lib/htmlDesign.js';
+} from '../../designerBrain/index.js';
+import {
+  REFERENCE_KIND_LABEL,
+  REFERENCE_RULE,
+  listLibraryReferences,
+  loadReferenceImages,
+} from '../../designerBrain/libraryReferences.js';
+import { describeLegacyConflict, legacyContextOf, reviewLegacyNotes } from '../../brand/legacyConflicts.js';
+import { PHOTO_SLOT_RULE, brainTextRule, describeLogoVariant, ebookFormatRules, logoBackgroundRule } from '../../design/htmlDesign.js';
 import { READ_SCOPE } from '../config.js';
 import { DESIGNER_WORKFLOW_CHECKLIST, HTML_OUTPUT_CONTRACT } from './htmlContract.js';
 import type { McpToolDefinition } from './types.js';
@@ -17,6 +24,9 @@ import type { McpToolDefinition } from './types.js';
 const MAX_ASSETS = 40;
 /** Teto do bloco de regras. As regras de marca costumam caber folgadas; o corte é avisado. */
 const MAX_RULES_CHARS = 14_000;
+/** Teto de referências listadas; as primeiras vão também como imagem (referenceImages). */
+const MAX_REFERENCES = 8;
+const DEFAULT_REFERENCE_IMAGES = 2;
 
 const inputSchema = {
   brandSlug: z
@@ -26,14 +36,21 @@ const inputSchema = {
     .max(100)
     .describe('Slug da marca, exatamente como devolvido por list_brands.'),
   format: z
-    .enum(['presentation', 'carousel'])
+    .enum(['presentation', 'carousel', 'ebook'])
     .default('presentation')
-    .describe('"presentation" (16:9, slides) ou "carousel" (peças sociais; use aspectRatio).'),
+    .describe('"presentation" (16:9, slides), "carousel" (peças sociais; use aspectRatio) ou "ebook" (e-book / material A4 vertical, para ler e imprimir).'),
   aspectRatio: z
     .enum(['1:1', '4:5', '3:4', '9:16', '16:9'])
     .optional()
-    .describe('Só para carousel. Padrão 1:1. Apresentação é sempre 16:9.'),
+    .describe('Só para carousel. Padrão 1:1. Apresentação é sempre 16:9 e e-book é sempre A4.'),
   pageCount: z.number().int().min(1).max(60).optional().describe('Quantidade de slides pedida, quando fechada.'),
+  referenceImages: z
+    .number()
+    .int()
+    .min(0)
+    .max(4)
+    .default(DEFAULT_REFERENCE_IMAGES)
+    .describe('Quantas referências visuais da biblioteca vêm como imagem para você VER (padrão 2; 0 para só listar). Cada imagem gasta contexto.'),
 };
 
 const outputSchema = {
@@ -43,7 +60,9 @@ const outputSchema = {
   rulesTruncated: z.boolean(),
   brainActive: z.boolean(),
   pending: z.array(z.string()),
+  warnings: z.array(z.string()),
   htmlContract: z.string(),
+  formatRule: z.string(),
   textRule: z.string(),
   photoSlotRule: z.string(),
   checklist: z.array(z.string()),
@@ -53,11 +72,21 @@ const outputSchema = {
     google: z.array(z.string()),
   }),
   logoUrl: z.string().nullable(),
-  logoVariants: z.array(z.object({ label: z.string(), url: z.string() })),
+  logoVariants: z.array(
+    z.object({
+      label: z.string(),
+      url: z.string(),
+      bgHex: z.string().optional(),
+      ink: z.string().optional(),
+      transparentUrl: z.string().optional(),
+    }),
+  ),
   logoRule: z.string(),
   assets: z.array(z.object({ name: z.string(), url: z.string(), source: z.string().nullable() })),
   assetsTotal: z.number(),
   assetsTruncated: z.boolean(),
+  references: z.array(z.object({ name: z.string(), url: z.string(), kind: z.string(), shown: z.boolean() })),
+  referenceRule: z.string(),
 };
 
 export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof outputSchema> = {
@@ -66,7 +95,8 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
   description:
     'Devolve TUDO que você precisa para desenhar uma peça desta marca: regras da marca e do estúdio (fidelidade ao texto, ' +
     'foto real, identidade, proibições), o tamanho do canvas, o contrato do HTML, as fontes (próprias, com os pesos disponíveis, ' +
-    'e do Google), a paleta, o logo e a lista de arquivos de imagem reais que você pode usar. ' +
+    'e do Google), a paleta, o logo, a lista de arquivos de imagem reais que você pode usar e as REFERÊNCIAS visuais do projeto ' +
+    '(manual visual e peças de referência: as primeiras vêm como imagem, para ver e seguir a linguagem, nunca para usar num slide). ' +
     'Chame DEPOIS de list_brands e ANTES de escrever os slides; releia se o usuário mudar o formato. ' +
     'As regras do campo `rules` têm prioridade sobre o seu gosto: o texto aprovado é literal e nenhuma pessoa ou foto é gerada.',
   scope: READ_SCOPE,
@@ -79,7 +109,9 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
     const grant = ctx.brand!;
     const format = args.format ?? 'presentation';
     const canvas = resolveCanvasSize(format, args.aspectRatio);
-    const aspectRatio = format === 'presentation' ? '16:9' : (args.aspectRatio ?? '1:1');
+    const aspectRatio = format === 'presentation' ? '16:9' : format === 'ebook' ? 'A4' : (args.aspectRatio ?? '1:1');
+    // Em A4 as regras de página (margem em mm, corpo em pt, sem movimento) prevalecem sobre as de slide.
+    const formatRule = format === 'ebook' ? ebookFormatRules(canvas.width, canvas.height).trim() : '';
 
     const [brand, layers] = await Promise.all([resolveBrandContext(grant.slug), loadBrainLayers(grant.slug)]);
     const profile = layers?.projectProfile ?? null;
@@ -125,12 +157,29 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
 
     // Logos oficiais da ficha (uma variante por cor de fundo): o agente escolhe pela cor do slide, como o
     // artista interno. Saem da lista de arquivos para não aparecerem duas vezes.
-    const logoVariants = (profile?.logo?.files ?? []).map((f) => ({ label: f.label ?? 'Logo', url: f.url }));
+    const logoVariants = (profile?.logo?.files ?? []).map((f) => ({
+      label: f.label ?? 'Logo',
+      url: f.url,
+      ...(f.bgHex ? { bgHex: f.bgHex } : {}),
+      ...(f.ink ? { ink: f.ink } : {}),
+      ...(f.transparentUrl ? { transparentUrl: f.transparentUrl } : {}),
+    }));
     const logoUrls = new Set(logoVariants.map((l) => l.url));
 
     // Só o que alguém FORNECEU (nunca o que o sistema gerou por IA): é a regra de foto real.
     const provided = onlyProvidedAssets(brand.assetUrls).filter((a) => !logoUrls.has(a.url));
     const assets = provided.slice(0, MAX_ASSETS).map((a) => ({ name: a.name, url: a.url, source: a.source ?? null }));
+
+    // O que a pessoa marcou como referência (manual visual, peças aprovadas, o que veio do Canva como referência).
+    const libraryRefs = await listLibraryReferences(brand.libraryBrandIds, MAX_REFERENCES);
+    const shown = await loadReferenceImages(libraryRefs, args.referenceImages ?? DEFAULT_REFERENCE_IMAGES);
+    const shownUrls = new Set(shown.map((s) => s.ref.url));
+    const references = libraryRefs.map((r) => ({ ...r, shown: shownUrls.has(r.url) }));
+
+    // Notas de antes da ficha que contradizem a ficha ou as regras: já saem de `rules`; aqui o agente é avisado.
+    const warnings = profile?.legacyNotes
+      ? reviewLegacyNotes(profile.legacyNotes, legacyContextOf(profile)).conflicts.map(describeLegacyConflict)
+      : [];
 
     const hasLogo = Boolean(brand.logoUrl) || logoVariants.length > 0;
     const structured = {
@@ -140,7 +189,9 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
       rulesTruncated,
       brainActive,
       pending,
+      warnings,
       htmlContract: HTML_OUTPUT_CONTRACT,
+      formatRule,
       textRule: brainTextRule(hasLogo),
       photoSlotRule: PHOTO_SLOT_RULE,
       checklist: [...DESIGNER_WORKFLOW_CHECKLIST],
@@ -148,10 +199,12 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
       fonts: { own, google },
       logoUrl: brand.logoUrl ?? null,
       logoVariants,
-      logoRule: logoBackgroundRule(logoVariants.length > 0),
+      logoRule: logoBackgroundRule(logoVariants.length > 0, logoVariants.some((l) => l.bgHex)),
       assets,
       assetsTotal: provided.length,
       assetsTruncated: provided.length > MAX_ASSETS,
+      references,
+      referenceRule: REFERENCE_RULE,
     };
 
     const text = [
@@ -162,6 +215,7 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
       '=== REGRAS DA MARCA E DO ESTÚDIO ===',
       rules,
       pending.length ? `\nO que falta saber (não invente): ${pending.join('; ')}` : '',
+      warnings.length ? `\nAvisos:\n${warnings.map((w) => `- ${w}`).join('\n')}` : '',
       '',
       '=== TEXTO NA ARTE ===',
       structured.textRule,
@@ -172,6 +226,7 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
       '=== ' + HTML_OUTPUT_CONTRACT.split('\n')[0]!.replace(/:$/, '') + ' ===',
       HTML_OUTPUT_CONTRACT.split('\n').slice(1).join('\n'),
       '',
+      formatRule ? `=== PÁGINA A4 ===\n${formatRule}\n` : '',
       `Paleta: ${structured.palette.length ? structured.palette.join(', ') : '(nenhuma definida)'}`,
       own.length
         ? `Fontes PRÓPRIAS (já embutidas; use font-family exatamente assim): ${own
@@ -183,7 +238,7 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
       logoVariants.length
         ? [
             'Logos oficiais (variantes; escolha pela cor do fundo do slide):',
-            ...logoVariants.map((l) => `- ${l.label}: ${l.url}`),
+            ...logoVariants.map(describeLogoVariant),
             structured.logoRule,
           ].join('\n')
         : structured.logoUrl
@@ -192,6 +247,19 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
       assets.length
         ? `Arquivos reais disponíveis (${assets.length} de ${provided.length}):\n${assets.map((a) => `- ${a.name}: ${a.url}`).join('\n')}`
         : 'Arquivos reais disponíveis: nenhum. Reserve a área de foto, vazia, onde fizer sentido.',
+      references.length
+        ? [
+            '',
+            `=== REFERÊNCIAS VISUAIS (${references.length}) ===`,
+            REFERENCE_RULE,
+            ...references.map((r) => `- ${r.name} (${REFERENCE_KIND_LABEL[r.kind]})${r.shown ? ' [imagem abaixo]' : ''}: ${r.url}`),
+            shown.length
+              ? `As ${shown.length} primeira(s) vêm como imagem depois deste texto, nesta ordem: ${shown.map((s) => s.ref.name).join(', ')}.`
+              : '',
+          ]
+            .filter(Boolean)
+            .join('\n')
+        : 'Referências visuais: nenhuma marcada na biblioteca. Siga as regras e a paleta; não invente um estilo de outra marca.',
       '',
       'CHECKLIST ANTES DE ENVIAR:',
       ...DESIGNER_WORKFLOW_CHECKLIST.map((c) => `- ${c}`),
@@ -199,6 +267,10 @@ export const getDesignerBriefTool: McpToolDefinition<typeof inputSchema, typeof 
       .filter((l) => l !== null)
       .join('\n');
 
-    return { text, structured };
+    return {
+      text,
+      structured,
+      ...(shown.length ? { images: shown.map((s) => ({ data: s.data, mimeType: s.mimeType })) } : {}),
+    };
   },
 };

@@ -1,7 +1,7 @@
 import express, { type Express, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { config as appConfig } from '../config.js';
-import { redis } from '../lib/redis.js';
-import { logger } from '../lib/logger.js';
+import { redis } from '../infra/redis.js';
+import { logger } from '../infra/logger.js';
 import { requireAuth } from '../middleware/auth.js';
 import { setPreviewAuthenticator } from '../middleware/previewSession.js';
 import { rateLimit } from '../middleware/rateLimit.js';

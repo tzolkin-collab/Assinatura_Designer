@@ -1,9 +1,9 @@
 import type { Response, NextFunction } from 'express';
 import type { BrandRole } from '@prisma/client';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
 import { createError } from './errorHandler.js';
 import type { AuthRequest } from './auth.js';
-import { enrichAiContext } from '../lib/aiContext.js';
+import { enrichAiContext } from '../ai/aiContext.js';
 
 /**
  * Autorização por marca (RBAC), única fonte de verdade.

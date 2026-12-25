@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import prisma from '../../lib/prisma.js';
+import prisma from '../../infra/prisma.js';
 import { READ_SCOPE } from '../config.js';
 import { editorUrl } from './designs.js';
 import type { McpToolDefinition } from './types.js';

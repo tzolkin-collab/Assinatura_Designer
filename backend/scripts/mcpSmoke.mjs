@@ -27,7 +27,7 @@ const cors = require('cors');
 const dist = (path) => new URL(`../dist/${path}`, import.meta.url).href;
 
 // ── Rate limit sem Redis: contadores em memória no lugar dos 3 comandos que o middleware usa ──
-const { redis } = await import(dist('lib/redis.js'));
+const { redis } = await import(dist('infra/redis.js'));
 const counters = new Map();
 redis.incr = async (key) => {
   const n = (counters.get(key) ?? 0) + 1;

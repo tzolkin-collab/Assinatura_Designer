@@ -1,5 +1,5 @@
 import { Router, type ErrorRequestHandler } from 'express';
-import { logger } from '../lib/logger.js';
+import { logger } from '../infra/logger.js';
 import { requestContext } from '../middleware/requestContext.js';
 import type { McpConfig } from './config.js';
 import { DesignerClientsStore } from './auth/clientsStore.js';
