@@ -1,0 +1,354 @@
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  width: var(--sidebar-width);
+  background-color: var(--color-bg-secondary);
+  border-right: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  z-index: var(--z-sidebar);
+  overflow-x: hidden;
+  overflow-y: auto;
+  transition: transform var(--transition-base);
+}
+
+/* ── Topo: seletor de marca ── */
+.top {
+  padding: var(--space-3) var(--space-3) var(--space-2);
+}
+
+.switcher {
+  position: relative;
+}
+
+.switcherButton {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--radius-lg);
+  text-align: left;
+  transition: background-color var(--transition-fast);
+}
+
+.switcherButton:hover,
+.switcherButton[aria-expanded='true'] {
+  background-color: rgba(13, 13, 13, 0.05);
+}
+
+.brandMark,
+.switcherGlyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 7px;
+  color: #ffffff;
+  font-weight: 600;
+  line-height: 1;
+  /* A cor da marca pode ser clara: a letra ganha um contorno escuro leve para continuar legível. */
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(13, 13, 13, 0.08);
+}
+
+.switcherGlyph {
+  width: 24px;
+  height: 24px;
+  background-color: var(--color-text);
+  font-size: 12px;
+  text-shadow: none;
+}
+
+.switcherText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.switcherCaption {
+  font-size: 0.6875rem;
+  color: var(--color-text-tertiary);
+  line-height: 1.3;
+}
+
+.switcherName {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcherChevron {
+  color: var(--color-text-tertiary);
+  flex-shrink: 0;
+}
+
+.switcherMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  z-index: var(--z-dropdown);
+  overflow: hidden;
+}
+
+.switcherList {
+  max-height: 280px;
+  overflow-y: auto;
+  padding: var(--space-1);
+}
+
+.switcherFooter {
+  padding: var(--space-1);
+  border-top: 1px solid var(--color-border);
+}
+
+.switcherItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 7px var(--space-2);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+.switcherItem:hover {
+  background-color: var(--color-surface-hover);
+}
+
+.switcherItemName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcherEmpty {
+  display: block;
+  padding: var(--space-3) var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-tertiary);
+}
+
+/* ── Navigation ── */
+.nav {
+  flex: 1;
+  padding: var(--space-1) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.navSection {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.navSectionLabel {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-text-tertiary);
+  padding: 0 var(--space-2) var(--space-1);
+  white-space: nowrap;
+}
+
+.navLink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+  text-decoration: none;
+  width: 100%;
+}
+
+.navLink:hover {
+  color: var(--color-text);
+  background-color: rgba(13, 13, 13, 0.05);
+}
+
+.navLinkActive,
+.navLinkActive:hover {
+  color: var(--color-text);
+  background-color: rgba(13, 13, 13, 0.07);
+}
+
+.navIcon {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.navLabel {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Bottom / User ── */
+.bottom {
+  margin-top: auto;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.user {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  border-top: 1px solid var(--color-border);
+}
+
+.avatar {
+  width: 28px;
+  height: 28px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border-hover);
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+
+.userInfo {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.userName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text);
+  line-height: 1.3;
+}
+
+.userRole {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.75rem;
+  color: var(--color-text-tertiary);
+  line-height: 1.3;
+}
+
+.logoutBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-tertiary);
+  transition: all var(--transition-fast);
+}
+
+.logoutBtn:hover {
+  color: var(--color-text);
+  background-color: rgba(13, 13, 13, 0.06);
+}
+
+/* ── Mobile ── */
+.mobileBar {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--header-height);
+  background-color: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+  z-index: var(--z-sticky);
+}
+
+.mobileToggle {
+  display: none;
+  position: fixed;
+  top: var(--space-2);
+  left: var(--space-3);
+  z-index: var(--z-menu-button);
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg);
+  border: 1px solid var(--color-border-hover);
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text);
+  box-shadow: var(--shadow-sm);
+}
+
+.overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.3);
+  z-index: var(--z-sidebar-overlay);
+}
+
+@media (max-width: 768px) {
+  /* Mais largo que o menu de desktop: com o sino e o botão de sair, o nome do usuário
+     ficava com 63px e virava "A…". */
+  .sidebar {
+    position: fixed;
+    width: min(288px, 85vw);
+    transform: translateX(-100%);
+  }
+
+  .user {
+    gap: var(--space-2);
+  }
+
+  .sidebarOpen {
+    transform: translateX(0);
+    box-shadow: var(--shadow-xl);
+  }
+
+  .mobileBar {
+    display: block;
+  }
+
+  /* Com o menu aberto o botão X ocupa o canto: a marca começa depois dele, alinhada à faixa. */
+  .top {
+    min-height: var(--header-height);
+    padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--space-3) + 40px + var(--space-2));
+  }
+
+  .mobileToggle {
+    display: flex;
+  }
+
+  .overlay {
+    display: block;
+  }
+}

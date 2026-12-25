@@ -23,7 +23,7 @@
 import fs from 'fs';
 import path from 'path';
 import { GoogleGenAI } from '@google/genai';
-import { extractBrandInsights, type BrandbookExtractionPdfPart } from '../src/lib/brandbookExtraction.js';
+import { extractBrandInsights, type BrandbookExtractionPdfPart } from '../src/brand/brandbookExtraction.js';
 
 // O que o diagnóstico (seção 2(b)) registrou como o esperado, lendo o brandbook real
 // com PyMuPDF. Isto NÃO é um oráculo automático — é só a régua para você comparar.

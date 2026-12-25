@@ -1,0 +1,194 @@
+.wrap {
+  position: relative;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 5px var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-hover);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+.badge:hover {
+  border-color: var(--color-border-hover);
+  background: var(--color-bg-secondary);
+}
+
+.badgeIcon {
+  color: var(--color-brand);
+  flex-shrink: 0;
+}
+
+.badgeLabel {
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.badgeMeta {
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+}
+
+/* Barrinha de consumo vs teto, embutida no badge. */
+.miniBar {
+  width: 56px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-tertiary);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.miniBarFill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--color-brand);
+  transition: width var(--transition-normal);
+}
+.miniBarFillWarn { background: #d97706; }
+.miniBarFillDanger { background: var(--color-error); }
+
+/* Modo compacto (prop `compact`, não media query): usado onde o container é
+   LARGURA FIXA e apertada por design — ex. o cabeçalho da Fábrica
+   (chatPanel: clamp(340px, 38vw, 460px), com overflow:hidden). Lá, mesmo em
+   viewport largo, o painel nunca passa de 460px — o texto
+   "27,2 mil / 5 M tok · US$ 0,09" (nowrap, sem limite de largura) empurrava o
+   título, o botão Nova e o indicador de conexão para fora, escondidos pelo
+   overflow do painel. Uma media query por VIEWPORT erraria o alvo aqui (o
+   gargalo é o container, não a tela); o modo compacto tira a barrinha de
+   teto (reforço visual, não a informação principal) e o texto de
+   tokens/custo, que seguem disponíveis no popover ao clicar. */
+.compact .miniBar,
+.compact .badgeMeta {
+  display: none;
+}
+.compact .badge {
+  padding: var(--space-2) var(--space-3);
+}
+
+/* Popover com a quebra por modelo. */
+.popover {
+  position: absolute;
+  top: calc(100% + var(--space-3));
+  right: 0;
+  z-index: var(--z-dropdown);
+  width: 320px;
+  max-width: 90vw;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  padding: var(--space-4);
+}
+
+.popoverHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+.popoverTitle {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text);
+  margin: 0;
+}
+.popoverDay {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+}
+
+.totalRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: var(--space-3) 0;
+  border-bottom: 1px dashed var(--color-border);
+  margin-bottom: var(--space-3);
+}
+.totalCost {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--color-text);
+}
+.totalTokens {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.taxLine {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  margin-top: 2px;
+}
+
+.modelList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 240px;
+  overflow-y: auto;
+}
+.modelRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-xs);
+}
+.modelName {
+  color: var(--color-text);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modelTokens {
+  color: var(--color-text-tertiary);
+  margin-left: auto;
+  white-space: nowrap;
+}
+.modelCost {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  min-width: 64px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.empty {
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  padding: var(--space-3) 0;
+  text-align: center;
+}
+
+.footer {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.billingLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-brand);
+  text-decoration: none;
+}
+.billingLink:hover { text-decoration: underline; }
+
+.estimateNote {
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+}

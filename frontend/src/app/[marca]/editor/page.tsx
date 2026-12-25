@@ -5,8 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, PenTool } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
-import { extractEditablePages } from '@/lib/designContent';
-import { useBrandPosts } from '@/lib/hooks';
+import { extractEditablePages } from '@/lib/design/content';
+import { useBrandPosts } from '@/hooks';
 import styles from './editor-index.module.css';
 
 export default function EditorIndexPage() {
@@ -50,7 +50,7 @@ export default function EditorIndexPage() {
         <div className={styles.empty}>
           <PenTool size={36} className={styles.emptyIcon} />
           <p>Nenhum design disponível para editar.</p>
-          <p style={{ fontSize: 13 }}>Gere apresentações na Fábrica para editá-las aqui.</p>
+          <p style={{ fontSize: 13 }}>Crie uma apresentação na tela Criar para editá-la aqui.</p>
         </div>
       ) : (
         <p style={{ color: 'var(--color-text-secondary)', fontSize: 14 }}>Abrindo última apresentação...</p>

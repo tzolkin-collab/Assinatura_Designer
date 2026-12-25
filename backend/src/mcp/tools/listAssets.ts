@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import prisma from '../../lib/prisma.js';
+import { resolveLibraryBrandIds } from '../../brand/libraryBrands.js';
+import { AI_GENERATED_SOURCE } from '../../designerBrain/providedAssets.js';
+import { isReferenceAsset } from '../../designerBrain/libraryReferences.js';
+import prisma from '../../infra/prisma.js';
 import { READ_SCOPE } from '../config.js';
 import type { McpToolDefinition } from './types.js';
 
@@ -28,6 +31,8 @@ const assetSchema = z.object({
   height: z.number().nullable(),
   /** `base` quando o arquivo é do projeto-base de um collab. */
   origin: z.enum(['brand', 'base']),
+  /** true = material de referência (manual visual, moodboard): é para ver, não entra num slide. */
+  reference: z.boolean(),
 });
 
 const outputSchema = {
@@ -42,7 +47,8 @@ export const listAssetsTool: McpToolDefinition<typeof inputSchema, typeof output
   description:
     'Lista os arquivos reais da biblioteca da marca (fotos, logos, elementos gráficos), com a URL exata para usar num slide. ' +
     'Só estes arquivos podem aparecer numa peça: nunca invente uma URL nem use banco de imagem. Imagens geradas por IA ficam de ' +
-    'fora (a regra de foto real vale). Num collab, a biblioteca do projeto-base também aparece (`origin: "base"`).',
+    'fora (a regra de foto real vale). O que vem com `reference: true` é material de referência (manual visual, peça de referência): ' +
+    'serve para ver a linguagem visual, nunca para colocar num slide. Num collab, a biblioteca do projeto-base também aparece (`origin: "base"`).',
   scope: READ_SCOPE,
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   inputSchema,
@@ -55,13 +61,13 @@ export const listAssetsTool: McpToolDefinition<typeof inputSchema, typeof output
     const imagesOnly = args.imagesOnly ?? true;
 
     const parent = await prisma.brand.findUnique({ where: { id: brand.id }, select: { parentBrandId: true } });
-    const brandIds = [brand.id, ...(parent?.parentBrandId ? [parent.parentBrandId] : [])];
+    const brandIds = resolveLibraryBrandIds({ id: brand.id, parentBrandId: parent?.parentBrandId });
 
     const rows = await prisma.asset.findMany({
       where: {
         brandId: { in: brandIds },
         // Foto real: o que a IA gerou nunca é oferecido ao agente.
-        NOT: { source: 'ai-generated' },
+        NOT: { source: AI_GENERATED_SOURCE },
         ...(imagesOnly ? { fileType: { startsWith: 'image/' } } : {}),
         ...(args.source ? { source: args.source } : {}),
         ...(args.tag ? { tags: { has: args.tag } } : {}),
@@ -83,13 +89,14 @@ export const listAssetsTool: McpToolDefinition<typeof inputSchema, typeof output
       width: a.width ?? null,
       height: a.height ?? null,
       origin: a.brandId === brand.id ? ('brand' as const) : ('base' as const),
+      reference: isReferenceAsset(a.tags),
     }));
 
     const text = assets.length
       ? [
           `${assets.length} arquivo(s)${truncated ? ' (há mais; refine com query, tag ou source)' : ''}:`,
           ...assets.map(
-            (a) => `- ${a.name} [${a.tags.join(',') || 'sem etiqueta'}] ${a.width && a.height ? `${a.width}x${a.height} ` : ''}${a.url}`,
+            (a) => `- ${a.name} [${a.tags.join(',') || 'sem etiqueta'}]${a.reference ? ' (REFERÊNCIA: não entra em slide)' : ''} ${a.width && a.height ? `${a.width}x${a.height} ` : ''}${a.url}`,
           ),
         ].join('\n')
       : 'Nenhum arquivo encontrado com esses filtros. Sem foto real, reserve a área com <div data-photo-slot> vazio.';

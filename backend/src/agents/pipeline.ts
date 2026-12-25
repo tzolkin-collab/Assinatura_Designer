@@ -1,14 +1,18 @@
 import { randomUUID } from 'crypto';
 import type { Prisma } from '@prisma/client';
-import prisma from '../lib/prisma.js';
-import { getSession, updateSession, updateBrandMemory, getBrandMemory } from '../lib/redis.js';
-import { ws } from '../lib/websocket.js';
-import { buildBrandContextSummary, resolveBrandContext } from '../lib/brandContext.js';
+import prisma from '../infra/prisma.js';
+import { getSession, updateSession } from '../studio/sessionStore.js';
+import { updateBrandMemory, getBrandMemory } from '../brand/memoryStore.js';
+import { ws } from '../infra/websocket.js';
+import { buildBrandContextSummary, resolveBrandContext } from '../brand/brandContext.js';
 import {
   buildPipelineBrainContext,
+  checkApprovedText,
   correctTextDivergences,
   fontSubstitutionNotice,
   computeFinalGate,
+  reviewRejectionBlock,
+  formatTextConflict,
   extractOverflowSlides,
   hasApprovedText,
   isBrainOnWithoutProfile,
@@ -20,31 +24,37 @@ import {
   REAL_PHOTO_RULE_PROMPT,
   officialFontsFor,
   textIssuesToDeviations,
-} from '../lib/designerBrain/index.js';
-import type { TextIssue } from '../lib/designerBrain/index.js';
+} from '../designerBrain/index.js';
+import type { TextIssue } from '../designerBrain/index.js';
 import { executeTool } from './tools/index.js';
 import { runPlanner, MAX_SLIDES, type SlideSkeletonItem } from './planner/index.js';
 import { runHtmlReviewer } from './reviewer/index.js';
+import { runReviewCorrectionRound } from './reviewer/correctionRound.js';
+import { withScreenBrief } from '../design/briefScreens.js';
 import type { ReviewResult } from './reviewer/index.js';
-import { editHtmlSlide, generateHtmlDesignBatched, type HtmlDesignSlide } from '../lib/htmlDesign.js';
-import { deriveDeckName } from '../lib/deckName.js';
-import { onlyProvidedAssets } from '../lib/designerBrain/index.js';
-import { normalizeEmptyPhotoSlots } from '../lib/photoSlot.js';
-import { resolveCanvasSize } from '../lib/canvasSize.js';
-import { autoFrameSlidePhotos } from '../lib/photoFraming.js';
-import { resolveFontRefs, toDataUriFaces } from '../lib/customFonts.js';
-import { syncPostSlides } from '../lib/postHelper.js';
-import { researchBrand, type VisualRef } from '../lib/fabricaLegacy.js';
-import { resolveSlideImages, resolveImageCandidateDecisions, type AmbiguousImageCandidate, type ResolvedSlideImage } from '../lib/imageResolver.js';
-import { buildSlidesHtmlBlob, detectAssetUrlsInHtml, mergeUsedAssetUrls } from '../lib/assetUsage.js';
-import { humanizeGeminiError } from '../lib/geminiRetry.js';
-import { extractJsonObject } from '../lib/jsonHelper.js';
-import { GoogleGenAI } from '@google/genai';
+import { editHtmlSlide, generateHtmlDesignBatched, type HtmlDesignSlide } from '../design/htmlDesign.js';
+import { deriveDeckName } from '../design/deckName.js';
+import { measureDeck, measuredSummary, measuredToDeviations } from '../design/measuredQa.js';
+import { onlyProvidedAssets } from '../designerBrain/index.js';
+import { resolveIdentitySource } from '../designerBrain/identitySource.js';
+import { normalizeEmptyPhotoSlots } from '../design/photoSlot.js';
+import { resolveCanvasSize, resolvePostType, type DesignFormat } from '../design/canvasSize.js';
+import { autoFrameSlidePhotos } from '../design/photoFraming.js';
+import { resolveFontRefs, toDataUriFaces } from '../brand/customFonts.js';
+import { syncPostSlides } from '../design/postHelper.js';
+import { researchBrand, type VisualRef } from '../studio/brandResearch.js';
+import { resolveSlideImages, resolveImageCandidateDecisions, type AmbiguousImageCandidate, type ResolvedSlideImage } from '../media/imageResolver.js';
+import { buildSlidesHtmlBlob, detectAssetUrlsInHtml, mergeUsedAssetUrls } from '../media/assetUsage.js';
+import { humanizeGeminiError } from '../ai/geminiRetry.js';
+import { artistModelFor, type ArtistChoice } from '../ai/artistModel.js';
+import { extractJsonObject } from '../infra/jsonHelper.js';
+import { getGeminiClient } from '../ai/geminiClient.js';
+import { r2KeyFromUrl } from '../infra/r2.js';
 import { config } from '../config.js';
-import { generateWithRetry } from '../lib/geminiRetry.js';
-import { runWithAiContext, enrichAiContext, getAiContext } from '../lib/aiContext.js';
-import { openRun, closeRun } from '../lib/generationTracing.js';
-import { logger } from '../lib/logger.js';
+import { generateWithRetry } from '../ai/geminiRetry.js';
+import { runWithAiContext, enrichAiContext, getAiContext } from '../ai/aiContext.js';
+import { openRun, closeRun } from '../ai/generationTracing.js';
+import { logger } from '../infra/logger.js';
 import {
   consumePendingAdvice,
   listAdvice,
@@ -52,10 +62,8 @@ import {
   settleAdviceWhenIdle,
   ADVICE_SCOPE_CHAT,
   adviceLines,
-} from '../lib/advice.js';
-import { isInterruptRequested, markInterruptStopped } from '../lib/interrupt.js';
-
-const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+} from '../studio/advice.js';
+import { isInterruptRequested, markInterruptStopped } from '../studio/interrupt.js';
 
 async function loadStyleReferenceParts(
   images: Array<{ url: string; name: string; role?: 'style-reference' | 'content-asset' }> | undefined,
@@ -63,14 +71,14 @@ async function loadStyleReferenceParts(
   /** URLs já conferidas contra a biblioteca do projeto (manual visual e moodboard da ficha). */
   trustedUrls: ReadonlySet<string> = new Set(),
 ) {
-  const base = config.r2PublicUrl.replace(/\/$/, '');
-  if (!base) return [] as Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>;
+  if (!config.r2PublicUrl.trim()) return [] as Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>;
   const refs = (images ?? []).filter((image) => image.role === 'style-reference').slice(0, 5);
   const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [];
   for (const ref of refs) {
     // Somente anexos de chat deste bucket/marca, ou arquivos da biblioteca do projeto já conferidos
     // (ficha); URLs arbitrárias não viram fetch do servidor.
-    if (!trustedUrls.has(ref.url) && !ref.url.startsWith(`${base}/brands/${encodeURIComponent(brandSlug)}/chat-attachments/`)) continue;
+    const r2Key = r2KeyFromUrl(ref.url);
+    if (!trustedUrls.has(ref.url) && !r2Key?.startsWith(`brands/${brandSlug}/chat-attachments/`)) continue;
     try {
       const response = await fetch(ref.url, { signal: AbortSignal.timeout(8000) });
       if (!response.ok) continue;
@@ -96,7 +104,7 @@ export function parseRequestedSlideCount(brief: string): number | undefined {
   return Math.min(n, MAX_SLIDES);
 }
 
-export { resolveCanvasSize } from '../lib/canvasSize.js';
+export { resolveCanvasSize } from '../design/canvasSize.js';
 
 /**
  * Amarra o run do pipeline ao Post recém-criado — reaproveitando o run IMPLÍCITO
@@ -145,8 +153,15 @@ export async function attachRunToPost(
 
 export interface PipelineParams {
   sessionId: string;
+  /** A pessoa ativou a IA nativa na mensagem que pediu esta geração. Preenchido no enfileiramento. */
+  nativeAi?: boolean;
+  /**
+   * Opção de modelo da arte desta peça ('padrao' | 'alternativo'), decidida no enfileiramento
+   * (queue.ts). Ausente = o modelo de sempre.
+   */
+  artistChoice?: ArtistChoice;
   brief: string;
-  format: 'presentation' | 'carousel';
+  format: DesignFormat;
   /** Identidade do Post, gerada no ENFILEIRAMENTO (queue.ts). Antes nascia
    *  dentro do run: um retry do job (crash/restart no meio) criava um post
    *  DUPLICADO e deixava o anterior zumbi em GENERATING. Com o id no job, o
@@ -224,7 +239,14 @@ export async function runPipeline(params: PipelineParams): Promise<void> {
   // Abre o contexto: daqui para baixo, todo log e toda chamada de IA (planner,
   // lotes, reviewer) sabem de que marca e de que sessão são, sem receber parâmetro.
   return runWithAiContext(
-    { sessionId, brandSlug: session.brandSlug, feature: 'pipeline', requestId: sessionId, postId: params.postId },
+    {
+      sessionId,
+      brandSlug: session.brandSlug,
+      feature: 'pipeline',
+      requestId: sessionId,
+      postId: params.postId,
+      nativeAi: params.nativeAi === true,
+    },
     async () => {
       // Quem ABRE o run é o runPipelineInner, logo depois de criar o Post — antes
       // disso a FK `GenerationRun.postId` não fecha. Aqui só o fechamento: o id
@@ -319,6 +341,8 @@ async function runPipelineInner(
   }
   const savedProfile = layers?.projectProfile ?? null;
   const designerBrainOn = layers !== null || isBrainOnWithoutProfile(session.brandSlug);
+  // Fonte única da identidade: com a ficha preenchida, cores e fontes vêm dela (o cadastro só completa o que falta).
+  const identity = resolveIdentitySource({ colors: brand.colors, primaryFonts: brand.primaryFonts }, savedProfile, designerBrainOn);
   // Regra de foto real (Cérebro de IA §5): estrutural, vale para todo projeto. Ligada pelo cérebro OU
   // pela pessoa, que a ativa/confirma no chat antes de gerar; não depende de o projeto ter ficha.
   const photoRuleOn = designerBrainOn || session.photoRule === 'on';
@@ -404,6 +428,8 @@ async function runPipelineInner(
     }
   };
   let reviewResult: ReviewResult | null = null;
+  // O revisor falhou e o fail-safe aprovou: a peça segue, mas a pessoa precisa saber que ninguém a revisou.
+  let reviewUnavailable = false;
   let researchedRefs: VisualRef[] = [];
   let researchSummary = '';
 
@@ -478,10 +504,18 @@ async function runPipelineInner(
 
     const planBrief = brief;
 
-    ws.progress(sessionId, 15, 'Buscando referências visuais...');
-    const research = await researchBrand(brand.name, planBrief, brandContext).catch(() => ({ summary: '', refs: [] }));
-    researchSummary = research.summary;
-    researchedRefs = research.refs;
+    const skipResearch =
+      Boolean(params.approvedSkeleton?.length) ||
+      Boolean(params.resumeFromStyleProof) ||
+      Boolean(params.resumeFromImageApproval) ||
+      Boolean(designerBrainOn && savedProfile);
+
+    if (!skipResearch) {
+      ws.progress(sessionId, 15, 'Buscando referências visuais...');
+      const research = await researchBrand(brand.name, planBrief, brandContext, brand.slug).catch(() => ({ summary: '', refs: [] }));
+      researchSummary = research.summary;
+      researchedRefs = research.refs;
+    }
 
     const plannerBrandContext = [
       brandContext,
@@ -538,7 +572,7 @@ async function runPipelineInner(
           // o usuário tinha de ir arrastá-lo na galeria — na prática, deck gerado era
           // deck perdido. `null` = raiz, que segue sendo o default.
           folderId: session.folderId ?? null,
-          type: format === 'presentation' ? 'PRESENTATION' : 'CAROUSEL',
+          type: resolvePostType(format),
           status: 'GENERATING',
           content: {
             kind: 'html-design',
@@ -616,7 +650,7 @@ async function runPipelineInner(
       resolvedImages = await resolveImageCandidateDecisions(
         params.imageCandidateDecision.candidates,
         params.imageCandidateDecision.decision,
-        { brandName: brand.name, width, height, brandId: brand.id, postId, imagePreference: params.imagePreference, realPhotosOnly: photoRuleOn },
+        { brandName: brand.name, width, height, brandId: brand.id, brandSlug: brand.slug, postId, imagePreference: params.imagePreference, realPhotosOnly: photoRuleOn },
       ).catch((err) => {
         logger.error('Falha ao aplicar decisão do bundle de imagens; seguindo sem essas imagens', { error: (err as Error).message });
         return new Map<number, ResolvedSlideImage>();
@@ -624,9 +658,10 @@ async function runPipelineInner(
     } else {
       const { resolved, pendingCandidates } = await resolveSlideImages({
         brandId: brand.id,
+        brandSlug: brand.slug,
         libraryBrandIds: brand.libraryBrandIds,
         brandName: brand.name,
-        brandColors: brand.colors,
+        brandColors: identity.colors,
         width,
         height,
         skeleton,
@@ -670,6 +705,9 @@ async function runPipelineInner(
             allowFreeform: false,
             allowSkip: false,
             mode: session.reviewMode,
+            // Ponto de decisão do pipeline, não dúvida do modelo: fora do teto de
+            // perguntas e do registro de decisões (studio/questionLedger.ts).
+            source: 'system',
           },
         });
         const paused = await getSession(sessionId);
@@ -703,7 +741,7 @@ async function runPipelineInner(
     ws.progress(sessionId, 30, 'Gerando design...');
 
     try {
-      const preferredModel = config.models.artist;
+      const preferredModel = artistModelFor(params.artistChoice);
 
       // Persistência do preview parcial no Redis, COM THROTTLE. O transporte ao
       // vivo é por deltas WS (design:slide), mas quem sai e volta no meio da
@@ -742,10 +780,16 @@ async function runPipelineInner(
       });
       const contentAssets = (params.attachmentImages ?? []).filter((image) => image.role !== 'style-reference');
 
+      const batchSkeleton = params.generateStyleProofOnly
+        ? enrichedSkeleton.slice(0, 1)
+        : params.resumeFromStyleProof
+          ? enrichedSkeleton.slice(1)
+          : enrichedSkeleton;
+
       const design = await generateHtmlDesignBatched(
         async (systemInstruction, userPrompt) => {
           await checkCancelled();
-          const response = await generateWithRetry(ai, {
+          const response = await generateWithRetry(getGeminiClient(), {
             model: preferredModel,
             contents: moodboardParts.length
               ? [{ role: 'user', parts: [{ text: userPrompt }, ...moodboardParts] }]
@@ -770,11 +814,11 @@ async function runPipelineInner(
           format,
           width,
           height,
-          slideCount,
+          slideCount: batchSkeleton.length,
           brand: {
             name: brand.name,
-            colors: brand.colors,
-            primaryFonts: brand.primaryFonts,
+            colors: identity.colors,
+            primaryFonts: identity.primaryFonts,
             ownFonts,
             guidelines: brand.guidelines,
             agentPrompt: brand.agentPrompt,
@@ -784,7 +828,7 @@ async function runPipelineInner(
             photoRule: photoRuleOn && !designerBrainOn,
             // Variantes oficiais do logo da ficha: o artista escolhe pela cor do fundo do slide.
             logoVariants: designerBrainOn && savedProfile?.logo?.files?.length
-              ? savedProfile.logo.files.map((f) => ({ url: f.url, label: f.label ?? 'Logo' }))
+              ? savedProfile.logo.files.map((f) => ({ url: f.url, label: f.label ?? 'Logo', bgHex: f.bgHex, ink: f.ink, transparentUrl: f.transparentUrl }))
               : undefined,
             logoUrl: brand.logoUrl,
             // Fotos anexadas pelo usuário no chat entram JUNTO com os assets da
@@ -795,11 +839,7 @@ async function runPipelineInner(
             // "aprendeu" não a reescreve (isolamento entre projetos).
             learnedPreferences: designerBrainOn ? undefined : learnedPreferences,
           },
-          skeleton: params.generateStyleProofOnly
-            ? enrichedSkeleton.slice(0, 1)
-            : params.resumeFromStyleProof
-              ? enrichedSkeleton.slice(1)
-              : enrichedSkeleton,
+          skeleton: batchSkeleton,
         },
         extractJsonObject,
         // A cada slide pronto: transmite o delta (preview ao vivo) e emite
@@ -843,6 +883,15 @@ async function runPipelineInner(
                 where: { id: existingSlide.id },
                 data: {
                   contentJson: slide as unknown as Prisma.InputJsonValue,
+                },
+              });
+            } else {
+              await prisma.slide.create({
+                data: {
+                  postId,
+                  position: realIndex,
+                  contentJson: slide as unknown as Prisma.InputJsonValue,
+                  metadata: {},
                 },
               });
             }
@@ -898,46 +947,53 @@ async function runPipelineInner(
       // Texto aprovado × texto do slide, ANTES do envelope e do revisor: o slide que diverge volta
       // ao artista (no máximo 2 rodadas) e o revisor e o usuário já veem o deck corrigido. É código,
       // não prompt: o reviewer visual olha uma amostra e não confere palavras.
-      const geradosDaCopia = params.resumeFromStyleProof ? enrichedSkeleton.slice(1) : enrichedSkeleton;
+      const geradosDaCopia = batchSkeleton;
       const textoSemCopiaPorSlide = designerBrainOn && !geradosDaCopia.some((item) => item.copy?.trim());
       let textIssuesLeft: TextIssue[] = [];
       let textSlidesFixed = 0;
+      // Edição de UM slide pelo artista: usada pela correção do texto aprovado e pela rodada de
+      // correção depois do revisor.
+      const corrigir = async (slide: { html: string; css?: string }, instruction: string): Promise<{ html: string; css?: string }> => {
+        await checkCancelled();
+        return editHtmlSlide(
+          async (systemInstruction, userPrompt) => {
+            const response = await generateWithRetry(getGeminiClient(), {
+              model: preferredModel,
+              contents: userPrompt,
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                maxOutputTokens: 16384,
+                ...(config.geminiThinkingBudget >= 0 ? { thinkingConfig: { thinkingBudget: config.geminiThinkingBudget } } : {}),
+              },
+            }, preferredModel);
+            return response.text ?? '{}';
+          },
+          {
+            slide,
+            instruction,
+            brand: {
+              name: brand.name,
+              colors: identity.colors,
+              primaryFonts: identity.primaryFonts,
+              ownFonts,
+              guidelines: brand.guidelines ?? undefined,
+              // Com o cérebro ligado as camadas já estão no contexto; ele é a memória do projeto.
+              agentPrompt: brandContext,
+            },
+            width: design.width,
+            height: design.height,
+            isolate: true,
+          },
+          extractJsonObject,
+        );
+      };
       if (textoSemCopiaPorSlide) {
         // Sem a copy distribuída por slide (o planner falhou e caiu no esqueleto genérico) não
         // há como conferir slide a slide: pular com aviso é melhor que acusar o deck inteiro.
         logger.warn('Cérebro ligado, mas o roteiro não distribuiu a copy por slide: checagem de texto pulada', { brandSlug: brand.slug });
       } else if (designerBrainOn && !stop.interruption) {
         ws.progress(sessionId, 83, 'Conferindo o texto com o aprovado...');
-        const corrigir = async (slide: { html: string; css?: string }, instruction: string): Promise<{ html: string; css?: string }> => {
-          await checkCancelled();
-          return editHtmlSlide(
-            async (systemInstruction, userPrompt) => {
-              const response = await generateWithRetry(ai, {
-                model: preferredModel,
-                contents: userPrompt,
-                config: { systemInstruction, responseMimeType: 'application/json', maxOutputTokens: 16384 },
-              }, preferredModel);
-              return response.text ?? '{}';
-            },
-            {
-              slide,
-              instruction,
-              brand: {
-                name: brand.name,
-                colors: brand.colors,
-                primaryFonts: brand.primaryFonts,
-                ownFonts,
-                guidelines: brand.guidelines ?? undefined,
-                // Com o cérebro ligado as camadas já estão no contexto; ele é a memória do projeto.
-                agentPrompt: brandContext,
-              },
-              width: design.width,
-              height: design.height,
-              isolate: true,
-            },
-            extractJsonObject,
-          );
-        };
         const resultado = await correctTextDivergences({
           approved: geradosDaCopia.map((item) => item.copy),
           slides: design.slides,
@@ -977,6 +1033,23 @@ async function runPipelineInner(
         design.slides = enquadrado.slides;
         if (enquadrado.framed > 0) {
           logger.info('Fotos enquadradas pelo assunto', { brandSlug: brand.slug, fotos: enquadrado.framed });
+        }
+      }
+
+      // Ao retomar após aprovação da Amostra de Estilo, preserva a capa aprovada na
+      // posição 0 na frente dos novos slides (2..N) antes de persistir/revisar.
+      if (params.resumeFromStyleProof) {
+        const coverRow = await prisma.slide.findFirst({ where: { postId, position: 0 } }).catch(() => null);
+        const cj = coverRow?.contentJson as Record<string, unknown> | null | undefined;
+        const coverFromDb = cj && typeof cj.html === 'string' && cj.html.trim()
+          ? ({ html: cj.html, css: typeof cj.css === 'string' ? cj.css : undefined } satisfies HtmlDesignSlide)
+          : undefined;
+        const sessionBeforeResume = await getSession(sessionId).catch(() => null);
+        const sessionFirstPage = sessionBeforeResume?.currentDesign?.[0] as { slides?: HtmlDesignSlide[] } | undefined;
+        const fallbackPage = currentPages[0] as { slides?: HtmlDesignSlide[] } | undefined;
+        const coverSlide = coverFromDb ?? sessionFirstPage?.slides?.[0] ?? fallbackPage?.slides?.[0];
+        if (coverSlide) {
+          design.slides = [coverSlide, ...design.slides];
         }
       }
 
@@ -1039,9 +1112,97 @@ async function runPipelineInner(
         // para não travar a entrega.
         try {
           reviewResult = await runHtmlReviewer(design, brandContext, reviewerBrief);
+          // Fail-safe interno do revisor (nada renderizou ou o modelo falhou): aprovado sem ninguém ver.
+          if (reviewResult.unavailable) reviewUnavailable = true;
         } catch (reviewErr) {
           logger.error('Reviewer HTML falhou; aprovando por segurança (fail-safe)', { error: (reviewErr as Error).message });
           reviewResult = { approved: true, score: 75, deviations: [], feedback: 'Revisão automática indisponível', correctionInstructions: undefined };
+          reviewUnavailable = true;
+        }
+
+        // Rodada de correção: o revisor reprovou → os slides com problema grave voltam ao artista
+        // uma vez, com a correção que ele mesmo escreveu, e o deck é revisado de novo vendo esses
+        // slides. Uma rodada só; o que seguir reprovado vai para a pessoa como rascunho.
+        if (config.reviewCorrectionRound && !reviewUnavailable && !reviewResult.approved && design.slides.length > 0) {
+          ws.progress(sessionId, 87, 'Corrigindo o que a revisão apontou...');
+          const textOffset = params.resumeFromStyleProof ? 1 : 0;
+          const confereTexto = designerBrainOn && !textoSemCopiaPorSlide;
+          const pesoTexto = (html: string, i: number): number => {
+            const issue = checkApprovedText([geradosDaCopia[i - textOffset]?.copy], [html], i)[0];
+            return issue ? (issue.missingCount ?? issue.missing.length) + (issue.extraCount ?? issue.extra.length) : 0;
+          };
+          const rodada = await runReviewCorrectionRound({
+            slides: design.slides,
+            review: reviewResult,
+            editSlide: (slide, instruction, i) => corrigir(slide, withScreenBrief(instruction, brief, i + 1)),
+            // A correção visual não pode estragar o texto aprovado que a conferência já acertou.
+            acceptEdit: (antes, depois, i) =>
+              !confereTexto || i < textOffset || pesoTexto(depois.html, i) <= pesoTexto(antes.html, i),
+            reReview: async (slides, mustSee) => {
+              await checkCancelled();
+              ws.progress(sessionId, 89, 'Revisando de novo...');
+              const segunda = await runHtmlReviewer({ ...design, slides }, brandContext, reviewerBrief, { mustSee });
+              // Aprovação "por segurança" não vale como veredito da correção: ninguém viu os slides novos.
+              if (segunda.unavailable) throw new Error('segunda revisão indisponível');
+              return segunda;
+            },
+            isFatal: (err) => (err as Error)?.message === 'Generation cancelled by user',
+          });
+          if (rodada.corrected.length > 0) {
+            design.slides = photoRuleOn
+              ? rodada.slides.map((slide, i) => (rodada.corrected.includes(i) ? { ...slide, html: normalizeEmptyPhotoSlots(slide.html) } : slide))
+              : rodada.slides;
+            reviewResult = rodada.review;
+            if (textIssuesLeft.length > 0 && confereTexto) {
+              textIssuesLeft = checkApprovedText(
+                geradosDaCopia.map((item) => item.copy),
+                design.slides.slice(textOffset).map((slide) => slide.html),
+                textOffset,
+              );
+            }
+            currentPages = await executeTool('set_design', { pages: [{ ...content, slides: design.slides }] }, sessionId, currentPages);
+            const lista = rodada.corrected.map((i) => i + 1).join(', ');
+            const desfecho = rodada.reReviewFailed
+              ? 'A segunda revisão não rodou, então a peça segue como reprovada.'
+              : `Na segunda revisão a nota foi ${reviewResult.score}/100${reviewResult.approved ? ' e a peça foi aprovada.' : '.'}`;
+            ws.token(
+              sessionId,
+              `\n\n*A revisão reprovou a primeira versão (nota ${rodada.firstScore}/100). Ajustei ${rodada.corrected.length > 1 ? 'os slides' : 'o slide'} ${lista} com base nela. ${desfecho}*\n`,
+            );
+          }
+          if (rodada.reverted) {
+            ws.token(
+              sessionId,
+              `\n\n*A revisão reprovou a primeira versão (nota ${rodada.firstScore}/100). Tentei ajustar ${rodada.attempted.length > 1 ? 'os slides' : 'o slide'} ${rodada.attempted.map((i) => i + 1).join(', ')}, mas a segunda revisão não melhorou, então mantive a primeira versão.*\n`,
+            );
+          }
+          logger.info('Rodada de correção do revisor', {
+            brandSlug: brand.slug,
+            notaInicial: rodada.firstScore,
+            // A primeira revisão some quando a segunda a substitui: fica aqui para comparar desvio a desvio.
+            desviosIniciais: rodada.firstDeviations.map((d) => `${d.slideIndex + 1}:${d.severity}`),
+            corrigidos: rodada.corrected.map((i) => i + 1),
+            desfeita: rodada.reverted,
+            notaFinal: reviewResult.score,
+            aprovado: reviewResult.approved,
+            segundaRevisaoFalhou: rodada.reReviewFailed,
+          });
+        }
+
+        // Conferência medida: o revisor vê uma amostra e dá uma nota; isto mede TODOS os slides no
+        // render (texto fora do slide, cortado, encostado, letra pequena). Não muda o veredito, para
+        // um falso alarme não reprovar a peça: soma os pontos à análise e avisa a pessoa.
+        try {
+          const medidos = measuredToDeviations(await measureDeck(design));
+          if (medidos.length > 0) {
+            reviewResult = { ...reviewResult, deviations: [...(reviewResult.deviations ?? []), ...medidos] };
+            if (reviewResult.approved) {
+              const linhas = medidos.map((d) => `- Slide ${d.slideIndex + 1}: ${d.description}`).join('\n');
+              ws.token(sessionId, `\n\n${measuredSummary(medidos)}\n${linhas}\n`);
+            }
+          }
+        } catch (measureErr) {
+          logger.warn('Conferência medida falhou; segue sem ela', { error: (measureErr as Error).message });
         }
 
         // O que o laço de correção não conseguiu resolver vira desvio do mesmo formato do reviewer:
@@ -1084,14 +1245,15 @@ async function runPipelineInner(
       }
 
       // Sem auto-regeneração: se o revisor não aprovou, mantemos ESTE design e
-      // mostramos a análise para o usuário decidir o próximo passo no chat.
+      // mostramos a análise para o usuário decidir o próximo passo no chat. A peça é
+      // salva como rascunho, com a reprovação na porta de final (ver o salvamento abaixo).
       if (reviewResult && !reviewResult.approved) {
         const deviationsText = (reviewResult.deviations ?? [])
-          .map((d) => `- [${d.severity}] Slide ${d.slideIndex + 1}: ${d.description}${d.fix ? ` → ${d.fix}` : ''}`)
+          .map((d) => `- [${d.severity}] ${d.slideIndex >= 0 ? `Slide ${d.slideIndex + 1}` : 'Geral'}: ${d.description}${d.fix ? ` → ${d.fix}` : ''}`)
           .join('\n');
         ws.token(
           sessionId,
-          `\n\n**Análise do revisor (score ${reviewResult.score}/100):** ${reviewResult.feedback}\n${deviationsText ? `\n${deviationsText}\n` : ''}\n*Mantive este design como está. Me diga se quer que eu ajuste algo específico ou refaça do zero.*\n`,
+          `\n\n**Análise do revisor (score ${reviewResult.score}/100):** ${reviewResult.feedback}\n${deviationsText ? `\n${deviationsText}\n` : ''}\n*Salvei este design como rascunho. Aprove para marcá-lo como pronto, ou me diga o que ajustar ou se prefere que eu refaça do zero.*\n`,
         );
       }
 
@@ -1106,6 +1268,7 @@ async function runPipelineInner(
         const linhas = [
           fora.length > 0 ? `**Texto da peça:** ${fora.join('; ')} e não ${guidance + withheld > 1 ? 'aparecem' : 'aparece'} na arte.` : '',
           copy.hasInReview ? '**Texto em revisão:** há texto marcado como "em revisão" na peça. Ela está diagramada como rascunho e não deve ser tratada como final até a aprovação.' : '',
+          ...copy.conflicts.map((c) => `**Conflito de versões:** ${formatTextConflict(c)}`),
         ].filter(Boolean);
         if (linhas.length > 0) ws.token(sessionId, `\n\n${linhas.join('\n\n')}\n`);
       }
@@ -1141,7 +1304,10 @@ ${aviso}
       }
 
     } catch (err) {
-      const isCancellation = err instanceof Error && err.message === 'Generation cancelled by user';
+      const isCancellation = err instanceof Error && (
+        err.message === 'Generation cancelled by user' ||
+        err.name === 'GenerationAbortedError'
+      );
       if (isCancellation) {
         logger.info('Geração interrompida pelo usuário durante o design/review', { sessionId, postId });
         await prisma.post.update({
@@ -1154,7 +1320,7 @@ ${aviso}
       logger.error('Erro na geração de design', {
         postId,
         slideCount,
-        model: config.models.artist,
+        model: artistModelFor(params.artistChoice),
         error: (err as Error).message,
         stack: (err as Error).stack,
       });
@@ -1181,8 +1347,20 @@ ${aviso}
   try {
     // currentPages[0] é o envelope html-design; persistimos ele + histórico de chat.
     const envelope = (currentPages[0] ?? {}) as unknown as Record<string, unknown>;
+    const defaultReelMotion = format === 'reel' && !envelope.motion
+      ? {
+          preset: 'kinetic',
+          transition: 'deck-spring',
+          speed: 'fast',
+          slideDurationSec: 3.5,
+          enableGestures: true,
+          enableParallax: true,
+          enableSvgDraw: true,
+        }
+      : undefined;
     const postContent = {
       ...envelope,
+      ...(defaultReelMotion ? { motion: defaultReelMotion } : {}),
       sessionId,
       chatHistory: session.messages
         .filter((m) => m.role === 'user' || m.role === 'assistant' || m.role === 'system')
@@ -1190,7 +1368,13 @@ ${aviso}
           role: m.role,
           content: m.content,
           timestamp: m.timestamp,
-          attachments: m.attachments?.map((a) => ({ name: a.name, mimeType: a.mimeType, dataBase64: a.dataBase64 })),
+          attachments: m.attachments?.map((a) => ({
+            name: a.name,
+            mimeType: a.mimeType,
+            ...(a.url ? { url: a.url } : {}),
+            ...(a.textContent ? { textContent: a.textContent } : {}),
+            ...(!a.url && !a.textContent && a.dataBase64 ? { dataBase64: a.dataBase64 } : {}),
+          })),
         })),
     };
 
@@ -1200,17 +1384,27 @@ ${aviso}
     delete contentToSave.slides;
 
     // Porta de "final" (§2, §4.1, §13): pendências objetivas e o que impede a entrega. É gravada pelo
-    // servidor; publicar e exportar a conferem. Só marcas com o cérebro ligado têm porta.
-    if (designerBrainOn) {
-      const overflowSlides = extractOverflowSlides(reviewResult?.deviations);
-      const gate = computeFinalGate({
-        hasInReview: copy?.hasInReview ?? false,
-        requestedCount,
-        generatedCount: Array.isArray(envelope.slides) ? envelope.slides.length : slideCount,
-        fontNotice: fontNoticeText,
-        brainPending,
-        overflowSlides,
-      });
+    // servidor; publicar e exportar a conferem. As pendências do cérebro só valem para marcas com o
+    // cérebro ligado; a reprovação do revisor vale para qualquer marca.
+    const reviewRejected = reviewResult !== null && !reviewResult.approved;
+    const reviewRejection = reviewRejected
+      ? reviewRejectionBlock(reviewResult?.score, reviewResult?.deviations ?? [])
+      : undefined;
+    const generatedCount = Array.isArray(envelope.slides) ? envelope.slides.length : slideCount;
+    if (designerBrainOn || reviewRejection || reviewUnavailable) {
+      const gate = computeFinalGate(designerBrainOn
+        ? {
+            hasInReview: copy?.hasInReview ?? false,
+            textConflicts: (copy?.conflicts ?? []).map(formatTextConflict),
+            requestedCount,
+            generatedCount,
+            fontNotice: fontNoticeText,
+            brainPending,
+            overflowSlides: extractOverflowSlides(reviewResult?.deviations),
+            reviewRejection,
+            reviewUnavailable,
+          }
+        : { hasInReview: false, generatedCount, reviewRejection, reviewUnavailable });
       if (gate.blocking.length > 0 || gate.notes.length > 0) {
         contentToSave.finalGate = gate;
         if (currentPages[0] && typeof currentPages[0] === 'object') {
@@ -1244,7 +1438,8 @@ ${aviso}
     await prisma.post.update({
       where: { id: postId },
       data: {
-        status: 'READY',
+        // Reprovada pelo revisor não é "Pronto": fica rascunho até a pessoa aprovar (review:approve).
+        status: reviewRejected ? 'DRAFT' : 'READY',
         content: contentToSave as Prisma.InputJsonValue,
       },
     });
@@ -1253,7 +1448,7 @@ ${aviso}
     await syncPostSlides(postId, postContent);
 
     // Atualiza memória de longo prazo da marca
-    const mem = await import('../lib/redis.js').then(m => m.getBrandMemory(session.brandSlug));
+    const mem = await getBrandMemory(session.brandSlug);
     await updateBrandMemory(session.brandSlug, {
       pastPresentations: [
         ...mem.pastPresentations,
@@ -1264,7 +1459,7 @@ ${aviso}
     // — não atrasa nem arrisca a resposta que o usuário já está vendo na tela).
     // Import dinâmico: queue.ts importa este módulo para o worker do pipeline,
     // um import estático aqui criaria ciclo.
-    import('../lib/queue.js')
+    import('../infra/queue.js')
       .then((m) => m.enqueueAssetCapture({ postId }))
       .catch((err) => logger.error('Falha ao enfileirar captura de assets', { postId, error: (err as Error).message }));
   } catch (err) {
@@ -1304,6 +1499,7 @@ ${aviso}
         allowFreeform: true,
         allowSkip: false,
         mode: session.reviewMode,
+        source: 'system',
       }
     });
   } else {
@@ -1311,18 +1507,15 @@ ${aviso}
       phase: 'done', 
       workerStatus: 'done',
       currentDesign: currentPages,
-      activeQuestion: {
-        id: randomUUID(),
-        kind: 'generic',
-        question: 'O que achou do resultado?',
-        options: [
-          { id: 'aprovado', label: 'Ficou ótimo!', description: 'Finalizar e manter assim' },
-          { id: 'reprovado', label: 'Quero mudar algo', description: 'Pedir ajustes e salvar na memória' }
-        ],
-        allowFreeform: true,
-        allowSkip: true,
-        mode: session.reviewMode,
-      }
+      // Peça pronta NÃO deixa pergunta ativa. Aqui era gravado um "O que achou do
+      // resultado?" que o `session:state` logo abaixo não levava: o cartão não aparecia
+      // ao terminar a geração e ficava guardado na sessão, para brotar na thread no
+      // primeiro `session:state` que o carregasse — toda reconexão automática de socket
+      // (troca de aba, oscilação de rede), em toda geração. Era uma das origens do
+      // "pop-up que volta". A decisão sobre o resultado já tem lugar próprio: o aviso
+      // "Pronto"/"Revisar" (NotificationCard, com Aprovar e Refazer) e o próprio chat.
+      // Regra 1 de docs/features/06_modo_guiado_pergunta_ativa.md.
+      activeQuestion: null,
     });
   }
   const finalSession = await getSession(sessionId);
@@ -1333,6 +1526,10 @@ ${aviso}
       currentDesign: finalSession.currentDesign,
       workerStatus: finalSession.workerStatus,
       reviewMode: finalSession.reviewMode,
+      // O estado que a tela recebe é o estado que o servidor tem. Sem este campo a
+      // pergunta da Amostra de Estilo (acima) ficava só no Redis e só aparecia numa
+      // reconexão — a mesma omissão já corrigida no bundle de imagens, mais acima.
+      activeQuestion: finalSession.activeQuestion ?? null,
     });
   }
 

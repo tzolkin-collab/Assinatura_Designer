@@ -1,6 +1,6 @@
 // O app REAL (app.ts), sem MCP_ENABLED: nenhuma rota do conector pode existir. Fica em
 // arquivo próprio porque importar o app inteiro é pesado e não precisa pesar nos demais.
-import '../client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
+import '../helpers/client'; // mocka prisma e redis do processo de teste (precisa vir antes do resto)
 import { describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { app as realApp } from '../../app';

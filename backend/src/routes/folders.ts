@@ -1,5 +1,5 @@
 import { Router, Response, NextFunction } from 'express';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
 import { createError } from '../middleware/errorHandler.js';
 import { AuthRequest } from '../middleware/auth.js';
 import {
@@ -10,7 +10,7 @@ import {
   type BrandRequest,
 } from '../middleware/brandAccess.js';
 import { z } from 'zod';
-import { parseBody } from '../lib/validate.js';
+import { parseBody } from '../infra/validate.js';
 
 export const foldersRouter = Router();
 

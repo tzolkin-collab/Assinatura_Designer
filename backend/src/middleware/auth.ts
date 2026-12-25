@@ -1,8 +1,8 @@
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { config } from '../config.js';
+import { verifyAuthToken } from '../auth/jwt.js';
 import { createError } from './errorHandler.js';
-import { enrichAiContext } from '../lib/aiContext.js';
+import { enrichAiContext } from '../ai/aiContext.js';
 import { authenticatePreviewRequest, isPreviewToken, type PreviewRequestInfo } from './previewSession.js';
 
 export interface AuthRequest extends Request {
@@ -28,7 +28,7 @@ export const requireAuth = (req: AuthRequest, res: Response, next: NextFunction)
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, config.jwtSecret) as { userId: string; role: string };
+    const decoded = verifyAuthToken(token);
 
     req.user = decoded;
     enrichAiContext({ userId: decoded.userId }); // log e teto de IA sabem de quem é

@@ -1,15 +1,19 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Search, Plus, Loader2, X, Trash2, Edit3, Lock, Check, TriangleAlert } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
+import { useAuth } from '@/hooks';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import ConfirmDeleteBrandModal from '@/components/shared/ConfirmDeleteBrandModal';
+import Modal from '@/components/ui/Modal';
+import { showToast } from '@/components/ui/AppFeedbackProvider';
 import styles from './galeria.module.css';
-import { api } from '@/lib/api';
-import NewCollabModal from '@/components/Collab/NewCollabModal';
+import { api } from '@/lib/api/client';
+import NewCollabModal from '@/components/collab/NewCollabModal';
 
 interface Brand {
   id: string;
@@ -59,28 +63,32 @@ function BrandCover({ brand, locked }: { brand: Brand; locked?: boolean }) {
 }
 
 export default function GaleriaPage() {
+  const { user: authUser } = useAuth();
+  const isAdmin = authUser?.role === 'ADMIN';
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [brands, setBrands] = useState<Brand[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
 
   // Aviso de "caiu aqui porque a marca não existe/você não tem acesso" —
   // useBrandPermissions redireciona pra cá com ?erro=marca-invalida em vez de
-  // deixar a página da marca presa numa tela quebrada. Lido uma vez do query
-  // param (não precisa reagir a mudanças) e a URL é limpa em seguida, senão
-  // um refresh da página repetiria o aviso indefinidamente.
-  const [erroMarcaInvalida, setErroMarcaInvalida] = useState(false);
+  // deixar a página da marca presa numa tela quebrada. Lido uma vez na inicialização
+  // e a URL é limpa em seguida.
+  const [erroMarcaInvalida, setErroMarcaInvalida] = useState(
+    () => searchParams?.get('erro') === 'marca-invalida',
+  );
   useEffect(() => {
-    if (searchParams?.get('erro') === 'marca-invalida') {
-      setErroMarcaInvalida(true);
+    if (erroMarcaInvalida) {
       router.replace('/galeria');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [erroMarcaInvalida, router]);
   
   // Filtros
   const [filterMode, setFilterMode] = useState<'my' | 'discover'>('my');
+  const [brandsState, setBrandsState] = useState<{ mode: 'my' | 'discover' | null; items: Brand[] }>({
+    mode: null,
+    items: [],
+  });
+  const [reloadTick, setReloadTick] = useState(0);
   const [requestingAccessSlug, setRequestingAccessSlug] = useState<string | null>(null);
 
   // Apagar marca
@@ -97,18 +105,35 @@ export default function GaleriaPage() {
   // Novo desdobramento a partir de um projeto-base (o formulário é o NewCollabModal)
   const [collabParent, setCollabParent] = useState<Brand | null>(null);
 
-  const loadBrands = () => {
-    setLoading(true);
-    const endpoint = filterMode === 'my' ? '/brands' : '/brands/discover';
-    api.get<Brand[]>(endpoint)
-      .then((data) => setBrands(data ?? []))
-      .catch(() => setBrands([]))
-      .finally(() => setLoading(false));
-  };
-
   useEffect(() => {
-    loadBrands();
-  }, [filterMode]);
+    let cancelled = false;
+    const endpoint = filterMode === 'my' ? '/brands' : '/brands/discover';
+    api
+      .get<Brand[]>(endpoint)
+      .then((data) => {
+        if (!cancelled) {
+          setBrandsState({ mode: filterMode, items: data ?? [] });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBrandsState({ mode: filterMode, items: [] });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filterMode, reloadTick]);
+
+  const loading = brandsState.mode !== filterMode;
+  const brands = brandsState.items;
+  const setBrands: React.Dispatch<React.SetStateAction<Brand[]>> = (updater) => {
+    setBrandsState((prev) => ({
+      ...prev,
+      items: typeof updater === 'function' ? updater(prev.items) : updater,
+    }));
+  };
+  const loadBrands = () => setReloadTick((n) => n + 1);
 
   const filtered = brands.filter((b) =>
     b.name.toLowerCase().includes(search.toLowerCase())
@@ -127,7 +152,7 @@ export default function GaleriaPage() {
 
   const groups: { [ownerName: string]: Brand[] } = {};
   topLevel.forEach((brand) => {
-    const ownerName = brand.user?.name || 'Sem Proprietário';
+    const ownerName = brand.user?.name || 'Sem responsável';
     if (!groups[ownerName]) {
       groups[ownerName] = [];
     }
@@ -168,11 +193,11 @@ export default function GaleriaPage() {
     setRequestingAccessSlug(brandSlug);
     try {
       await api.post(`/brands/${brandSlug}/request-access`, {});
-      alert('Solicitação de acesso enviada com sucesso!');
+      showToast('Solicitação de acesso enviada com sucesso!', 'success');
       loadBrands();
     } catch (err) {
       console.error(err);
-      alert('Não foi possível enviar a solicitação.');
+      showToast('Não foi possível enviar a solicitação.', 'error');
     } finally {
       setRequestingAccessSlug(null);
     }
@@ -200,13 +225,13 @@ export default function GaleriaPage() {
   return (
     <div>
       <PageHeader
-        title="Marcas"
-        description="Entre numa marca para criar e publicar. Os desdobramentos herdam a identidade do projeto-base."
+        title="Projetos"
+        description="Cada projeto tem a sua identidade; os desdobramentos herdam a do projeto-base."
         actions={
           <Link href="/onboarding">
             <Button size="sm">
               <Plus size={16} />
-              Novo Projeto
+              Novo projeto
             </Button>
           </Link>
         }
@@ -234,30 +259,33 @@ export default function GaleriaPage() {
         </div>
       )}
 
-      {/* Busca e escopo */}
+      {/* Search & Filters */}
       <div className={styles.toolbar}>
         <div className={styles.searchWrapper}>
           <Input
-            placeholder="Buscar marcas..."
+            placeholder="Buscar projeto"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             icon={<Search size={16} />}
           />
         </div>
-        <div className={styles.seg} role="group" aria-label="Escopo">
-          <button type="button" className={`${styles.segBtn} ${filterMode === 'my' ? styles.segBtnOn : ''}`} aria-pressed={filterMode === 'my'} onClick={() => setFilterMode('my')}>
-            Meus projetos
-          </button>
-          <button type="button" className={`${styles.segBtn} ${filterMode === 'discover' ? styles.segBtnOn : ''}`} aria-pressed={filterMode === 'discover'} onClick={() => setFilterMode('discover')}>
-            Descobrir
-          </button>
-        </div>
+        {/* Projeto é privado por padrão: só o administrador do sistema vê os que não são dele. */}
+        {isAdmin && (
+          <div className={styles.seg} role="group" aria-label="Escopo">
+            <button type="button" className={`${styles.segBtn} ${filterMode === 'my' ? styles.segBtnOn : ''}`} aria-pressed={filterMode === 'my'} onClick={() => setFilterMode('my')}>
+              Meus projetos
+            </button>
+            <button type="button" className={`${styles.segBtn} ${filterMode === 'discover' ? styles.segBtnOn : ''}`} aria-pressed={filterMode === 'discover'} onClick={() => setFilterMode('discover')}>
+              Outros projetos
+            </button>
+          </div>
+        )}
       </div>
 
       {loading ? (
         <div className={styles.loadingState}>
           <Loader2 className={styles.spinner} />
-          <p>Carregando projetos...</p>
+          <p>Carregando projetos…</p>
         </div>
       ) : (
         <>
@@ -305,7 +333,7 @@ export default function GaleriaPage() {
                                 onClick={() => handleRequestAccess(brand.slug)}
                                 disabled={requestingAccessSlug === brand.slug}
                               >
-                                {requestingAccessSlug === brand.slug ? 'Enviando...' : 'Solicitar acesso'}
+                                {requestingAccessSlug === brand.slug ? 'Enviando...' : 'Pedir acesso'}
                               </button>
                             )}
                           </div>
@@ -337,7 +365,7 @@ export default function GaleriaPage() {
                           type="button"
                           className={styles.cardEditBtn}
                           onClick={(e) => { e.preventDefault(); openEditModal(brand); }}
-                          title="Editar marca"
+                          title="Editar projeto"
                           aria-label={`Editar ${brand.name}`}
                         >
                           <Edit3 size={13} />
@@ -348,7 +376,7 @@ export default function GaleriaPage() {
                           type="button"
                           className={styles.cardDeleteBtn}
                           onClick={(e) => { e.preventDefault(); setDeleteTarget(brand); }}
-                          title="Apagar marca"
+                          title="Apagar projeto"
                           aria-label={`Apagar ${brand.name}`}
                         >
                           <Trash2 size={13} />
@@ -367,8 +395,8 @@ export default function GaleriaPage() {
                 {search 
                   ? `Nenhum projeto encontrado para "${search}"` 
                   : filterMode === 'my' 
-                    ? 'Nenhum projeto criado ainda.' 
-                    : 'Todos os projetos do sistema já pertencem ao seu perfil.'
+                    ? 'Você ainda não participa de nenhum projeto. Crie um, ou peça um convite a quem cuida do projeto.'
+                    : 'Você já participa de todos os projetos.'
                 }
               </p>
             </div>
@@ -390,65 +418,35 @@ export default function GaleriaPage() {
 
       {/* Apagar Marca Modal */}
       {deleteTarget && (
-        <div className={styles.modalOverlay} onClick={closeDeleteModal}>
-          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-            <div className={styles.modalHeader}>
-              <h2 className={styles.modalTitle}>Apagar marca</h2>
-              <button className={styles.modalClose} onClick={closeDeleteModal}>
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className={styles.deleteWarning}>
-              <p>
-                Esta ação é <strong>irreversível</strong>. Todos os posts, pastas e
-                configurações de <strong>{deleteTarget.name}</strong> serão apagados permanentemente.
-              </p>
-              <p className={styles.deleteConfirmLabel}>
-                Digite <strong>{deleteTarget.name}</strong> para confirmar:
-              </p>
-              <input
-                className={styles.formInput}
-                value={deleteConfirm}
-                onChange={(e) => setDeleteConfirm(e.target.value)}
-                placeholder={deleteTarget.name}
-                autoFocus
-                onKeyDown={(e) => e.key === 'Enter' && handleDeleteBrand()}
-              />
-            </div>
-
-            <div className={styles.modalActions}>
-              <Button type="button" variant="secondary" size="sm" onClick={closeDeleteModal} disabled={deleting}>
-                Cancelar
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={deleteConfirm !== deleteTarget.name || deleting}
-                onClick={handleDeleteBrand}
-                style={{ backgroundColor: '#ef4444', borderColor: '#ef4444' }}
-              >
-                {deleting ? 'Apagando...' : 'Apagar marca'}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDeleteBrandModal
+          brandName={deleteTarget.name}
+          confirmText={deleteConfirm}
+          onConfirmTextChange={setDeleteConfirm}
+          deleting={deleting}
+          onClose={closeDeleteModal}
+          onConfirm={() => void handleDeleteBrand()}
+        />
       )}
 
-      {/* Editar Marca Modal */}
+      {/* Editar projeto Modal */}
       {editTarget && (
-        <div className={styles.modalOverlay} onClick={closeEditModal}>
-          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+        <Modal
+          onClose={closeEditModal}
+          disableClose={savingEdit}
+          ariaLabelledBy="edit-brand-modal-title"
+          overlayClassName={styles.modalOverlay}
+          contentClassName={styles.modal}
+        >
             <div className={styles.modalHeader}>
-              <h2 className={styles.modalTitle}>Editar Marca</h2>
-              <button className={styles.modalClose} onClick={closeEditModal}>
+              <h2 id="edit-brand-modal-title" className={styles.modalTitle}>Editar projeto</h2>
+              <button type="button" className={styles.modalClose} onClick={closeEditModal} aria-label="Fechar">
                 <X size={18} />
               </button>
             </div>
 
             <form onSubmit={handleEditBrand} className={styles.modalForm}>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Nome da marca</label>
+                <label className={styles.formLabel}>Nome do projeto</label>
                 <input
                   className={styles.formInput}
                   value={editName}
@@ -477,12 +475,11 @@ export default function GaleriaPage() {
                   Cancelar
                 </Button>
                 <Button type="submit" size="sm" disabled={savingEdit || !editName.trim()}>
-                  {savingEdit ? 'Salvando...' : 'Salvar Alterações'}
+                  {savingEdit ? 'Salvando...' : 'Salvar alterações'}
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

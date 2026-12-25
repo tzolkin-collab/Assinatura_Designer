@@ -1,6 +1,11 @@
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { BrandMode, McpScope } from './config.js';
-import { CALL_LOG_MAX_ENTRIES, TTL } from './auth/constants.js';
+import {
+  CALL_LOG_MAX_ENTRIES,
+  CALL_LOG_MAX_PER_BRAND_USER,
+  REUSE_LEEWAY_SEC,
+  TTL,
+} from './auth/constants.js';
 
 /**
  * Armazenamento do OAuth do conector MCP.
@@ -85,6 +90,12 @@ export interface RefreshTokenRecord {
   clientId: string;
 }
 
+export interface RefreshLeewayEntry {
+  iv: string;
+  tag: string;
+  data: string;
+}
+
 /**
  * Sessão de navegador somente leitura (`designer.preview`). Três registros, todos pelo HASH do segredo:
  *  - código de entrada (uso único, ~60 s): vai na URL que a ferramenta devolve;
@@ -162,6 +173,8 @@ export interface McpOAuthStore {
   saveRefreshToken(tokenHash: string, record: RefreshTokenRecord): Promise<void>;
   getRefreshToken(tokenHash: string): Promise<RefreshTokenRecord | undefined>;
   consumeRefreshToken(tokenHash: string): Promise<ConsumeResult<RefreshTokenRecord>>;
+  saveRefreshLeeway(tokenHash: string, entry: RefreshLeewayEntry): Promise<void>;
+  getRefreshLeeway(tokenHash: string): Promise<RefreshLeewayEntry | undefined>;
 
   // ── Sessão de navegador somente leitura (designer.preview) ──
   savePreviewCode(codeHash: string, record: PreviewCodeRecord, ttlSec: number): Promise<void>;
@@ -249,7 +262,10 @@ const key = {
   access: (h: string) => `${P}at:${h}`,
   refresh: (h: string) => `${P}rt:${h}`,
   refreshUsed: (h: string) => `${P}rt-used:${h}`,
+  refreshLeeway: (h: string) => `${P}rt-leeway:${h}`,
   calls: (scopeKey: string) => `${P}calls:${scopeKey}`,
+  callsBrandUser: (scopeKey: string, userId: string) => `${P}calls:${scopeKey}:u:${userId}`,
+  callsBrandUsers: (scopeKey: string) => `${P}calls-users:${scopeKey}`,
   previewCode: (h: string) => `${P}pvc:${h}`,
   previewSession: (h: string) => `${P}pvs:${h}`,
   previewPointer: (familyId: string) => `${P}pvp:${familyId}`,
@@ -292,12 +308,12 @@ export class RedisMcpStore implements McpOAuthStore, McpCallLog {
 
   async saveClient(client: OAuthClientInformationFull, maxClients: number): Promise<'ok' | 'limit'> {
     // Índice com score = validade (ms): purgar o vencido antes de contar mantém o teto
-    // honesto sem depender de Lua. A checagem não é atômica com o ZADD — sob corrida
-    // o teto pode estourar por alguns; é um teto de higiene, não de segurança.
+    // honesto sem depender de Lua. Clientes novos ainda sem token nascem com TTL curto
+    // (`TTL.clientUnused` = 24h) e são promovidos a `TTL.client` (180d) em `touchClient`.
     await this.redis.zremrangebyscore(key.clientIndex, '-inf', this.now());
     if ((await this.redis.zcard(key.clientIndex)) >= maxClients) return 'limit';
-    await this.redis.zadd(key.clientIndex, this.now() + TTL.client * 1000, client.client_id);
-    await this.redis.set(key.client(client.client_id), JSON.stringify(client), 'EX', TTL.client);
+    await this.redis.zadd(key.clientIndex, this.now() + TTL.clientUnused * 1000, client.client_id);
+    await this.redis.set(key.client(client.client_id), JSON.stringify(client), 'EX', TTL.clientUnused);
     return 'ok';
   }
 
@@ -427,6 +443,14 @@ export class RedisMcpStore implements McpOAuthStore, McpCallLog {
     return usedBy ? { status: 'reused', familyId: usedBy } : { status: 'missing' };
   }
 
+  async saveRefreshLeeway(tokenHash: string, entry: RefreshLeewayEntry): Promise<void> {
+    await this.redis.set(key.refreshLeeway(tokenHash), JSON.stringify(entry), 'EX', REUSE_LEEWAY_SEC);
+  }
+
+  async getRefreshLeeway(tokenHash: string): Promise<RefreshLeewayEntry | undefined> {
+    return parse<RefreshLeewayEntry>(await this.redis.get(key.refreshLeeway(tokenHash)));
+  }
+
   // ── Sessão de navegador somente leitura ──
 
   async savePreviewCode(codeHash: string, record: PreviewCodeRecord, ttlSec: number): Promise<void> {
@@ -468,6 +492,17 @@ export class RedisMcpStore implements McpOAuthStore, McpCallLog {
   // ── Registro de chamadas ──
 
   async appendCall(scopeKey: string, event: McpCallEvent): Promise<void> {
+    if (!scopeKey.startsWith('user:') && event.userId) {
+      const k = key.callsBrandUser(scopeKey, event.userId);
+      const usersKey = key.callsBrandUsers(scopeKey);
+      await this.redis.lpush(k, JSON.stringify(event));
+      await this.redis.ltrim(k, 0, CALL_LOG_MAX_PER_BRAND_USER - 1);
+      await this.redis.expire(k, TTL.callLog);
+      await this.redis.sadd(usersKey, event.userId);
+      await this.redis.expire(usersKey, TTL.callLog);
+      return;
+    }
+
     const k = key.calls(scopeKey);
     await this.redis.lpush(k, JSON.stringify(event));
     await this.redis.ltrim(k, 0, CALL_LOG_MAX_ENTRIES - 1);
@@ -475,7 +510,27 @@ export class RedisMcpStore implements McpOAuthStore, McpCallLog {
   }
 
   async listCalls(scopeKey: string, limit = 100): Promise<McpCallEvent[]> {
-    const raw = await this.redis.lrange(key.calls(scopeKey), 0, Math.max(0, limit - 1));
+    const capped = Math.max(0, limit);
+    if (capped === 0) return [];
+
+    if (!scopeKey.startsWith('user:')) {
+      const users = await this.redis.smembers(key.callsBrandUsers(scopeKey));
+      if (users.length > 0) {
+        const perUserLists = await Promise.all(
+          users.map(async (uid) => {
+            const raw = await this.redis.lrange(key.callsBrandUser(scopeKey, uid), 0, capped - 1);
+            return raw.map((r) => parse<McpCallEvent>(r)).filter((e): e is McpCallEvent => !!e);
+          }),
+        );
+        const legacyRaw = await this.redis.lrange(key.calls(scopeKey), 0, capped - 1);
+        const legacy = legacyRaw.map((r) => parse<McpCallEvent>(r)).filter((e): e is McpCallEvent => !!e);
+        const merged = [...perUserLists.flat(), ...legacy];
+        merged.sort((a, b) => (b.ts > a.ts ? 1 : b.ts < a.ts ? -1 : 0));
+        return merged.slice(0, capped);
+      }
+    }
+
+    const raw = await this.redis.lrange(key.calls(scopeKey), 0, capped - 1);
     return raw.map((r) => parse<McpCallEvent>(r)).filter((e): e is McpCallEvent => !!e);
   }
 }
