@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { resolveBrandContext } from '../../lib/brandContext.js';
-import { resolveCanvasSize } from '../../lib/canvasSize.js';
-import { resolveFontRefs, type FontFaceRef } from '../../lib/customFonts.js';
-import { checkApprovedText, loadBrainLayers, textIssuesToDeviations } from '../../lib/designerBrain/index.js';
-import { HtmlDesignValidationError, normalizeFontFamilies, validateHtmlDesign } from '../../lib/htmlDesign.js';
-import prisma from '../../lib/prisma.js';
-import { normalizeEmptyPhotoSlots } from '../../lib/photoSlot.js';
-import { syncPostSlides } from '../../lib/postHelper.js';
-import { snapshotPost } from '../../lib/postVersions.js';
+import { resolveBrandContext } from '../../brand/brandContext.js';
+import { resolveCanvasSize, resolvePostType } from '../../design/canvasSize.js';
+import { resolveFontRefs, type FontFaceRef } from '../../brand/customFonts.js';
+import { checkApprovedText, loadBrainLayers, textIssuesToDeviations } from '../../designerBrain/index.js';
+import { HtmlDesignValidationError, normalizeFontFamilies, validateHtmlDesign } from '../../design/htmlDesign.js';
+import prisma from '../../infra/prisma.js';
+import { normalizeEmptyPhotoSlots } from '../../design/photoSlot.js';
+import { syncPostSlides } from '../../design/postHelper.js';
+import { snapshotPost } from '../../design/postVersions.js';
 import { WRITE_SCOPE } from '../config.js';
-import { editorUrl, summarizeIssues } from './designs.js';
+import { editorUrl, loadMutableDesign, summarizeIssues } from './designs.js';
 import { ToolUserError, type McpToolDefinition } from './types.js';
 
 /** Tetos de entrada: o HTML vem de um agente externo, e o servidor renderiza e guarda tudo. */
@@ -33,7 +33,10 @@ const slideSchema = z.object({
 const inputSchema = {
   brandSlug: z.string().trim().min(1).max(100).describe('Slug da marca, de list_brands.'),
   name: z.string().trim().min(1).max(255).optional().describe('Nome da peça. Padrão: o primeiro título aprovado.'),
-  format: z.enum(['presentation', 'carousel']).default('presentation'),
+  format: z
+    .enum(['presentation', 'carousel', 'ebook'])
+    .default('presentation')
+    .describe('"ebook" salva um e-book / material A4 vertical (1240x1754): cada item de slides é uma página.'),
   aspectRatio: z.enum(['1:1', '4:5', '3:4', '9:16', '16:9']).optional().describe('Só carousel. Padrão 1:1.'),
   slides: z.array(slideSchema).min(1).max(MAX_SLIDES),
   fonts: z
@@ -109,24 +112,9 @@ export const savePresentationTool: McpToolDefinition<typeof inputSchema, typeof 
     // por resolveBrandGrants para o escopo de escrita; a marca é sempre a do grant, nunca a da peça.
     let existing: { id: string; content: unknown } | null = null;
     if (args.postId) {
-      const row = await prisma.post.findFirst({
-        where: { id: args.postId, brandId: grant.id },
-        select: { id: true, type: true, content: true },
-      });
-      const owner = (row?.content as { mcp?: { userId?: string } } | null)?.mcp?.userId;
-      const ownedByUser = owner === ctx.userId;
-      // Fora do caso "criei eu", o agente só reescreve o que sabe desenhar: decks e carrosséis.
-      const editableType = row?.type === 'PRESENTATION' || row?.type === 'CAROUSEL';
-      if (!row || !(ownedByUser || (ctx.canEditAll && editableType))) {
-        throw new ToolUserError(
-          ctx.canEditAll
-            ? 'Peça não encontrada nesta marca, ou não é uma apresentação/carrossel.'
-            : 'Peça não encontrada, ou não foi criada por você nesta conexão.',
-          'post_unavailable',
-        );
-      }
-      existing = row;
+      existing = await loadMutableDesign(ctx, args.postId);
     }
+    const keptLive = (existing?.content as { live?: unknown } | null | undefined)?.live;
 
     // ── Validação e sanitização (a mesma do pipeline) ────────────────────────────────────────────
     let validated;
@@ -196,6 +184,8 @@ export const savePresentationTool: McpToolDefinition<typeof inputSchema, typeof 
       ...stored,
       // Procedência: quem criou (para a atualização e para o usuário saber que veio de um agente).
       mcp: { userId: ctx.userId, clientId: ctx.clientId, familyId: ctx.familyId, savedAt: new Date().toISOString() },
+      // O roteiro ao vivo (set_live_motion) não vem neste corpo: refazer o deck não pode apagá-lo calado.
+      ...(keptLive ? { live: keptLive } : {}),
     };
 
     // Peça com divergência de texto não é entrega: fica em rascunho até uma chamada limpa.
@@ -223,7 +213,7 @@ export const savePresentationTool: McpToolDefinition<typeof inputSchema, typeof 
           id: postId,
           brandId: grant.id,
           name,
-          type: format === 'presentation' ? 'PRESENTATION' : 'CAROUSEL',
+          type: resolvePostType(format),
           status,
           createdById: ctx.userId,
           content: content as unknown as Prisma.InputJsonValue,
@@ -257,6 +247,9 @@ export const savePresentationTool: McpToolDefinition<typeof inputSchema, typeof 
           : `Texto: ${issues.length} divergência(s). Corrija e chame save_presentation de novo com este postId.\n${summarizeIssues(issues)}`
         : '',
       ...warnings.map((w) => `Aviso: ${w}`),
+      keptLive
+        ? 'O roteiro ao vivo da peça foi mantido. Se mudou classes ou a ordem dos slides, grave de novo com set_live_motion (ele aponta seletor que não acha nada).'
+        : '',
     ]
       .filter(Boolean)
       .join('\n');

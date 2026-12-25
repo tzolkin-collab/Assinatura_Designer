@@ -1,6 +1,7 @@
 import type { BrandRole } from '@prisma/client';
 import type { z } from 'zod';
 import type { McpScope } from '../config.js';
+import type { PreviewService } from '../preview.js';
 
 /**
  * Contrato de uma ferramenta MCP do Designer.
@@ -32,6 +33,8 @@ export interface McpCallContext {
   brand?: BrandGrant;
   /** Origem do frontend, para links de preview/editor. */
   frontendOrigin?: string;
+  /** Sessão de navegador somente leitura (start/end_frontend_session). Ausente = recurso não montado. */
+  preview?: PreviewService;
 }
 
 /** Anotações que o ChatGPT usa para decidir quando pedir confirmação ao usuário. */
@@ -47,6 +50,8 @@ export interface ToolOutput {
   text: string;
   /** Dados estruturados; precisam casar com o `outputSchema` da ferramenta. */
   structured: Record<string, unknown>;
+  /** Imagens para o modelo VER (ex.: o slide renderizado). Vão como blocos `image` depois do texto. */
+  images?: Array<{ data: string; mimeType: 'image/png' | 'image/jpeg' }>;
 }
 
 /** Erro "esperado" do domínio: a mensagem é segura para o modelo/usuário ver. */

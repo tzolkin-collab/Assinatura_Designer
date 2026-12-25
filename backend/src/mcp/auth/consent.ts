@@ -1,14 +1,16 @@
 import { Router, type NextFunction, type Response } from 'express';
 import { z } from 'zod';
-import prisma from '../../lib/prisma.js';
-import { logger } from '../../lib/logger.js';
-import { parseBody } from '../../lib/validate.js';
+import prisma from '../../infra/prisma.js';
+import { logger } from '../../infra/logger.js';
+import { parseBody } from '../../infra/validate.js';
 import { createError } from '../../middleware/errorHandler.js';
 import type { AuthRequest } from '../../middleware/auth.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
 import {
   isMcpScope,
   normalizeScopes,
+  BRAND_SCOPE,
+  PREVIEW_SCOPE,
   ROLES_FOR_SCOPE,
   WRITE_SCOPE,
   type McpConfig,
@@ -19,6 +21,7 @@ import { TTL } from './constants.js';
 import { escapeHtml, randomSecret, sha256Hex } from './crypto.js';
 import type { DesignerOAuthProvider } from './provider.js';
 import type { McpLimits } from '../limits.js';
+import type { PreviewService } from '../preview.js';
 
 /**
  * Consentimento do usuário e gestão das conexões — a API que a tela do frontend usa.
@@ -54,6 +57,8 @@ interface ConsentDeps {
   config: McpConfig;
   provider: DesignerOAuthProvider;
   limits: McpLimits;
+  /** Para encerrar a sessão de navegador do agente quando a conexão é revogada. */
+  preview?: PreviewService;
   now?: () => number;
 }
 
@@ -162,7 +167,11 @@ export function createConsentRouter(deps: ConsentDeps): Router {
 
         // ── approve ──
         // Escopos: por padrão o que o cliente pediu; o usuário pode reduzir, nunca ampliar.
-        let granted: McpScope[] = pending.scopes;
+        // `designer.preview` (sessão de navegador) é DESLIGADO por padrão: só entra quando quem decide o lista em `scopes`.
+        // `designer.brand` (alterar a ficha da marca) também vem desligado, pelo mesmo motivo.
+        // Sem lista, vale o que o cliente pediu MENOS o preview e a ficha (um cliente sem `scope` pede tudo, e isso não pode ligá-los).
+        let granted: McpScope[] = pending.scopes.filter((s) => s !== PREVIEW_SCOPE && s !== BRAND_SCOPE);
+        if (granted.length === 0) throw createError(400, 'Selecione ao menos um escopo.', 'MCP_BAD_SCOPE');
         if (body.scopes) {
           const wanted = body.scopes.filter(isMcpScope);
           // Decisão do dono do produto (usuário): a tela de consentimento deixa liberar qualquer escopo
@@ -192,9 +201,10 @@ export function createConsentRouter(deps: ConsentDeps): Router {
         if (!allBrands && memberships.length !== slugs.length) {
           throw createError(403, 'Você não tem acesso a uma das marcas selecionadas.', 'MCP_BRAND_FORBIDDEN');
         }
-        // Vale para escrita (EDITOR+) e leitura (qualquer membro): o conector nunca
-        // concede mais do que o papel do usuário na marca já concede no app.
-        const needed = granted.includes(WRITE_SCOPE) ? ROLES_FOR_SCOPE[WRITE_SCOPE] : ROLES_FOR_SCOPE['designer.read'];
+        // Vale para escrita (EDITOR+), alteração de ficha (`designer.brand`) e leitura (qualquer membro):
+        // o conector nunca concede mais do que o papel do usuário na marca já concede no app.
+        const requiresEditor = granted.some((s) => !ROLES_FOR_SCOPE[s].includes('VIEWER'));
+        const needed = requiresEditor ? ROLES_FOR_SCOPE[WRITE_SCOPE] : ROLES_FOR_SCOPE['designer.read'];
         if (allBrands) {
           // No modo "todas" cada chamada filtra pelo papel de agora; aqui só exigimos que sirva para algo.
           if (!memberships.some((m) => needed.includes(m.role))) {
@@ -288,9 +298,19 @@ export function createConsentRouter(deps: ConsentDeps): Router {
 
   router.delete('/connections/:familyId', async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-      const revoked = await provider.revokeFamilyOfUser(req.params.familyId as string, req.user!.userId);
+      const familyId = req.params.familyId as string;
+      const userId = req.user!.userId;
+      const family = await store.getFamily(familyId);
+      const revoked = await provider.revokeFamilyOfUser(familyId, userId);
       // Conexão inexistente e conexão de outro usuário respondem igual.
       if (!revoked) throw createError(404, 'Conexão não encontrada.', 'MCP_CONNECTION_NOT_FOUND');
+      // Revogar encerra a sessão de navegador aberta por esta conexão. Mesmo que isto falhe, a sessão já morreu:
+      // `PreviewService.authenticate` exige a família viva a cada requisição.
+      try {
+        await deps.preview?.endForFamily(familyId, { userId, clientId: family?.clientId ?? '' }, 'revoked');
+      } catch (err) {
+        logger.warn('mcp.preview_end_failed', { error: err instanceof Error ? err.message : String(err) });
+      }
       res.json({ data: { revoked: true } });
     } catch (error) {
       next(error);

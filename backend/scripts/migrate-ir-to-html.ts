@@ -9,9 +9,9 @@
 // Um PostVersion é snapshotado antes de cada migração: o caminho de volta existe.
 
 import { config } from '../src/config.js';
-import prisma from '../src/lib/prisma.js';
-import { mergeSlidesIntoPost, persistPostContent } from '../src/lib/postHelper.js';
-import { snapshotPost } from '../src/lib/postVersions.js';
+import prisma from '../src/infra/prisma.js';
+import { mergeSlidesIntoPost, persistPostContent } from '../src/design/postHelper.js';
+import { snapshotPost } from '../src/design/postVersions.js';
 import { compileSlide } from '../src/lib/designIR/compiler.js';
 import type { SlideNode } from '../src/lib/designIR/types.js';
 

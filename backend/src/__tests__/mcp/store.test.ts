@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryRedis } from '../../mcp/memoryRedis';
 import { RedisMcpStore, type AuthCodeRecord, type GrantFamily } from '../../mcp/store';
-import { CALL_LOG_MAX_ENTRIES, TTL } from '../../mcp/auth/constants';
+import { CALL_LOG_MAX_ENTRIES, CALL_LOG_MAX_PER_BRAND_USER, TTL } from '../../mcp/auth/constants';
 
 function createClock(start = Date.now()) {
   let current = start;
@@ -145,19 +145,22 @@ describe('tokens de acesso', () => {
 describe('clientes (DCR)', () => {
   const client = (id: string) => ({ client_id: id, redirect_uris: [code.redirectUri] });
 
-  it('respeita o teto e libera vaga quando um cliente expira', async () => {
+  it('cliente não utilizado expira em 24h e libera vaga no teto', async () => {
     expect(await store.saveClient(client('c1'), 2)).toBe('ok');
     expect(await store.saveClient(client('c2'), 2)).toBe('ok');
     expect(await store.saveClient(client('c3'), 2)).toBe('limit');
-    clock.advance((TTL.client + 1) * 1000);
+    clock.advance((TTL.clientUnused + 1) * 1000);
+    expect(await store.getClient('c1')).toBeUndefined();
     expect(await store.saveClient(client('c3'), 2)).toBe('ok');
   });
 
-  it('touchClient renova a validade', async () => {
+  it('touchClient promove cliente para TTL de 180d e renova a validade', async () => {
     await store.saveClient(client('c1'), 5);
-    clock.advance((TTL.client - 10) * 1000);
+    clock.advance((TTL.clientUnused - 10) * 1000);
     await store.touchClient('c1');
-    clock.advance(20 * 1000);
+    clock.advance(20 * 1000); // passou de 24h, mas continua vivo por 180d
+    expect(await store.getClient('c1')).toBeDefined();
+    clock.advance((TTL.client - 30) * 1000);
     expect(await store.getClient('c1')).toBeDefined();
   });
 
@@ -168,14 +171,41 @@ describe('clientes (DCR)', () => {
 });
 
 describe('registro de chamadas', () => {
-  it('guarda o mais novo primeiro e corta em ~500 (LTRIM)', async () => {
+  it('escopo de usuário guarda o mais novo primeiro e corta em 500 (LTRIM)', async () => {
     for (let i = 0; i < CALL_LOG_MAX_ENTRIES + 25; i++) {
-      await store.appendCall('brand-a', { ts: String(i), userId: 'u', clientId: 'c', tool: 't', ok: true, durationMs: i });
+      await store.appendCall('user:u', { ts: String(i), userId: 'u', clientId: 'c', tool: 't', ok: true, durationMs: i });
+    }
+    const all = await store.listCalls('user:u', 10_000);
+    expect(all).toHaveLength(CALL_LOG_MAX_ENTRIES);
+    expect(all[0].ts).toBe(String(CALL_LOG_MAX_ENTRIES + 24));
+    expect(all[all.length - 1].ts).toBe('25');
+  });
+
+  it('na marca, isola a cota de logs por usuário (u1 inundando não expulsa u2)', async () => {
+    await store.appendCall('brand-a', {
+      ts: '2026-12-01T10:00:00.000Z',
+      userId: 'u2',
+      clientId: 'c',
+      tool: 'create_design',
+      ok: true,
+      durationMs: 5,
+    });
+    for (let i = 0; i < CALL_LOG_MAX_PER_BRAND_USER + 30; i++) {
+      const sec = String(i % 60).padStart(2, '0');
+      const min = String(Math.floor(i / 60)).padStart(2, '0');
+      await store.appendCall('brand-a', {
+        ts: `2026-12-01T11:${min}:${sec}.000Z`,
+        userId: 'u1',
+        clientId: 'c',
+        tool: 'list_brands',
+        ok: true,
+        durationMs: i,
+      });
     }
     const all = await store.listCalls('brand-a', 10_000);
-    expect(all).toHaveLength(CALL_LOG_MAX_ENTRIES);
-    expect(all[0].ts).toBe(String(CALL_LOG_MAX_ENTRIES + 24)); // o mais recente
-    expect(all[all.length - 1].ts).toBe('25'); // os 25 mais antigos saíram
+    // 200 de u1 + 1 de u2 mantido intacto
+    expect(all).toHaveLength(CALL_LOG_MAX_PER_BRAND_USER + 1);
+    expect(all.some((e) => e.userId === 'u2' && e.tool === 'create_design')).toBe(true);
   });
 
   it('listas de marcas diferentes não se misturam', async () => {

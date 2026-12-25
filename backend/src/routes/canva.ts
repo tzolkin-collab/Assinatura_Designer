@@ -1,6 +1,7 @@
 import { Router, Response, NextFunction } from 'express';
 import { config } from '../config.js';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
+import { buildRedirectUri, getFrontendUrl } from '../infra/url.js';
 import { createError } from '../middleware/errorHandler.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rateLimit.js';
@@ -13,9 +14,10 @@ import {
   getCanvaUser,
   getDesign,
   canvaFetch,
-} from '../lib/canvaClient.js';
-import { encryptToken } from '../lib/tokenCrypto.js';
-import { isStateFresh } from '../lib/connectorOAuth.js';
+} from '../integrations/canvaClient.js';
+import { encryptToken } from '../infra/tokenCrypto.js';
+import { isStateFresh } from '../integrations/connectorOAuth.js';
+import { logger } from '../infra/logger.js';
 
 // O Canva é conector do DESIGNER (por usuário), como o Asana e o Drive: é a pessoa
 // que edita a arte, então a exportação cai na conta Canva DELA. Antes isto era
@@ -28,59 +30,46 @@ export const canvaRouter = Router();
 // `state` (gerado por nós e conferido no banco), não o JWT.
 export const canvaPublicRouter = Router();
 
-function getFrontendUrl(): string {
-  const corsOrigins = config.corsOrigin.split(',').map((s) => s.trim()).filter(Boolean);
-  return corsOrigins[0] || 'http://localhost:3000';
-}
-
 function getCanvaRedirectUri(req: AuthRequest): string {
-  if (process.env.CANVA_REDIRECT_URI) {
-    return process.env.CANVA_REDIRECT_URI;
-  }
-  const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
-  const host = (req.headers['x-forwarded-host'] as string) || req.get('host');
-  return `${proto}://${host}/api/canva/callback`;
+  return buildRedirectUri(req, '/api/canva/callback', process.env.CANVA_REDIRECT_URI || undefined);
 }
 
 // ── GET /api/canva/auth-url ──
 // Gera a URL de autorização do Canva e guarda PKCE verifier + state no usuário.
 // Rate limit de 10/min por IP evita spam do início do OAuth.
-canvaRouter.get('/auth-url', async (req: AuthRequest, res: Response, next: NextFunction) => {
-  try {
-    await rateLimit({ windowSec: 60, max: 10, keyPrefix: 'canva-auth-url' })(req, res, async (err) => {
-      if (err) return next(err);
-      try {
-        const userId = req.user?.userId;
-        if (!userId) throw createError(401, 'Não autenticado');
+canvaRouter.get(
+  '/auth-url',
+  rateLimit({ windowSec: 60, max: 10, keyPrefix: 'canva-auth-url' }),
+  async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+      const userId = req.user?.userId;
+      if (!userId) throw createError(401, 'Não autenticado');
 
-        if (!config.canvaClientId || !config.canvaClientSecret) {
-          throw createError(500, 'Canva API credentials are not configured');
-        }
-
-        const codeVerifier = generateCodeVerifier();
-        const codeChallenge = generateCodeChallenge(codeVerifier);
-        const state = generateOAuthState();
-
-        await prisma.user.update({
-          where: { id: userId },
-          data: {
-            canvaCodeVerifier: codeVerifier,
-            canvaOauthState: state,
-            canvaOauthStateAt: new Date(),
-          },
-        });
-
-        const redirectUri = getCanvaRedirectUri(req);
-        const authUrl = buildAuthorizationUrl(codeChallenge, state, redirectUri);
-        res.json({ data: { authUrl, state } });
-      } catch (innerError) {
-        next(innerError);
+      if (!config.canvaClientId || !config.canvaClientSecret) {
+        throw createError(500, 'Canva API credentials are not configured');
       }
-    });
-  } catch (error) {
-    next(error);
-  }
-});
+
+      const codeVerifier = generateCodeVerifier();
+      const codeChallenge = generateCodeChallenge(codeVerifier);
+      const state = generateOAuthState();
+
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          canvaCodeVerifier: codeVerifier,
+          canvaOauthState: state,
+          canvaOauthStateAt: new Date(),
+        },
+      });
+
+      const redirectUri = getCanvaRedirectUri(req);
+      const authUrl = buildAuthorizationUrl(codeChallenge, state, redirectUri);
+      res.json({ data: { authUrl, state } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 // ── GET /api/canva/callback ──
 // OAuth callback — troca o authorization code pelos tokens e grava no usuário.
@@ -141,8 +130,11 @@ canvaPublicRouter.get('/callback', async (req: AuthRequest, res: Response, next:
           data: { canvaUserId: profile.id as string },
         });
       }
-    } catch {
-      console.warn('[Canva] Failed to fetch user profile after OAuth');
+    } catch (err) {
+      logger.warn('[Canva] Falha ao buscar perfil do usuário após OAuth', {
+        userId: user.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
 
     // Volta para a tela global de integrações do designer.

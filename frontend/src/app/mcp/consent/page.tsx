@@ -3,10 +3,12 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { getApiErrorMessage } from '@/lib/api';
+import { getApiErrorMessage } from '@/lib/api/client';
 import {
+  BRAND_SCOPE,
   EDIT_ALL_SCOPE,
   EXPORT_SCOPE,
+  PREVIEW_SCOPE,
   READ_SCOPE,
   WRITE_SCOPE,
   formatRemaining,
@@ -14,7 +16,7 @@ import {
   plainText,
   roleLabel,
   type ConsentRequest,
-} from '@/lib/mcp';
+} from '@/lib/navigation/mcp';
 import Button from '@/components/ui/Button';
 import styles from './consent.module.css';
 
@@ -29,13 +31,15 @@ function ConsentContent() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [access, setAccess] = useState<Access>('read');
   const [allowExport, setAllowExport] = useState(false);
+  // Desligado por padrão: só liga se a pessoa marcar.
+  const [allowPreview, setAllowPreview] = useState(false);
+  const [allowBrand, setAllowBrand] = useState(false);
   const [allBrands, setAllBrands] = useState(false);
   const [sending, setSending] = useState<'approve' | 'deny' | null>(null);
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (!requestId) {
-      setState('gone');
       return;
     }
     let alive = true;
@@ -65,6 +69,8 @@ function ConsentContent() {
     };
   }, [requestId]);
 
+  const effectiveState = !requestId ? 'gone' : state;
+
   // Quem decide é o usuário: as opções de escrita aparecem mesmo que o agente tenha pedido só leitura
   // (alguns, como o Claude ao conectar por URL, pedem só leitura). `asked*` só alimenta o aviso.
   const askedWrite = Boolean(data?.scopes.includes(WRITE_SCOPE) || data?.scopes.includes(EDIT_ALL_SCOPE));
@@ -81,14 +87,15 @@ function ConsentContent() {
     });
   }, [data, writing]);
 
-  // Trocar para "ver e salvar" desmarca as marcas em que a pessoa não pode escrever.
-  useEffect(() => {
-    if (!writing || !data) return;
-    setSelected((prev) => {
-      const next = new Set([...prev].filter((slug) => data.brands.find((b) => b.slug === slug)?.canWrite));
-      return next.size === prev.size ? prev : next;
-    });
-  }, [writing, data]);
+  const selectAccess = (nextAccess: Access) => {
+    setAccess(nextAccess);
+    if (nextAccess !== 'read' && data) {
+      setSelected((prev) => {
+        const next = new Set([...prev].filter((slug) => data.brands.find((b) => b.slug === slug)?.canWrite));
+        return next.size === prev.size ? prev : next;
+      });
+    }
+  };
 
   const toggle = (slug: string) =>
     setSelected((prev) => {
@@ -105,7 +112,7 @@ function ConsentContent() {
     try {
       const accessScope =
         access === 'edit_all' && wantsEditAll ? EDIT_ALL_SCOPE : access !== 'read' && wantsWrite ? WRITE_SCOPE : READ_SCOPE;
-      const scopes = decision === 'approve' ? [accessScope, ...(allowExport ? [EXPORT_SCOPE] : [])] : undefined;
+      const scopes = decision === 'approve' ? [accessScope, ...(allowExport ? [EXPORT_SCOPE] : []), ...(allowPreview ? [PREVIEW_SCOPE] : []), ...(allowBrand ? [BRAND_SCOPE] : [])] : undefined;
       const { redirectUrl } = await mcpApi.decideConsent(requestId, {
         decision,
         ...(decision === 'approve'
@@ -122,7 +129,7 @@ function ConsentContent() {
     }
   };
 
-  if (state === 'loading') {
+  if (effectiveState === 'loading') {
     return (
       <main className={styles.page}>
         <p className={styles.muted}>Carregando o pedido…</p>
@@ -130,13 +137,13 @@ function ConsentContent() {
     );
   }
 
-  if (state === 'gone' || state === 'error' || !data) {
+  if (effectiveState === 'gone' || effectiveState === 'error' || !data) {
     return (
       <main className={styles.page}>
         <div className={styles.column}>
-          <h1 className={styles.title}>{state === 'error' ? 'Não foi possível abrir o pedido' : 'Este pedido não vale mais'}</h1>
+          <h1 className={styles.title}>{effectiveState === 'error' ? 'Não foi possível abrir o pedido' : 'Este pedido não vale mais'}</h1>
           <p className={styles.lead}>
-            {state === 'error'
+            {effectiveState === 'error'
               ? error
               : 'Ele expirou, já foi usado ou o link está incompleto. Volte ao agente e peça a conexão de novo.'}
           </p>
@@ -241,7 +248,7 @@ function ConsentContent() {
             </p>
           )}
           <label className={styles.option}>
-            <input type="radio" name="access" checked={access === 'read'} onChange={() => setAccess('read')} />
+            <input type="radio" name="access" checked={access === 'read'} onChange={() => selectAccess('read')} />
             <span className={styles.optionText}>
               <span>Só ver</span>
               <span className={styles.optionHint}>Lê o kit da marca e as peças existentes.</span>
@@ -249,7 +256,7 @@ function ConsentContent() {
           </label>
           {wantsWrite && (
             <label className={styles.option}>
-              <input type="radio" name="access" checked={access === 'write'} onChange={() => setAccess('write')} />
+              <input type="radio" name="access" checked={access === 'write'} onChange={() => selectAccess('write')} />
               <span className={styles.optionText}>
                 <span>Ver e salvar peças</span>
                 <span className={styles.optionHint}>
@@ -261,7 +268,7 @@ function ConsentContent() {
           )}
           {wantsEditAll && (
             <label className={styles.option}>
-              <input type="radio" name="access" checked={access === 'edit_all'} onChange={() => setAccess('edit_all')} />
+              <input type="radio" name="access" checked={access === 'edit_all'} onChange={() => selectAccess('edit_all')} />
               <span className={styles.optionText}>
                 <span>Ver e editar todas as peças</span>
                 <span className={styles.optionHint}>
@@ -284,6 +291,36 @@ function ConsentContent() {
                 O agente pode gerar PDF, imagens, PPTX ou HTML de uma peça e receber um link para baixar, e enviar a peça
                 para o Canva (só em marcas onde você é editor ou mais). É à parte de ver e salvar: sem isto, ele não exporta.
                 Há um limite de pedidos por minuto.
+              </span>
+            </span>
+          </label>
+        </fieldset>
+
+        <fieldset className={styles.group}>
+          <legend>Cérebro da IA</legend>
+          <label className={styles.option}>
+            <input type="checkbox" checked={allowBrand} onChange={(e) => setAllowBrand(e.target.checked)} />
+            <span className={styles.optionText}>
+              <span>Permitir que o agente altere o Cérebro da IA das marcas</span>
+              <span className={styles.optionHint}>
+                O agente pode mudar a ficha da marca (essência, paleta, fontes, logos, regras). Isso vale para TODAS as peças
+                futuras. A ficha anterior volta junto na resposta, então dá para desfazer. Só vale onde você é editor,
+                administrador ou dono. Vem desligado: marque só se quiser.
+              </span>
+            </span>
+          </label>
+        </fieldset>
+
+        <fieldset className={styles.group}>
+          <legend>Navegador (somente leitura)</legend>
+          <label className={styles.option}>
+            <input type="checkbox" checked={allowPreview} onChange={(e) => setAllowPreview(e.target.checked)} />
+            <span className={styles.optionText}>
+              <span>Permitir que o agente abra o Designer num navegador, só para ver</span>
+              <span className={styles.optionHint}>
+                O agente recebe um link de uso único e vê o editor e a galeria das marcas marcadas acima, sem senha. Não
+                edita, não exporta e não apaga nada. A sessão acaba sozinha em 2 horas, ou antes se ele a encerrar ou se
+                você revogar a conexão. Vem desligado: marque só se quiser.
               </span>
             </span>
           </label>

@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Biblioteca de terceiros já minificada, servida como está para o player ao vivo.
+    "public/live-deck/*.min.js",
   ]),
 ]);
 

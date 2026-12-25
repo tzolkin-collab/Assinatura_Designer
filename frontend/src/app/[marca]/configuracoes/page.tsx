@@ -2,21 +2,12 @@
 
 import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { ArrowLeft, ChevronRight, Trash2, X } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
-import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import ConfirmDeleteBrandModal from '@/components/shared/ConfirmDeleteBrandModal';
 import styles from './configuracoes.module.css';
-import { api } from '@/lib/api';
-import { BRAND_SETTINGS } from '@/lib/navigation';
-
-const CONFIG_SECTIONS = BRAND_SETTINGS.map((section) => ({
-  key: section.key,
-  label: section.label,
-  description: section.description,
-  icon: <section.icon size={20} />,
-}));
+import { api } from '@/lib/api/client';
 
 export default function ConfiguracoesPage() {
   const params = useParams();
@@ -47,56 +38,26 @@ export default function ConfiguracoesPage() {
 
   return (
     <div>
-      <Link href={`/${params.marca}/galeria`} className={styles.backLink}>
-        <ArrowLeft size={16} />
-        Voltar para galeria
-      </Link>
-
       <PageHeader
-        title="Configurações do Projeto"
-        description={`Gerencie as configurações internas de "${marca}".`}
+        title="Geral do projeto"
+        description="Nome, endereço e exclusão. Cérebro, Identidade visual e Fotos e arquivos ficam no menu do projeto."
       />
 
-      <div className={styles.infoRow}>
-        <div className={styles.infoItem}>
-          <span className={styles.infoLabel}>Slug</span>
-          <code className={styles.infoValue}>{params.marca}</code>
+      <dl className={styles.facts}>
+        <div className={styles.factRow}>
+          <dt>Endereço</dt>
+          <dd><code>/{params.marca}</code></dd>
         </div>
-        <div className={styles.infoItem}>
-          <span className={styles.infoLabel}>Projeto</span>
-          <span className={styles.infoValue}>{marca}</span>
-        </div>
-      </div>
-
-      <div className={styles.sections}>
-        {CONFIG_SECTIONS.map((section) => (
-          <Link
-            key={section.key}
-            href={`/${params.marca}/configuracoes/${section.key}`}
-            className={styles.sectionLink}
-          >
-            <Card variant="section" hover padding="md" style={{ height: '100%' }}>
-              <div className={styles.sectionRow}>
-                <div className={styles.sectionIcon}>{section.icon}</div>
-                <div className={styles.sectionText}>
-                  <h3 className={styles.sectionTitle}>{section.label}</h3>
-                  <p className={styles.sectionDesc}>{section.description}</p>
-                </div>
-                <ChevronRight size={16} className={styles.sectionArrow} />
-              </div>
-            </Card>
-          </Link>
-        ))}
-      </div>
+      </dl>
 
       <div className={styles.dangerZone}>
-        <h3 className={styles.dangerTitle}>Zona de Perigo</h3>
+        <h3 className={styles.dangerTitle}>Zona de perigo</h3>
         <div className={styles.dangerRow}>
           <div>
             <p className={styles.dangerLabel}>Apagar marca</p>
             <p className={styles.dangerDesc}>Remove permanentemente a marca e todo o seu conteúdo.</p>
           </div>
-          <Button size="sm" onClick={() => setShowDeleteModal(true)} style={{ backgroundColor: 'transparent', borderColor: '#ef4444', color: '#ef4444' }}>
+          <Button size="sm" onClick={() => setShowDeleteModal(true)} style={{ backgroundColor: 'transparent', borderColor: 'var(--color-error)', color: 'var(--color-error)' }}>
             <Trash2 size={14} />
             Apagar marca
           </Button>
@@ -104,47 +65,14 @@ export default function ConfiguracoesPage() {
       </div>
 
       {showDeleteModal && (
-        <div className={styles.modalOverlay} onClick={closeModal}>
-          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-            <div className={styles.modalHeader}>
-              <h2 className={styles.modalTitle}>Apagar marca</h2>
-              <button className={styles.modalClose} onClick={closeModal}>
-                <X size={18} />
-              </button>
-            </div>
-            <div className={styles.deleteWarning}>
-              <p>
-                Esta ação é <strong>irreversível</strong>. Todos os posts, pastas e
-                configurações de <strong>{marca}</strong> serão apagados permanentemente.
-              </p>
-              <p className={styles.deleteConfirmLabel}>
-                Digite <strong>{marca}</strong> para confirmar:
-              </p>
-              <input
-                className={styles.deleteInput}
-                value={deleteConfirm}
-                onChange={(e) => setDeleteConfirm(e.target.value)}
-                placeholder={marca}
-                autoFocus
-                onKeyDown={(e) => e.key === 'Enter' && handleDeleteBrand()}
-              />
-            </div>
-            <div className={styles.modalActions}>
-              <Button type="button" variant="secondary" size="sm" onClick={closeModal} disabled={deleting}>
-                Cancelar
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={deleteConfirm !== marca || deleting}
-                onClick={handleDeleteBrand}
-                style={{ backgroundColor: '#ef4444', borderColor: '#ef4444' }}
-              >
-                {deleting ? 'Apagando...' : 'Apagar marca'}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDeleteBrandModal
+          brandName={marca}
+          confirmText={deleteConfirm}
+          onConfirmTextChange={setDeleteConfirm}
+          deleting={deleting}
+          onClose={closeModal}
+          onConfirm={() => void handleDeleteBrand()}
+        />
       )}
     </div>
   );

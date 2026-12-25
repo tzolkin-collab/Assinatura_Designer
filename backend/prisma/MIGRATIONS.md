@@ -61,3 +61,50 @@ a mudança no `schema.prisma` e rodar `npm run db:generate`.
 Separar de vez: dar ao app da Gabriela um banco próprio, ou mover as tabelas dele
 para um schema Postgres dedicado (ex: `gabriela.diagnostic_responses`) com `multiSchema`,
 deixando o Prisma deste projeto só no `public`.
+
+## Deploy sem migrations no startup das réplicas
+
+O `Dockerfile` **não** executa mais `prisma migrate deploy` no `CMD` da API/Worker.
+Quando houver migrations novas, rode uma única etapa de pré-deploy antes de subir
+os containers novos:
+
+```bash
+pnpm run db:migrate
+```
+
+Motivo: se várias réplicas (API + workers) subirem ao mesmo tempo executando `migrate deploy`
+em paralelo, disputam advisory lock e podem derrubar o healthcheck na partida.
+
+## Runbook de separação LGPD (`Gabriela-apresentação`)
+
+Para encerrar o compartilhamento do schema `public` com o app `Gabriela-apresentação`:
+
+1. **Snapshot prévio de segurança:**
+   ```bash
+   pg_dump "$DATABASE_URL" --format=custom --file="backup_pre_split_$(date +%Y%m%d_%H%M).dump"
+   ```
+2. **Exportar apenas as tabelas da Gabriela:**
+   ```bash
+   pg_dump "$DATABASE_URL" \
+     -t diagnostic_responses \
+     -t data_deletion_requests \
+     --format=custom \
+     --file="gabriela_tables.dump"
+   ```
+3. **Criar banco dedicado e restaurar as tabelas:**
+   ```bash
+   pg_restore --dbname="$GABRIELA_DATABASE_URL" --no-owner --no-privileges gabriela_tables.dump
+   ```
+4. **Virar a chave no app `Gabriela-apresentação`**, validar leitura/escrita e testar uma consulta real em `diagnostic_responses` e `data_deletion_requests`.
+5. **Somente após confirmar estabilidade em produção**, arquivar outro dump e remover as duas tabelas antigas do banco `assinatura_designer`:
+   ```sql
+   DROP TABLE IF EXISTS public.diagnostic_responses;
+   DROP TABLE IF EXISTS public.data_deletion_requests;
+   ```
+6. **Validar no Designer:** `cd backend && pnpm run db:status` deve listar todas as migrations aplicadas sem tabelas alheias no schema `public`.
+
+## Checklist de backup diário automático
+
+- Agendar backup diário automático do Postgres gerenciado (Easypanel / Postgres) com retenção mínima de 14–30 dias.
+- Copiar os dumps ou snapshots para bucket externo (ex.: Cloudflare R2 dedicado a backups com acesso restrito).
+- Testar a restauração (`pg_restore`) em banco temporário pelo menos 1 vez por mês e validar contagem de linhas das tabelas críticas (`User`, `Brand`, `Post`, `Slide`, `Asset`).

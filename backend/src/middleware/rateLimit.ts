@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
-import { redis } from '../lib/redis.js';
+import { redis } from '../infra/redis.js';
 import { createError } from './errorHandler.js';
 import type { AuthRequest } from './auth.js';
 
@@ -13,6 +13,15 @@ export interface RateLimitPolicy {
   keyPrefix: string;
 }
 
+const RATE_LIMIT_LUA = `
+local c = redis.call('INCR', KEYS[1])
+if c == 1 or redis.call('TTL', KEYS[1]) == -1 then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+local t = redis.call('TTL', KEYS[1])
+return {c, t}
+`;
+
 /**
  * Consome UMA unidade do balde `ratelimit:<prefixo>:<identidade>` e diz se ainda cabe. É o miolo do middleware
  * abaixo, exposto para quem não passa por rota HTTP (ferramentas MCP) dividir o MESMO balde — o orçamento de
@@ -25,12 +34,33 @@ export async function consumeRateLimit(
 ): Promise<{ allowed: boolean; retryAfterSec: number }> {
   try {
     const key = `ratelimit:${policy.keyPrefix}:${identity}`;
+    const redisWithEval = redis as unknown as {
+      eval?: (script: string, numkeys: number, ...args: (string | number)[]) => Promise<unknown>;
+    };
+
+    if (typeof redisWithEval.eval === 'function') {
+      const res = await redisWithEval.eval(RATE_LIMIT_LUA, 1, key, policy.windowSec);
+      if (Array.isArray(res) && res.length >= 2) {
+        const count = Number(res[0]) || 0;
+        const ttl = Number(res[1]) || 0;
+        if (count > policy.max) {
+          return { allowed: false, retryAfterSec: ttl > 0 ? ttl : policy.windowSec };
+        }
+        return { allowed: true, retryAfterSec: 0 };
+      }
+    }
+
     const count = await redis.incr(key);
     if (count === 1) {
       await redis.expire(key, policy.windowSec);
     }
     if (count > policy.max) {
-      const ttl = await redis.ttl(key);
+      let ttl = await redis.ttl(key);
+      // Cura chave órfã sem TTL caso INCR e EXPIRE tenham se separado numa queda.
+      if (ttl === -1) {
+        await redis.expire(key, policy.windowSec);
+        ttl = policy.windowSec;
+      }
       return { allowed: false, retryAfterSec: ttl > 0 ? ttl : policy.windowSec };
     }
     return { allowed: true, retryAfterSec: 0 };
@@ -43,36 +73,13 @@ export function rateLimit(opts: { windowSec: number; max: number; keyPrefix: str
   const { windowSec, max, keyPrefix, keyBy = 'ip' } = opts;
 
   return async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      // `keyBy: 'user'` é para rotas que já passaram por requireAuth (todas as que usam
-      // isto hoje: login/registro são por IP mesmo, mas as de sanitização de SVG abaixo
-      // precisam identificar a CONTA — o recurso que protegem, o pool de worker_threads
-      // de svgSanitize.ts, é compartilhado pelo PROCESSO inteiro, e o ataque catalogado é
-      // "uma conta manda muita coisa de uma vez", não brute-force anônimo. IP sozinho
-      // erraria o alvo dos dois lados: várias contas atrás do mesmo NAT/proxy corporativo
-      // dividiriam o mesmo balde (throttle injusto para quem não abusou), e nada impede a
-      // MESMA conta de continuar mandando do mesmo IP (não é o IP que precisa ser freado).
-      // Cai para IP se por algum motivo `req.user` não estiver populado (não deveria
-      // acontecer nas rotas atuais, todas atrás de requireAuth antes deste middleware) —
-      // melhor um balde por IP do que juntar todo mundo sem conta num balde só.
-      const userId = keyBy === 'user' ? (req as AuthRequest).user?.userId : undefined;
-      const identity = userId ?? `ip:${(req.ip || req.socket.remoteAddress || 'unknown').toString()}`;
-      const key = `ratelimit:${keyPrefix}:${identity}`;
-
-      const count = await redis.incr(key);
-      if (count === 1) {
-        await redis.expire(key, windowSec);
-      }
-
-      if (count > max) {
-        const ttl = await redis.ttl(key);
-        res.setHeader('Retry-After', String(ttl > 0 ? ttl : windowSec));
-        return next(createError(429, 'Muitas tentativas. Tente novamente em instantes.'));
-      }
-
-      next();
-    } catch {
-      next();
+    const userId = keyBy === 'user' ? (req as AuthRequest).user?.userId : undefined;
+    const identity = userId ?? `ip:${(req.ip || req.socket.remoteAddress || 'unknown').toString()}`;
+    const result = await consumeRateLimit({ windowSec, max, keyPrefix }, identity);
+    if (!result.allowed) {
+      res.setHeader('Retry-After', String(result.retryAfterSec));
+      return next(createError(429, 'Muitas tentativas. Tente novamente em instantes.'));
     }
+    next();
   };
 }

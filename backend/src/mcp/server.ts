@@ -4,14 +4,15 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { InsufficientScopeError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import { logger } from '../lib/logger.js';
-import { enrichAiContext } from '../lib/aiContext.js';
+import { logger } from '../infra/logger.js';
+import { enrichAiContext } from '../ai/aiContext.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import type { AuthRequest } from '../middleware/auth.js';
 import { MCP_SCOPES, READ_SCOPE, type McpConfig } from './config.js';
 import { createOriginGuard, isAllowedOrigin } from './auth/origin.js';
 import type { DesignerOAuthProvider } from './auth/provider.js';
 import type { McpLimits } from './limits.js';
+import type { PreviewService } from './preview.js';
 import type { McpCallLog } from './store.js';
 import { MCP_TOOLS } from './tools/index.js';
 import { registerTools, toolScopeIndex } from './tools/registry.js';
@@ -31,15 +32,38 @@ import type { McpToolDefinition } from './tools/types.js';
  * sessão não há o que escutar nem encerrar, e a spec permite 405 para GET.
  */
 
-const SERVER_INSTRUCTIONS =
-  'Designer IA: estúdio de design de apresentações e carrosséis, onde VOCÊ é o diretor de arte e o artista. ' +
-  'Fluxo: (1) list_brands para descobrir o slug da marca; (2) get_designer_brief com o slug: devolve as regras ' +
-  'da marca, o contrato do HTML, fontes, paleta, logo e os arquivos de imagem reais que você pode usar; ' +
-  '(3) escreva cada slide em HTML/CSS seguindo o brief e envie com save_presentation, junto do texto aprovado ' +
-  'de cada slide; (4) leia as verificações devolvidas (texto, estrutura) e, se houver problema, corrija e envie ' +
-  'de novo com o postId. O texto aprovado vale literalmente: nunca invente, troque nem resuma palavras. ' +
-  'Nunca gere pessoas nem fotos: onde faltar foto real, deixe a área reservada. ' +
-  'list_designs e get_design leem o que já existe. O usuário acompanha o resultado no link do editor.';
+export const SERVER_INSTRUCTIONS = [
+  'Designer IA: estúdio de design de apresentações, carrosséis e stories, onde VOCÊ é o diretor de arte e o artista. ' +
+    'As ferramentas guardam, conferem e entregam; o desenho é seu. O usuário acompanha tudo no link do editor.',
+  'DUAS REGRAS ACIMA DE TUDO: o texto aprovado vale literalmente (nunca invente, troque, resuma nem acrescente palavra) ' +
+    'e nunca se gera pessoa nem foto (onde faltar foto real, fica a área reservada).',
+  'CRIAR UMA PEÇA, nesta ordem:',
+  '1. list_brands: descubra o slug do projeto.',
+  '2. get_designer_brief: regras da marca, contrato do HTML, fontes, paleta, logo, arquivos reais e as REFERÊNCIAS visuais ' +
+    '(as primeiras vêm como imagem). Olhe as referências antes de desenhar: elas mostram a linguagem que o usuário já aprovou. ' +
+    'São para ver, nunca para colocar num slide.',
+  '3. save_presentation: escreva cada slide em HTML/CSS seguindo o brief e envie com o texto aprovado de cada slide. ' +
+    'Leia as verificações devolvidas e corrija.',
+  '4. render_slides: VEJA o que você fez. Salvar sem erro não quer dizer que ficou bom. Corrija com update_slide ' +
+    '(um slide) ou save_presentation com o postId (vários) e renderize de novo até não sobrar problema.',
+  '5. Fotos: get_photo_slots mostra os espaços reservados; list_assets lista as fotos reais; set_slide_photo coloca a foto. ' +
+    'Passe `position` (ex.: "50% 20%") quando souber onde está o rosto ou o assunto: sem isso a foto fica centralizada. ' +
+    'Se o usuário entregar uma foto na conversa, guarde com upload_asset antes de usar.',
+  '6. Movimento, só quando pedirem apresentação ao vivo ou vídeo: set_live_motion, depois de ler o HTML com get_design.',
+  '7. Entrega: export_file (PDF, PNG, PPTX) e get_export_status; export_to_canva quando o usuário quiser continuar no Canva.',
+  'MEXER NUMA PEÇA QUE JÁ EXISTE: list_designs e get_design leem; create_version ANTES de qualquer alteração grande ' +
+    '(é o ponto de volta); update_slide para ajuste pontual; restore_version se o usuário preferir como estava. ' +
+    'Não refaça a peça inteira para atender um pedido de um slide.',
+  'REFERÊNCIAS: quando o usuário mostrar uma peça como exemplo do que quer, guarde com upload_asset e `reference: true`; ' +
+    'ela passa a vir no brief. Referência não é foto de slide.',
+  'SE O CANVA TAMBÉM ESTIVER CONECTADO NESTA CONVERSA: a peça da marca nasce AQUI, porque é aqui que estão as regras, ' +
+    'as fontes próprias, o texto aprovado e as fotos reais; ao Canva ela vai pronta, por export_to_canva. Use o Canva para ' +
+    'o que é dele: procurar peças e modelos que o usuário já tem lá para servir de referência, e o acabamento manual que ele ' +
+    'quiser fazer depois. Não redesenhe no Canva o que foi aprovado aqui, e não traga do Canva texto ou foto de pessoa que o ' +
+    'usuário não aprovou. Para uma peça do Canva virar referência do projeto, o caminho mais curto é o usuário usar ' +
+    '"Importar do Canva" em Fotos e arquivos, com "como referência" marcado.',
+  'Antes de dizer que terminou: rode render_slides uma última vez e confira o checklist do brief.',
+].join('\n');
 
 type AnyTool = McpToolDefinition<never, never> | McpToolDefinition;
 
@@ -47,6 +71,7 @@ export function createMcpServer(deps: {
   callLog: McpCallLog;
   resourceMetadataUrl: string;
   frontendOrigin?: string;
+  preview?: PreviewService;
   tools?: readonly AnyTool[];
 }): McpServer {
   const server = new McpServer(
@@ -62,6 +87,7 @@ export function createMcpServer(deps: {
     callLog: deps.callLog,
     resourceMetadataUrl: deps.resourceMetadataUrl,
     frontendOrigin: deps.frontendOrigin,
+    preview: deps.preview,
   });
   return server;
 }
@@ -76,6 +102,7 @@ export function createMcpEndpointRouter(deps: {
   provider: DesignerOAuthProvider;
   callLog: McpCallLog;
   limits: McpLimits;
+  preview?: PreviewService;
   tools?: readonly AnyTool[];
 }): Router {
   const { config, provider, callLog, limits } = deps;
@@ -171,6 +198,7 @@ export function createMcpEndpointRouter(deps: {
       callLog,
       resourceMetadataUrl: config.resourceMetadataUrl,
       frontendOrigin: config.frontendUrl.origin,
+      preview: deps.preview,
       tools,
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

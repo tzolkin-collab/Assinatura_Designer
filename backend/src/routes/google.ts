@@ -1,10 +1,13 @@
 import { Router, type Response as ExpressResponse, type NextFunction } from 'express';
 import { createError } from '../middleware/errorHandler.js';
-import prisma from '../lib/prisma.js';
+import prisma from '../infra/prisma.js';
 import { config } from '../config.js';
-import { requireAuth, type AuthRequest } from '../middleware/auth.js';
-import { generateOAuthState, isStateFresh, isTokenExpiringSoon, exchangeAuthorizationCode, refreshOAuthToken } from '../lib/connectorOAuth.js';
-import { encryptToken, tryDecryptToken } from '../lib/tokenCrypto.js';
+import { getFrontendUrl } from '../infra/url.js';
+import type { AuthRequest } from '../middleware/auth.js';
+import { generateOAuthState, isStateFresh, exchangeAuthorizationCode } from '../integrations/connectorOAuth.js';
+import { resolveValidOAuthToken } from '../integrations/oauthTokens.js';
+import { encryptToken } from '../infra/tokenCrypto.js';
+import { readResponseBufferWithLimit } from '../infra/http.js';
 
 // Alias para evitar conflito entre Express.Response e globalThis.Response (fetch)
 type Res = ExpressResponse;
@@ -27,49 +30,32 @@ async function getValidGoogleToken(userId: string): Promise<string> {
     select: { googleAccessToken: true, googleRefreshToken: true, googleTokenExpiry: true },
   });
 
-  const accessToken = tryDecryptToken(user?.googleAccessToken);
-  if (!accessToken) {
-    throw createError(403, 'Google Drive não conectado para este usuário');
-  }
-
-  if (!isTokenExpiringSoon(user?.googleTokenExpiry)) {
-    return accessToken;
-  }
-
-  const refreshToken = tryDecryptToken(user?.googleRefreshToken);
-  if (!refreshToken) {
-    throw createError(401, 'Refresh token do Google ausente. Reconecte o Drive nas integrações.');
-  }
-
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  if (!clientId || !clientSecret) {
+  if (!config.googleClientId || !config.googleClientSecret) {
     throw createError(500, 'Credenciais do Google não configuradas no .env');
   }
 
-  let tokens;
-  try {
-    tokens = await refreshOAuthToken(GOOGLE_TOKEN_URL, {
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-    });
-  } catch (err) {
-    console.error('[Google] Token refresh failed:', err);
-    throw createError(401, 'Falha ao renovar token do Google. Reconecte o Drive.');
-  }
-
-  const updateData: Record<string, unknown> = {
-    googleAccessToken: encryptToken(tokens.access_token),
-    googleTokenExpiry: new Date(Date.now() + tokens.expires_in * 1000),
-  };
-  if (tokens.refresh_token) {
-    updateData.googleRefreshToken = encryptToken(tokens.refresh_token);
-  }
-
-  await prisma.user.update({ where: { id: userId }, data: updateData });
-
-  return tokens.access_token;
+  return resolveValidOAuthToken({
+    providerName: 'Google',
+    tokenUrl: GOOGLE_TOKEN_URL,
+    clientId: config.googleClientId,
+    clientSecret: config.googleClientSecret,
+    encryptedAccessToken: user?.googleAccessToken,
+    encryptedRefreshToken: user?.googleRefreshToken,
+    tokenExpiry: user?.googleTokenExpiry,
+    missingAccessMessage: 'Google Drive não conectado para este usuário',
+    missingRefreshMessage: 'Refresh token do Google ausente. Reconecte o Drive nas integrações.',
+    refreshFailedMessage: 'Falha ao renovar token do Google. Reconecte o Drive.',
+    onPersistTokens: async ({ encryptedAccessToken, encryptedRefreshToken, tokenExpiry }) => {
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          googleAccessToken: encryptedAccessToken,
+          googleTokenExpiry: tokenExpiry,
+          ...(encryptedRefreshToken ? { googleRefreshToken: encryptedRefreshToken } : {}),
+        },
+      });
+    },
+  });
 }
 
 /** Faz uma requisição autenticada à Google Drive API. */
@@ -81,10 +67,10 @@ async function driveFetch(accessToken: string, path: string): Promise<globalThis
 
 // ── GET /api/google/auth-url ──
 // Retorna a URL real de autorização do Google OAuth2
-googleRouter.get('/auth-url', requireAuth, async (req: AuthRequest, res: Res, next: NextFunction) => {
+googleRouter.get('/auth-url', async (req: AuthRequest, res: Res, next: NextFunction) => {
   try {
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const redirectUri = process.env.GOOGLE_OAUTH_REDIRECT_URI || 'http://localhost:4000/api/google/callback';
+    const clientId = config.googleClientId;
+    const redirectUri = config.googleOauthRedirectUri;
 
     if (!clientId) {
       throw createError(500, 'As credenciais da API do Google (GOOGLE_CLIENT_ID) não estão configuradas no .env');
@@ -143,9 +129,9 @@ googlePublicRouter.get('/callback', async (req, res, next) => {
     }
     const userId = user.id;
 
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-    const redirectUri = process.env.GOOGLE_OAUTH_REDIRECT_URI || 'http://localhost:4000/api/google/callback';
+    const clientId = config.googleClientId;
+    const clientSecret = config.googleClientSecret;
+    const redirectUri = config.googleOauthRedirectUri;
 
     if (!clientId || !clientSecret) {
       throw createError(500, 'Credenciais do Google não configuradas no .env');
@@ -178,9 +164,7 @@ googlePublicRouter.get('/callback', async (req, res, next) => {
     });
 
     // Redireciona o usuário de volta para o painel de integrações do frontend
-    const corsOrigins = config.corsOrigin.split(',').map((s) => s.trim()).filter(Boolean);
-    const frontendUrl = corsOrigins[0] || 'http://localhost:3000';
-    res.redirect(`${frontendUrl}/configuracoes/integracoes?connected=google`);
+    res.redirect(`${getFrontendUrl()}/configuracoes/integracoes?connected=google`);
   } catch (error) {
     next(error);
   }
@@ -300,16 +284,17 @@ googleRouter.get('/files/:fileId/download', async (req: AuthRequest, res: Res, n
       downloadUrl = `${GOOGLE_DRIVE_API}/files/${fileId}?alt=media`;
     }
 
+    const MAX_DRIVE_BYTES = 50 * 1024 * 1024;
     const fileRes = await fetch(downloadUrl, {
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(30_000),
     });
 
     if (!fileRes.ok) {
       throw createError(502, 'Falha ao baixar o arquivo do Google Drive');
     }
 
-    const arrayBuffer = await fileRes.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
+    const buffer = await readResponseBufferWithLimit(fileRes, MAX_DRIVE_BYTES, 'Arquivo do Google Drive');
 
     res.json({
       data: {

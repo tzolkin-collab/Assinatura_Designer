@@ -6,9 +6,10 @@ import {
   type ServerNotification,
   type ServerRequest,
 } from '@modelcontextprotocol/sdk/types.js';
-import { logger } from '../../lib/logger.js';
+import { logger } from '../../infra/logger.js';
 import { EDIT_ALL_SCOPE, type McpScope } from '../config.js';
 import type { McpCallEvent, McpCallLog } from '../store.js';
+import type { PreviewService } from '../preview.js';
 import { resolveBrandGrants } from './authorization.js';
 import { ToolUserError, type McpCallContext, type McpToolDefinition } from './types.js';
 
@@ -35,6 +36,7 @@ export interface RegistryDeps {
   resourceMetadataUrl: string;
   /** Origem do frontend (para montar o link do preview/editor devolvido ao agente). */
   frontendOrigin?: string;
+  preview?: PreviewService;
   now?: () => number;
 }
 
@@ -93,6 +95,7 @@ async function runTool(tool: AnyTool, args: Record<string, unknown>, extra: Extr
       grants,
       canEditAll: auth.scopes.includes(EDIT_ALL_SCOPE),
       frontendOrigin: deps.frontendOrigin,
+      preview: deps.preview,
     };
 
     if (tool.brandArg) {
@@ -110,7 +113,8 @@ async function runTool(tool: AnyTool, args: Record<string, unknown>, extra: Extr
     }
 
     const output = await (tool as McpToolDefinition).handler(ctx, args as never);
-    return { content: [{ type: 'text', text: output.text }], structuredContent: output.structured };
+    const images = (output.images ?? []).map((img) => ({ type: 'image' as const, data: img.data, mimeType: img.mimeType }));
+    return { content: [{ type: 'text' as const, text: output.text }, ...images], structuredContent: output.structured };
   } catch (error) {
     if (error instanceof ToolUserError) {
       errorCode = error.code;

@@ -5,8 +5,8 @@ import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import prisma from '../src/lib/prisma.js';
-import { createSession, getSession } from '../src/lib/redis.js';
+import prisma from '../src/infra/prisma.js';
+import { createSession, getSession } from '../src/studio/sessionStore.js';
 import { runPipeline } from '../src/agents/pipeline.js';
 
 const AMANDA_COLORS = ['#410c1c', '#8e242e', '#d8e9f3', '#fcf9eb'];

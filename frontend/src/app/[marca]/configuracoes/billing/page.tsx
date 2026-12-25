@@ -5,8 +5,8 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import PageHeader from '@/components/ui/PageHeader';
-import { useAiBilling } from '@/lib/hooks';
-import { formatTokensFull, formatCost, formatMoney, formatMonth, prettyModel } from '@/lib/aiUsageFormat';
+import { useAiBilling } from '@/hooks';
+import { formatTokensFull, formatCost, formatMoney, formatMonth, prettyModel } from '@/lib/format/aiUsage';
 import styles from './billing.module.css';
 
 export default function BillingPage() {
@@ -27,7 +27,7 @@ export default function BillingPage() {
       </Link>
 
       <PageHeader
-        title="Gastos de IA"
+        title="Uso de IA do projeto"
         description={`Consumo e custo estimado por modelo em "${marca}". Os tokens são exatos (vêm do provedor); os valores em dinheiro são estimativa.`}
       />
 
@@ -60,7 +60,7 @@ export default function BillingPage() {
             <div className={styles.kpi}>
               <div className={styles.kpiLabel}>Custo total do mês</div>
               <div className={styles.kpiValue}>{formatCost(billing.totals.cost)}</div>
-              {billing.totals.cost.total > 0 && (
+              {billing.totals.cost.total > 0 && billing.taxRate > 0 && (
                 <div className={styles.kpiSub}>
                   Gasto {formatMoney(billing.totals.cost.base, billing.totals.cost.currency)}
                   {billing.taxRate > 0 && (

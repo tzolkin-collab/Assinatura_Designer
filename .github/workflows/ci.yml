@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Prisma, Lint, Build, Test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      # Sem `version`: a action lê o packageManager do package.json (pnpm@11.18.0);
+      # passar os dois faz ela recusar com ERR_PNPM_BAD_PM_VERSION.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: backend/pnpm-lock.yaml
+      - name: Install dependencies
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Validate Prisma schema
+        run: pnpm exec prisma validate
+      - name: Generate Prisma client
+        run: pnpm exec prisma generate
+      - name: Lint
+        run: pnpm run lint
+      - name: Build
+        run: pnpm run build
+      - name: Test
+        run: pnpm test
+
+  frontend:
+    name: Frontend (Lint, Typecheck, Build, Test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      # Sem `version`: a action lê o packageManager do package.json (pnpm@11.18.0);
+      # passar os dois faz ela recusar com ERR_PNPM_BAD_PM_VERSION.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm run lint
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit
+      - name: Build
+        run: pnpm run build
+      - name: Test
+        run: pnpm test
+
+  security-audit:
+    name: Dependency Audit (High/Critical)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Sem `version`: a action lê o packageManager do package.json (pnpm@11.18.0);
+      # passar os dois faz ela recusar com ERR_PNPM_BAD_PM_VERSION.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Mantido em modo informativo até que as atualizações de major (Next 16.4+ / transitive SDK deps) sejam aplicadas.
+      - name: Audit backend
+        working-directory: backend
+        continue-on-error: true
+        run: pnpm audit --audit-level=high
+      - name: Audit frontend
+        working-directory: frontend
+        continue-on-error: true
+        run: pnpm audit --audit-level=high

@@ -1,11 +1,11 @@
 import { Type, type Tool, type FunctionDeclaration } from '@google/genai';
-import prisma from '../../lib/prisma.js';
-import { getBrandMemory, updateBrandMemory } from '../../lib/redis.js';
-import { tryDecryptToken, encryptToken } from '../../lib/tokenCrypto.js';
-import { uploadFileToR2 } from '../../lib/r2.js';
+import prisma from '../../infra/prisma.js';
+import { getBrandMemory, updateBrandMemory } from '../../brand/memoryStore.js';
+import { tryDecryptToken, encryptToken } from '../../infra/tokenCrypto.js';
+import { uploadFileToR2 } from '../../infra/r2.js';
 import { config } from '../../config.js';
-import { refreshOAuthToken, isTokenExpiringSoon } from '../../lib/connectorOAuth.js';
-import { logger } from '../../lib/logger.js';
+import { refreshOAuthToken, isTokenExpiringSoon } from '../../integrations/connectorOAuth.js';
+import { logger } from '../../infra/logger.js';
 
 // ── Definitions (Schemas) ──
 
@@ -164,24 +164,37 @@ async function getAsanaTokenForSkill(userId: string): Promise<string> {
   }
 }
 
+type SkillArgs = {
+  action?: string;
+  key?: string;
+  value?: unknown;
+  markdownContent?: string;
+  name?: string;
+  notes?: string;
+  projectId?: string;
+};
+
+type SkillResult = Record<string, unknown>;
+
 export async function executeSkill(
   name: string,
-  args: any,
+  args: SkillArgs,
   context: SkillContext
-): Promise<any> {
+): Promise<SkillResult> {
   try {
     if (name === 'updateBrandMemory') {
       const mem = await getBrandMemory(context.brandSlug);
       const prefs = { ...mem.preferences };
-      
-      if (args.action === 'add') {
-        prefs[args.key] = args.value;
-      } else if (args.action === 'remove') {
-        delete prefs[args.key];
+      const key = String(args.key ?? '');
+
+      if (args.action === 'add' && key) {
+        prefs[key] = args.value;
+      } else if (args.action === 'remove' && key) {
+        delete prefs[key];
       }
-      
+
       await updateBrandMemory(context.brandSlug, { preferences: prefs });
-      return { success: true, message: `Memória atualizada com sucesso. Chave ${args.key} foi ${args.action === 'add' ? 'adicionada' : 'removida'}.` };
+      return { success: true, message: `Memória atualizada com sucesso. Chave ${key} foi ${args.action === 'add' ? 'adicionada' : 'removida'}.` };
     }
 
     if (name === 'generateRoteiroLink') {
@@ -193,20 +206,20 @@ export async function executeSkill(
     if (name === 'listAsanaProjects') {
       if (!context.userId) return { success: false, error: 'Requer usuário autenticado.' };
       const token = await getAsanaTokenForSkill(context.userId);
-      
+
       const meRes = await fetch(`${ASANA_API_BASE}/users/me?opt_fields=workspaces`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!meRes.ok) return { success: false, error: 'Falha ao buscar workspaces no Asana.' };
-      const me = await meRes.json();
-      
-      const allProjects: any[] = [];
+      const me = (await meRes.json()) as { data?: { workspaces?: Array<{ gid: string }> } };
+
+      const allProjects: Array<{ gid: string; name?: string }> = [];
       for (const ws of (me.data?.workspaces || [])) {
         const r = await fetch(`${ASANA_API_BASE}/workspaces/${ws.gid}/projects?limit=20&archived=false&opt_fields=name`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         if (r.ok) {
-          const body = await r.json();
+          const body = (await r.json()) as { data?: Array<{ gid: string; name?: string }> };
           allProjects.push(...(body.data || []));
         }
       }
@@ -216,50 +229,49 @@ export async function executeSkill(
     if (name === 'createAsanaTask') {
       if (!context.userId) return { success: false, error: 'Requer usuário autenticado.' };
       const token = await getAsanaTokenForSkill(context.userId);
-      
-      const payload: any = {
-        data: {
-          name: args.name,
-          notes: args.notes || '',
-        }
+
+      const taskData: { name?: string; notes: string; projects?: string[]; workspace?: string } = {
+        name: args.name,
+        notes: args.notes || '',
       };
-      
+
       // Se não passar projectId explícito, joga no workspace padrão do usuário (minhas tarefas)
       if (args.projectId) {
-        payload.data.projects = [args.projectId];
+        taskData.projects = [args.projectId];
       } else {
         const meRes = await fetch(`${ASANA_API_BASE}/users/me?opt_fields=workspaces`, {
           headers: { Authorization: `Bearer ${token}` }
         });
-        const me = await meRes.json();
+        const me = (await meRes.json()) as { data?: { workspaces?: Array<{ gid: string }> } };
         const wsId = me.data?.workspaces?.[0]?.gid;
         if (wsId) {
-          payload.data.workspace = wsId;
+          taskData.workspace = wsId;
         }
       }
 
       const res = await fetch(`${ASANA_API_BASE}/tasks`, {
         method: 'POST',
-        headers: { 
+        headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
           Accept: 'application/json'
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({ data: taskData })
       });
-      
+
       if (!res.ok) {
         const txt = await res.text();
         return { success: false, error: `Falha na API do Asana: ${txt}` };
       }
-      
-      const body = await res.json();
+
+      const body = (await res.json()) as { data?: { gid?: string; permalink_url?: string } };
       return { success: true, taskId: body.data?.gid, permalink: body.data?.permalink_url };
     }
 
     return { success: false, error: `Skill desconhecida: ${name}` };
-  } catch (error: any) {
-    logger.error(`[Skill Execution Error] ${name}`, { error: error.message });
-    return { success: false, error: error.message };
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    logger.error(`[Skill Execution Error] ${name}`, { error: msg });
+    return { success: false, error: msg };
   }
 }
